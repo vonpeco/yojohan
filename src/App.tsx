@@ -370,12 +370,58 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       missingIds.forEach(id => animeMetadataLookups.current.delete(id));
     });
   }, [storageReady, criteriaPacks, entries, externalEntries]);
-  useEffect(() => { if(storageReady&&syncCode&&!loading) void syncCloud(); }, [storageReady,syncCode,loading]);
+  // Keep the current sync callback without making network activity a sync trigger.
+  const runCloudSyncRef=useRef<(onlyChanged?:boolean)=>Promise<void>>(async()=>{});
+  useEffect(()=>{
+    runCloudSyncRef.current=async(onlyChanged=false)=>{
+      if(publicView||!storageReady||!storageWritable||!syncCode||!isOnline||loading||cloudConflict||document.visibilityState!=="visible"||cloudSyncInFlight.current||backupInFlight.current)return;
+      if(onlyChanged){
+        const payload=workspacePayload();
+        try {
+          const snapshot=await hashWorkspaceSnapshot(JSON.stringify(payload));
+          if(snapshot===lastSyncedSnapshot||!workspaceMatches(payload))return;
+        } catch {
+          // The normal sync path will report hashing failures.
+        }
+        if(document.visibilityState!=="visible"||cloudSyncInFlight.current||backupInFlight.current)return;
+      }
+      await syncCloud();
+    };
+  });
+
+  // Refresh on startup/reconnect, return to the tab, and every five minutes.
+  // The callback itself blocks conflicts. Resolving a conflict must not
+  // restart the refresh effect or immediately replace the successful status.
+  // Failed requests do not schedule immediate network retries.
+  useEffect(()=>{
+    if(publicView||!storageReady||!storageWritable||!syncCode||!isOnline||loading)return;
+    const refresh=()=>{if(document.visibilityState==="visible")void runCloudSyncRef.current();};
+    refresh();
+    const interval=window.setInterval(refresh,300_000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange",refresh);
+    };
+  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading]);
+
+  // Debounce actual workspace changes. Never depend on cloudBusy: toggling it
+  // after every GET used to restart this effect indefinitely.
   useEffect(() => {
-    if(!storageReady||!storageWritable||!syncCode||!isOnline||loading||cloudVersion<=0||cloudBusy||cloudConflict)return;
-    const timer=window.setTimeout(()=>{void syncCloud();},1500);
+    if(publicView||!storageReady||!storageWritable||!syncCode||!isOnline||loading||cloudVersion<=0||cloudConflict)return;
+    let timer:number;
+    const save=()=>{
+      if(document.visibilityState!=="visible")return;
+      // Keep an edit pending if another sync or backup is already in progress.
+      if(cloudSyncInFlight.current||backupInFlight.current){
+        timer=window.setTimeout(save,1500);
+        return;
+      }
+      void runCloudSyncRef.current(true);
+    };
+    timer=window.setTimeout(save,1500);
     return ()=>window.clearTimeout(timer);
-  },[storageReady,storageWritable,syncCode,isOnline,loading,cloudVersion,cloudBusy,cloudConflict,allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands]);
+  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading,cloudVersion,cloudConflict,allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands]);
   const stats = useMemo(() => {
     const states = entries.map(x => x.list_status?.status);
     return { total:entries.length, completed:states.filter(x=>x==="completed").length, watching:states.filter(x=>x==="watching").length, onHold:states.filter(x=>x==="on_hold").length, dropped:states.filter(x=>x==="dropped").length, planned:states.filter(x=>x==="plan_to_watch").length };
