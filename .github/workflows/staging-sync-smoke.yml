@@ -1,0 +1,37 @@
+name: Staging sync smoke check
+
+on:
+  pull_request:
+    paths:
+      - 'src/App.tsx'
+      - 'src/cloudSync*'
+      - 'src/syncPolicy*'
+      - 'cloudflare/worker-staging.js'
+      - '.github/workflows/staging-sync-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check staging workspace API without creating a record
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { randomBytes } from 'node:crypto';
+          const origin = 'https://vonpeco.github.io';
+          const url = 'https://awc2027-sync-staging.madcapsoru.workers.dev/api/workspace?id=' + randomBytes(16).toString('hex');
+          const response = await fetch(url, {headers: {Origin: origin}, signal: AbortSignal.timeout(15000)});
+          assert.equal(response.status, 200, 'Staging workspace read');
+          assert.equal(response.headers.get('access-control-allow-origin'), origin, 'Staging CORS');
+          assert.match(response.headers.get('cache-control') ?? '', /no-store/i);
+          const body = await response.json();
+          assert.equal(body.version, 0, 'Synthetic workspace must not exist');
+          assert.equal(body.record, null, 'No data expected');
+          console.log('Staging read-only workspace API passed; no data written.');
+          JS
