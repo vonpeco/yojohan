@@ -82,3 +82,9 @@ test("offline and conflicting workspaces stop automatic requests",async()=>{
 test("favorite edits are synchronized",async()=>{
   const h=harness();await h.advance(1500);h.render({revision:"favorite",favorites:[1]});await h.advance(1500);assert.equal(h.calls(),2);
 });
+
+test("resolving a conflict does not immediately fetch again",async()=>{
+  const h=harness({cloudConflict:{version:1}});assert.equal(h.calls(),0);
+  h.render({cloudConflict:null,cloudVersion:2});await h.advance(10_000);assert.equal(h.calls(),0);
+  await h.advance(290_000);assert.equal(h.calls(),1);
+});
