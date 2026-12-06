@@ -92,6 +92,7 @@ test("backup export and restore preserve every workspace collection and nested f
     challenges:[{id:"awc-2027",name:"Anime Challenge 2027",kind:"annual",year:2027,status:"active",createdAt:"2026-12-01T00:00:00.000Z",updatedAt:"2026-12-01T00:00:00.000Z"},{id:"90s-decade",name:"90's Decade",kind:"permanent",status:"active",createdAt:"2026-12-01T00:00:00.000Z",updatedAt:"2026-12-01T00:00:00.000Z"}],
     activeChallengeId:"awc-2027",
     criteriaPacks:[],
+    favorites:{"1998":{candidateIds:[1,5114],winnerId:1}},
     feedPosts:[{id:"feed-1",text:"Private note",createdAt:"2026-12-01T00:00:00.000Z",visibility:"private",spoiler:true,animeId:5114,animeTitle:"Example",episode:2}],
     categories:[{id:"c1",challengeId:"awc-2027",name:"Official",kind:"official",order:2,description:"desc"}],
     missions:[{id:"m1",challengeId:"awc-2027",categoryId:"c1",title:"Mission",description:"Details",requirements:[{id:"r1",name:"Rule",mode:"mixed",logic:{id:"g1",combinator:"AND",conditions:[{id:"cond1",field:"title",operator:"contains",value:"alpha"}]}}],assignedAnimeIds:[5114],status:"in_progress",validationResults:[{ruleId:"r1",status:"pending",manualConfirmed:false,comment:"note"}],assignmentHistory:[{animeId:5114,action:"assigned",at:"2026-01-01T00:00:00.000Z"}],officialSnapshot:{categoryId:"c1",title:"Original",description:"",requirements:[]}}],
@@ -124,6 +125,7 @@ test("restores older valid backups with omitted optional collections", async () 
   assert.equal(validateBackup(legacy,checks).ok,true);
   const restored=restoreBackupPayload(legacy);
   assert.deepEqual(restored.feedPosts,[]);
+  assert.deepEqual(restored.favorites,{});
   assert.deepEqual(restored.cachedEntries,[]);
   assert.deepEqual(restored.ruleTemplates,[]);
   assert.deepEqual(restored.activityLog,[]);
