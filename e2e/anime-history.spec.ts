@@ -17,6 +17,6 @@ test("History uses completion dates and does not claim list updates are episode 
  await expect(heat.locator(".history-title")).toHaveCount(1);
  await expect(page.getByText("Latest list update per title, not episodes watched.",{exact:false})).toBeVisible();
  await page.setViewportSize({width:390,height:844});
- await expect(nav.getByRole("button",{name:"History",exact:true})).toBeVisible();
+ await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"History",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });

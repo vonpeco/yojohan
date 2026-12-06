@@ -382,7 +382,8 @@ test("updating a linked template propagates the new rule to every linked mission
 test("command profiles, favorites and mobile quick access work at narrow width", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("./");
-  await page.locator("button.nav").filter({ hasText: "Settings" }).click();
+  await page.getByRole("button",{name:"More",exact:true}).click();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
 
   const profiles = page.locator(".panel").filter({ hasText: "Perfiles de comandos" });
   await profiles.getByPlaceholder("Nombre de un nuevo perfil").fill("Perfil QA móvil");
