@@ -39,7 +39,8 @@ test("Stats switches years, separates recorded data from estimates, and only rea
   });
   await page.goto("./");
   await expect(page.getByText("MAL · SOLO LECTURA")).toBeVisible();
-  await page.locator("button.nav").filter({ hasText: "Stats" }).click();
+  await page.getByRole("button",{name:"More",exact:true}).click();
+  await page.getByRole("dialog",{name:"More sections"}).getByRole("button",{name:"Stats",exact:true}).click();
 
   const year = page.getByRole("combobox", { name: "Año", exact: true });
   await year.selectOption("2025");

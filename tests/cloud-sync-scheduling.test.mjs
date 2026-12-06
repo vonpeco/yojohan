@@ -12,7 +12,7 @@ assert.ok(start>=0&&end>start,"Find the cloud sync scheduling effects");
 const effects=app.slice(start,end)
   .replace("useRef<(onlyChanged?:boolean)=>Promise<void>>","useRef")
   .replace("let timer:number;","let timer;");
-const fields=["allCategories","allMissions","challenges","activeChallengeId","criteriaPacks","feedPosts","externalEntries","entries","ruleTemplates","activityLog","dateOverrides","profiles","activeProfileId","commands"];
+const fields=["allCategories","allMissions","challenges","activeChallengeId","criteriaPacks","favorites","feedPosts","externalEntries","entries","ruleTemplates","activityLog","dateOverrides","profiles","activeProfileId","commands"];
 
 function harness(options={}){
   let next=0, calls=0, now=0, effectIndex=0, refIndex=0, timers=new Map(), listeners=new Map(), previous=[], refs=[];
@@ -77,4 +77,8 @@ test("offline and conflicting workspaces stop automatic requests",async()=>{
   const h=harness({isOnline:false});await h.advance(600_000);assert.equal(h.calls(),0);
   h.render({isOnline:true});assert.equal(h.calls(),1);
   h.render({cloudConflict:{version:2}});await h.advance(600_000);assert.equal(h.calls(),1);
+});
+
+test("favorite edits are synchronized",async()=>{
+  const h=harness();await h.advance(1500);h.render({revision:"favorite",favorites:[1]});await h.advance(1500);assert.equal(h.calls(),2);
 });

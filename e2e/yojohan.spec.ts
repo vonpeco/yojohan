@@ -18,15 +18,18 @@ test.describe("Android navigation", () => {
     const quickBounds = (await quickAccess.boundingBox())!;
     expect(quickBounds.y + quickBounds.height).toBeLessThan(navBounds.y);
 
-    const sections = ["Anime Feed", "Ask Peco", "Dashboard", "Config", "Challenges", "Stats", "Import", "Settings", "Schedule", "Seasonal Planner", "Stacks"];
-    await expect(navigation.getByRole("button")).toHaveCount(sections.length);
+    const sections = ["Anime Feed", "Ask Peco", "Dashboard", "Config", "Challenges", "Stats", "Import", "Settings", "Schedule", "Seasonal Planner", "Stacks", "Favorites by Year"];
+    await expect(navigation.getByRole("button")).toHaveCount(5);
+    const primary=["Anime Feed","Challenges","Schedule","Ask Peco"];
+    const more=navigation.getByRole("button",{name:"More",exact:true});
     for (const section of sections) {
+      const secondary=!primary.includes(section);
+      if(secondary)await more.tap();
       const button = navigation.getByRole("button", { name: section, exact: true });
       await expect(button.locator("svg.lucide")).toHaveAttribute("aria-hidden", "true");
       expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await button.tap();
-      await expect(button).toHaveAttribute("aria-current", "page");
-      await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
+      if(secondary){await expect(navigation.getByRole("dialog")).toBeHidden();await expect(more).toHaveClass(/active/)}else await expect(button).toHaveAttribute("aria-current", "page");
       await expect(page.locator(".topbar")).toContainText(section);
     }
     await quickAccess.tap();
@@ -79,9 +82,9 @@ test("public outline icons remain distinct, accessible and aligned",async({page}
  await page.goto("./share/vonpeco-challenges");
  const nav=page.getByRole("navigation",{name:"Secciones"});
  const buttons=nav.getByRole("button");
- await expect(buttons).toHaveCount(8);
+ await expect(buttons).toHaveCount(9);
  const icons=await buttons.locator("svg").evaluateAll(els=>els.map(el=>({markup:el.innerHTML,hidden:el.getAttribute("aria-hidden"),width:el.getBoundingClientRect().width})));
- expect(new Set(icons.map(x=>x.markup)).size).toBe(8);
+ expect(new Set(icons.map(x=>x.markup)).size).toBe(9);
  expect(icons.every(x=>x.hidden==="true"&&x.width===28)).toBe(true);
  const seasonal=nav.getByRole("button",{name:"Seasonal Planner",exact:true});
  await seasonal.click();await expect(seasonal).toHaveAttribute("aria-pressed","true");
@@ -89,7 +92,8 @@ test("public outline icons remain distinct, accessible and aligned",async({page}
  const bounds=await seasonal.evaluate(el=>{const b=el.getBoundingClientRect(),t=el.querySelector("span")!.getBoundingClientRect();return t.right<=b.right&&t.left>=b.left});
  expect(bounds).toBe(true);
  await page.setViewportSize({width:390,height:844});
- await expect(seasonal).toBeVisible();
+ await expect(nav.getByRole("button",{name:"More",exact:true})).toHaveClass(/active/);
+ await nav.getByRole("button",{name:"More",exact:true}).click();await expect(seasonal).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
@@ -114,3 +118,5 @@ test("public profile details sit below avatar and above navigation",async({page}
  test("Stacks editor saves local drafts and adds MAL links",async({page})=>{await page.route("**/api/animelist?**",r=>r.fulfill({json:{data:[],paging:{}}}));await page.route("https://jikan.lucashdo.com/v1/anime/80",r=>r.fulfill({json:{data:{malId:80,title:"Mobile Suit Gundam",type:"TV"}}}));await page.goto("./");await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Stacks",exact:true}).click();await page.getByRole("button",{name:"+ New Stack",exact:true}).click();await page.getByRole("textbox",{name:"Título",exact:true}).fill("Gundam guide");await page.getByRole("textbox",{name:"Buscar anime"}).fill("https://myanimelist.net/anime/80");await page.getByRole("button",{name:"Agregar anime",exact:true}).click();await page.getByRole("button",{name:"Mobile Suit Gundam",exact:true}).click();await page.getByRole("textbox",{name:"Nota Mobile Suit Gundam"}).fill("Start here");await page.reload();await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Stacks",exact:true}).click();await page.getByRole("button",{name:/Gundam guide/}).click();await expect(page.getByRole("textbox",{name:"Nota Mobile Suit Gundam"})).toHaveValue("Start here");});
 
 test("public Stack deep link renders only the published snapshot",async({page})=>{const id="12345678-1234-4123-8123-123456789abc";await page.route("**/api/publication?slug=vonpeco-challenges",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));await page.route("**/api/publication?slug=stacks-*",r=>r.fulfill({json:{publication:{challenges:[],stacks:[{id,title:"Gundam guide",description:"Public selection",items:[{id:80,title:"Mobile Suit Gundam",image:"",note:"Start here"}]}]}}}));await page.goto("./share/vonpeco-challenges?stack="+id);await expect(page.getByRole("heading",{name:"Gundam guide"})).toBeVisible();await expect(page.getByText("Start here",{exact:true})).toBeVisible();await expect(page.getByRole("textbox",{name:"Título",exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"+ New Stack",exact:true})).toHaveCount(0);await page.getByRole("button",{name:"← All Stacks",exact:true}).click();await expect(page.getByRole("button",{name:/Gundam guide/})).toBeVisible();});
+
+ test("published yearly favorites are read-only and reachable on mobile",async({page})=>{await page.setViewportSize({width:390,height:844});await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],favorites:[{year:1998,winnerId:1,anime:[{id:1,title:"Cowboy Bebop"},{id:2,title:"Other candidate"}]},{year:1999,winnerId:null,anime:[{id:3,title:"Pending choice"}]}]}}}));await page.goto("./share/vonpeco-challenges");const nav=page.getByRole("navigation",{name:"Secciones"});await nav.getByRole("button",{name:"More",exact:true}).click();await nav.getByRole("button",{name:"Favorites by Year",exact:true}).click();await expect(page.getByRole("heading",{name:"Favorites by Year"})).toBeVisible();await expect(page.getByRole("link",{name:"Cowboy Bebop"})).toBeVisible();await expect(page.getByRole("link",{name:"Other candidate"})).toHaveCount(0);await expect(page.getByRole("link",{name:"Pending choice"})).toBeVisible();await expect(page.getByText("Pending winner")).toBeVisible();await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);});

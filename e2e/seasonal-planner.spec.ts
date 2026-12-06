@@ -16,7 +16,7 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  await expect(choice).toHaveValue("considering");
  expect(listRequests).toEqual([]);
  await page.setViewportSize({width:390,height:844});
- await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();
+ await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect(choice).toBeVisible();
 });
 
@@ -50,7 +50,7 @@ test("groups TV, ONA, movies and confirmed leftovers in both layouts",async({pag
  await page.getByRole("button",{name:"All (4)",exact:true}).click();
  await page.setViewportSize({width:390,height:844});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
- await page.reload();await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await page.reload();await page.getByRole("button",{name:"More",exact:true}).click();await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
  await expect(page.locator(".seasonal-grid .seasonal-card")).toHaveCount(4);
  await expect(page.getByRole("combobox",{name:"Selection for TV premiere"})).toHaveValue("considering");
 });

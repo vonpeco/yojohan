@@ -23,7 +23,9 @@ test("Public menu remains expanded and content aligned across sections",async({p
  await page.setViewportSize({width:1000,height:850});
  await expect(nav.getByRole("button",{name:"Feed",exact:true}).locator("span")).toBeVisible();
  await page.setViewportSize({width:390,height:844});
- await expect(nav.getByRole("button",{name:"Statistics",exact:true})).toBeVisible();
+ await expect(nav.getByRole("button",{name:"More",exact:true})).toHaveClass(/active/);
+ await expect(nav.getByRole("button")).toHaveCount(5);
+ await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Statistics",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect(nav.getByRole("button",{name:"Feed",exact:true}).locator("span")).toBeVisible();
  await expect(page.locator(".public-profile-card")).toBeHidden();
 });

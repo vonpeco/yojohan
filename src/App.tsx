@@ -1,8 +1,10 @@
+import FavoritesByYear, {type Favorites} from "./FavoritesByYear";
+import ResponsiveNavigation from "./ResponsiveNavigation";
 import Stacks from "./Stacks";
 import { Layers as StacksIcon } from "lucide-react";
 import Schedule from "./Schedule";
 import SeasonalPlanner from "./SeasonalPlanner";
-import { Trophy, House, Settings, SlidersHorizontal, Upload, type LucideIcon } from "lucide-react";
+import { CalendarHeart, Trophy, House, Settings, SlidersHorizontal, Upload, type LucideIcon } from "lucide-react";
 import { FeedIcon, ChallengesIcon, ScheduleIcon, SeasonalIcon, AskIcon, StatisticsIcon } from "./NavigationIcons";
 import { Brand, BRAND_TAGLINE } from "./Brand";
 import {readBackupHistory,saveBackupCheckpoint,type WorkspaceCheckpoint} from "./backupHistory";
@@ -30,7 +32,7 @@ import { NINETIES_CRITERIA, NINETIES_DIFFICULTIES } from "./ninetyCriteria";
 import { parseHistoricalAwcBbcode } from "./historicalAwc.js";
 
 type Entry = { node?: { id: number; title: string; type?: string; media_type?: string; alternative_titles?: { en?: string; ja?: string; synonyms?: string[] }; status?: string; rating?: string; nsfw?: string; rank?: number; num_scoring_users?: number; average_episode_duration?: number; start_date?: string; start_season?: { year?: number; season?: string }; num_episodes?: number; genres?: Array<{name?:string}>; studios?: Array<{name?:string}>; source?: string; mean?: number; num_list_users?: number; popularity?: number; main_picture?: { medium?: string } }; list_status?: { status?: string; score?: number; num_episodes_watched?: number; start_date?: string | null; finish_date?: string | null; updated_at?: string }; };
-type Section = "Stacks" | "Seasonal" | "Schedule" | "Ask Peco" | "Anime Feed" | "Dashboard" | "Config" | "Challenges" | "Stats" | "Import" | "Settings";
+type Section = "Favorites by Year" | "Stacks" | "Seasonal" | "Schedule" | "Ask Peco" | "Anime Feed" | "Dashboard" | "Config" | "Challenges" | "Stats" | "Import" | "Settings";
 type Category = { id: string; challengeId?: string; name: string; kind: "official"|"custom"; order: number; description?: string };
 type RuleTemplate = { id:string; name:string; rule:ValidationRule; createdAt:string };
 type ActivityEntry = { id:string; challengeId?:string; type:"mission"|"category"|"assignment"|"validation"|"backup"|"official"|"template"|"date"|"command"|"challenge"; title:string; detail:string; at:string; kind?:string; missionId?:string; categoryId?:string; animeId?:number };
@@ -49,6 +51,7 @@ const sections: { name: Section; Icon: LucideIcon }[] = [
   { name: "Config", Icon: SlidersHorizontal },
   { name: "Challenges", Icon: ChallengesIcon },
   { name: "Stats", Icon: StatisticsIcon },
+  { name: "Favorites by Year", Icon: CalendarHeart },
   { name: "Import", Icon: Upload },
   { name: "Settings", Icon: Settings }
 ];
@@ -179,6 +182,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
   const [lastSync,setLastSync] = useState("");
   const [allCategories,setAllCategories] = useState<Category[]>([]);
   const [allMissions,setAllMissions] = useState<Mission[]>([]);
+  const [favorites,setFavorites] = useState<Favorites>({});
   const [feedPosts,setFeedPosts] = useState<FeedPost[]>([]);
   const [challenges,setChallenges] = useState<Challenge[]>([]);
   const [criteriaPacks,setCriteriaPacks] = useState<CriteriaPack[]>([]);
@@ -255,7 +259,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       if(existingRecovery!==null)setRecoveryRaw(existingRecovery);
       savedRaw=localStorage.getItem(storageKey);
       if(savedRaw){
-        const parsed=JSON.parse(savedRaw) as { feedPosts?: FeedPost[]; categories?: Category[]; missions?: Mission[]; challenges?: any[]; activeChallengeId?: string; criteriaPacks?: CriteriaPack[]; externalEntries?: Entry[]; cachedEntries?: Entry[]; ruleTemplates?: RuleTemplate[]; activityLog?: ActivityEntry[]; dateOverrides?: Record<string,DateOverride>; profiles?:CommandProfile[]; activeProfileId?:string; commands?:QuickCommand[]; syncCode?:string; cloudVersion?:number; lastSyncedSnapshot?:string };
+        const parsed=JSON.parse(savedRaw) as { favorites?: Favorites; feedPosts?: FeedPost[]; categories?: Category[]; missions?: Mission[]; challenges?: any[]; activeChallengeId?: string; criteriaPacks?: CriteriaPack[]; externalEntries?: Entry[]; cachedEntries?: Entry[]; ruleTemplates?: RuleTemplate[]; activityLog?: ActivityEntry[]; dateOverrides?: Record<string,DateOverride>; profiles?:CommandProfile[]; activeProfileId?:string; commands?:QuickCommand[]; syncCode?:string; cloudVersion?:number; lastSyncedSnapshot?:string };
         const validation=validateStoredWorkspace(parsed,{
           isCategory,isMission,isEntry,isRuleTemplate,isActivityEntry,isDateOverride,
           isCommandProfile,isQuickCommand,isCriteriaPack,sections
@@ -270,6 +274,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
         setExternalEntries(parsed.externalEntries ?? []);
         setEntries(parsed.cachedEntries ?? []);
         setRuleTemplates(parsed.ruleTemplates ?? []);
+        setFavorites(parsed.favorites??{});
         setFeedPosts(Array.isArray(parsed.feedPosts)?parsed.feedPosts:[]);
         setCriteriaPacks(Array.isArray(parsed.criteriaPacks)?parsed.criteriaPacks:[]);
         setActivityLog(migrated.activityLog);
@@ -298,11 +303,11 @@ export default function App({publicView = false}: {publicView?: boolean}) {
   useEffect(() => {
     if(!storageReady||!storageWritable)return;
     try {
-      localStorage.setItem(storageKey,JSON.stringify({categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands,syncCode,cloudVersion,lastSyncedSnapshot}));
+      localStorage.setItem(storageKey,JSON.stringify({categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands,syncCode,cloudVersion,lastSyncedSnapshot}));
     } catch {
       setNotice("No se pudieron guardar los cambios en este navegador.");
     }
-  },[allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands,syncCode,cloudVersion,lastSyncedSnapshot,storageReady,storageWritable]);
+  },[allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands,syncCode,cloudVersion,lastSyncedSnapshot,storageReady,storageWritable]);
 
   async function loadAnime() {
     setLoading(true); setError("");
@@ -414,7 +419,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
     };
     timer=window.setTimeout(save,1500);
     return ()=>window.clearTimeout(timer);
-  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading,cloudVersion,cloudConflict,allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands]);
+  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading,cloudVersion,cloudConflict,allCategories,allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands]);
   const stats = useMemo(() => {
     const states = entries.map(x => x.list_status?.status);
     return { total:entries.length, completed:states.filter(x=>x==="completed").length, watching:states.filter(x=>x==="watching").length, onHold:states.filter(x=>x==="on_hold").length, dropped:states.filter(x=>x==="dropped").length, planned:states.filter(x=>x==="plan_to_watch").length };
@@ -553,7 +558,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       .filter(entry=>entry.node&&(!normalized||entry.node.title.toLowerCase().includes(normalized)||String(entry.node.id).includes(normalized)))
       .slice(0,16);
   }
-  const titles:Record<Section,string> = {Stacks:"Tus listas personalizadas",Seasonal:"Planificador de temporadas",Schedule:"Calendario semanal de emisiones","Ask Peco":"Ask Peco","Anime Feed":"Anime Feed",Dashboard:"Tu challenge, a tu manera.",Config:"Configuración",Challenges:"Tus misiones",Stats:"Estadísticas",Import:"Importar y sincronizar",Settings:"Preferencias"};
+  const titles:Record<Section,string> = {"Favorites by Year":"Favorites by Year",Stacks:"Tus listas personalizadas",Seasonal:"Planificador de temporadas",Schedule:"Calendario semanal de emisiones","Ask Peco":"Ask Peco","Anime Feed":"Anime Feed",Dashboard:"Tu challenge, a tu manera.",Config:"Configuración",Challenges:"Tus misiones",Stats:"Estadísticas",Import:"Importar y sincronizar",Settings:"Preferencias"};
   const filteredAnime = [...entries,...externalEntries.filter(external=>!entries.some(entry=>entry.node?.id===external.node?.id))].filter(e => (e.node?.title ?? "").toLowerCase().includes(animeSearch.toLowerCase()) || String(e.node?.id ?? "").includes(animeSearch)).slice(0,30);
   const filteredMissionIds=new Set(missions.filter(m=>{
     const query=missionSearch.trim().toLowerCase();
@@ -698,7 +703,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
     setAllMissions(old=>[...old,mission]); addActivity("mission","Misión creada",mission.title,{missionId}); setMissionTitle(""); setMissionDescription(""); setSelectedAnime([]); setMissionObjectivesDraft([]);setShowMissionForm(false); setNotice("Misión creada. La asignación de anime quedó bajo tu control.");
   }
   function workspacePayload() {
-    return {categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands};
+    return {categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands};
   }
   const latestWorkspace=useRef(workspacePayload());
   const currentWorkspace=workspacePayload();
@@ -742,6 +747,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
     setAllCategories(migrated.categories.map((category:any,index:number)=>({...category,kind:category.kind==="official"?"official":"custom",order:typeof category.order==="number"?category.order:index})));
     setAllMissions(migrated.missions);setExternalEntries(value.externalEntries);setEntries(error?value.cachedEntries:entries);
     setRuleTemplates(Array.isArray(value.ruleTemplates)?value.ruleTemplates:[]);
+    setFavorites((value.favorites??{}) as Favorites);
     setFeedPosts(Array.isArray(value.feedPosts)?value.feedPosts as FeedPost[]:[]);
     setCriteriaPacks(Array.isArray(value.criteriaPacks)?value.criteriaPacks as CriteriaPack[]:[]);
     setActivityLog(migrated.activityLog);
@@ -783,7 +789,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       }).filter(category=>category.criteria.length>0);
       return {id:challenge.id,name:challenge.name,year:challenge.year,description:challenge.description,categories};
     });
-    const publication={title:"Anime Challenges",updatedAt:new Date().toISOString(),challenges:publicChallenges,feedPosts:publicFeed(feedPosts)};
+    const publication={title:"Anime Challenges",updatedAt:new Date().toISOString(),challenges:publicChallenges,feedPosts:publicFeed(feedPosts),favorites:Object.entries(favorites).filter(([,item])=>item.candidateIds.length).map(([year,item])=>({year:Number(year),winnerId:item.winnerId,anime:item.candidateIds.map(id=>({id,title:animeById.get(id)?.node?.title??("MAL #"+id),posterUrl:animeById.get(id)?.node?.main_picture?.medium}))}))};
     const serialized=JSON.stringify(publication);
     if(serialized.length>500000){setPublicStatus("La publicación es demasiado grande. Reducí la cantidad de consignas o anime asignados.");return;}
     setPublicStatus("Publicando una copia pública independiente...");
@@ -806,7 +812,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       const remote=await response.json();
       if(!response.ok)throw new Error(remote.error||"No se pudo consultar la sincronización.");
       const snapshot=await hashWorkspaceSnapshot(JSON.stringify(workspacePayload()));
-      const localEmpty=feedPosts.length===0&&allMissions.length===0&&allCategories.length===0&&criteriaPacks.length===0&&challenges.every(item=>["awc-2027","90s-decade"].includes(item.id))&&externalEntries.length===0&&ruleTemplates.length===0&&activityLog.length===0&&Object.keys(dateOverrides).length===0&&profiles.length===1&&profiles[0].id==="general"&&activeProfileId==="general"&&commands.length===4&&commands.every(command=>{const defaults=[{id:"cmd-dashboard",name:"Inicio",action:"navigate",target:"Dashboard",scope:"global",favorite:true},{id:"cmd-challenges",name:"Misiones",action:"navigate",target:"Challenges",scope:"global",favorite:true},{id:"cmd-sync",name:"Actualizar MAL (solo lectura)",action:"sync",scope:"global",favorite:true},{id:"cmd-backup",name:"Respaldos",action:"backup",scope:"global",favorite:false}];const original=defaults.find(item=>item.id===command.id);return !!original&&(command.name===original.name||(command.id==="cmd-sync"&&command.name==="Sincronizar MAL"))&&command.action===original.action&&command.target===original.target&&command.scope===original.scope&&command.favorite===original.favorite;});
+      const localEmpty=Object.keys(favorites).length===0&&feedPosts.length===0&&allMissions.length===0&&allCategories.length===0&&criteriaPacks.length===0&&challenges.every(item=>["awc-2027","90s-decade"].includes(item.id))&&externalEntries.length===0&&ruleTemplates.length===0&&activityLog.length===0&&Object.keys(dateOverrides).length===0&&profiles.length===1&&profiles[0].id==="general"&&activeProfileId==="general"&&commands.length===4&&commands.every(command=>{const defaults=[{id:"cmd-dashboard",name:"Inicio",action:"navigate",target:"Dashboard",scope:"global",favorite:true},{id:"cmd-challenges",name:"Misiones",action:"navigate",target:"Challenges",scope:"global",favorite:true},{id:"cmd-sync",name:"Actualizar MAL (solo lectura)",action:"sync",scope:"global",favorite:true},{id:"cmd-backup",name:"Respaldos",action:"backup",scope:"global",favorite:false}];const original=defaults.find(item=>item.id===command.id);return !!original&&(command.name===original.name||(command.id==="cmd-sync"&&command.name==="Sincronizar MAL"))&&command.action===original.action&&command.target===original.target&&command.scope===original.scope&&command.favorite===original.favorite;});
       const decision=decideCloudSync({remoteVersion:remote.version,localVersion:cloudVersion,localSnapshot:snapshot,lastSyncedSnapshot,localEmpty,hasRemoteRecord:!!remote.record});
       if(decision==="already-synced"){setCloudStatus("Ya está sincronizado · versión "+remote.version);return;}
       if(decision==="upload"){await uploadCloud(remote.version,code);return;}
@@ -1036,7 +1042,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
   }
   function exportBackup() {
     if(!storageWritable){setNotice("El respaldo se deshabilitó porque los datos locales no pudieron validarse. Importá una copia válida para recuperar el guardado.");return;}
-    const backup=createBackupPayload({categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands});
+    const backup=createBackupPayload({categories:allCategories,missions:allMissions,challenges,activeChallengeId,criteriaPacks,favorites,feedPosts,externalEntries,cachedEntries:entries,ruleTemplates,activityLog,dateOverrides,profiles,activeProfileId,commands});
     const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
@@ -1062,7 +1068,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
     if(!result.ok){setNotice("La copia de recuperación no se puede restaurar automáticamente: "+result.error+" Descargala para conservarla y revisarla.");return;}
     if(!window.confirm("La copia de recuperación superó las validaciones. Esto reemplazará el espacio AWC actual de este navegador. La copia original .recovery se conservará sin cambios. Querés continuar?"))return;
     const restored=restoreBackupPayload(createBackupPayload(result.workspace,{username:"VonPeco"}) as any);
-    const migrated = migrateWorkspaceChallenges(restored);setChallenges(migrated.challenges);setActiveChallengeId(migrated.activeChallengeId);setFeedPosts(restored.feedPosts as FeedPost[]);setCriteriaPacks(Array.isArray(restored.criteriaPacks)?restored.criteriaPacks as CriteriaPack[]:[]);setAllCategories(migrated.categories as Category[]);setAllMissions(migrated.missions as Mission[]);setExternalEntries(restored.externalEntries as Entry[]);setEntries(restored.cachedEntries as Entry[]);setRuleTemplates(restored.ruleTemplates as RuleTemplate[]);setActivityLog(migrated.activityLog as ActivityEntry[]);setDateOverrides(restored.dateOverrides as Record<string,DateOverride>);
+    const migrated = migrateWorkspaceChallenges(restored);setChallenges(migrated.challenges);setActiveChallengeId(migrated.activeChallengeId);setFavorites(restored.favorites as Favorites);setFeedPosts(restored.feedPosts as FeedPost[]);setCriteriaPacks(Array.isArray(restored.criteriaPacks)?restored.criteriaPacks as CriteriaPack[]:[]);setAllCategories(migrated.categories as Category[]);setAllMissions(migrated.missions as Mission[]);setExternalEntries(restored.externalEntries as Entry[]);setEntries(restored.cachedEntries as Entry[]);setRuleTemplates(restored.ruleTemplates as RuleTemplate[]);setActivityLog(migrated.activityLog as ActivityEntry[]);setDateOverrides(restored.dateOverrides as Record<string,DateOverride>);
     if(restored.profiles)setProfiles(restored.profiles as CommandProfile[]);else setProfiles([{id:"general",name:"General"}]);
     if(restored.activeProfileId)setActiveProfileId(restored.activeProfileId);else setActiveProfileId("general");
     if(restored.commands)setCommands(restored.commands as QuickCommand[]);
@@ -1125,7 +1131,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       setStorageWritable(true);
       setChallenges(migrated.challenges);
       setActiveChallengeId(migrated.activeChallengeId);
-      setFeedPosts(restored.feedPosts as FeedPost[]);
+      setFavorites(restored.favorites as Favorites);setFeedPosts(restored.feedPosts as FeedPost[]);
       setCriteriaPacks(restored.criteriaPacks as CriteriaPack[]);
       setAllCategories(migrated.categories as Category[]);
       setAllMissions(migrated.missions as Mission[]);
@@ -1217,21 +1223,14 @@ export default function App({publicView = false}: {publicView?: boolean}) {
         <Brand />
       </a>
       <div className="side-label">ESPACIO DE TRABAJO</div>
-      <nav aria-label="Navegación principal">
-        {sections.map(({ name, Icon }) => (
-          <button key={name} type="button" className={active === name ? "nav active" : "nav"} aria-current={active === name ? "page" : undefined} onClick={() => setActive(name)}>
-            <Icon size={20} aria-hidden="true" focusable="false" />
-            <span className="nav-label">{name==="Seasonal"?"Seasonal Planner":name}</span>
-          </button>
-        ))}
-      </nav>
+      <ResponsiveNavigation items={sections.map(({name,Icon})=>({id:name,Icon,label:name==="Seasonal"?"Seasonal Planner":name,primary:({"Anime Feed":1,Challenges:2,Schedule:3,"Ask Peco":4} as Partial<Record<Section,number>>)[name]}))} active={active} onSelect={setActive}/>
       <div className="profile"><div className="avatar">V</div><div><b>VonPeco</b><small>MyAnimeList</small></div><span className="online"/></div>
     </aside>
     <main><header className="topbar"><span>yojohan. <i>/</i> {active==="Seasonal"?"Seasonal Planner":active}</span><div className="sync"><span className={error?"dot warn":loading?"dot loading":"dot"}/>{error?"Conexión pendiente":loading?"Consultando MAL":"MAL · SOLO LECTURA"}<button onClick={()=>void loadAnime()} aria-label="Actualizar datos desde MAL en modo de solo lectura">↻</button></div></header>
       {!storageWritable&&storageReady&&<div className="notice">El guardado automático está pausado para proteger tus datos locales. No se sobrescribió el contenido que no pudo validarse. Podés recuperar el espacio importando un respaldo válido. <button onClick={()=>setActive("Import")}>Ir a respaldos</button></div>}
       <section className="heading"><div><h1>{titles[active]}</h1>{active === "Dashboard" && <p lang="en">{BRAND_TAGLINE}</p>}</div></section>
       {notice&&<div className="notice" role="status" aria-live="polite">{notice}<button onClick={()=>setNotice("")} aria-label="Cerrar aviso">×</button></div>}
-      {active==="Stacks"?<Stacks key={syncCode||"local-stacks"} editable syncCode={storageWritable?syncCode:""} api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} catalog={Array.from(new Map([...externalEntries,...entries].flatMap(e=>e.node?[[e.node.id,{id:e.node.id,title:e.node.title,image:e.node.main_picture?.medium??"",note:"",format:e.node.media_type??e.node.type,year:e.node.start_season?.year}] as const]:[])).values())} completed={entries.filter(e=>e.list_status?.status==="completed").flatMap(e=>e.node?[e.node.id]:[])}/>:active==="Seasonal"?<SeasonalPlanner key={syncCode||"local-private"} privateMode syncCode={storageWritable?syncCode:""} api={cloudWorkerUrl}/>:active==="Schedule"?<Schedule entries={entries}/>:active==="Ask Peco"?<AskInbox api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} syncCode={syncCode}/>:active==="Anime Feed"?<><AnimeFeed api={cloudWorkerUrl} syncCode={syncCode} posts={feedPosts} onChange={updateFeed} anime={Array.from(new Map([...entries,...externalEntries].flatMap(e=>e.node?[[e.node.id,{id:e.node.id,title:e.node.title}] as const]:[])).values())}/><CommentInbox api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} syncCode={syncCode}/></>:active==="Dashboard"?<>
+      {active==="Favorites by Year"?<><FavoritesByYear entries={entries} value={favorites} onChange={setFavorites}/><button type="button" disabled={!storageWritable||!parseSyncCode(syncCode)} onClick={()=>void publishPublicSnapshot()}>Publicar / actualizar favoritos</button><p role="status">{publicStatus}</p></>:active==="Stacks"?<Stacks key={syncCode||"local-stacks"} editable syncCode={storageWritable?syncCode:""} api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} catalog={Array.from(new Map([...externalEntries,...entries].flatMap(e=>e.node?[[e.node.id,{id:e.node.id,title:e.node.title,image:e.node.main_picture?.medium??"",note:"",format:e.node.media_type??e.node.type,year:e.node.start_season?.year}] as const]:[])).values())} completed={entries.filter(e=>e.list_status?.status==="completed").flatMap(e=>e.node?[e.node.id]:[])}/>:active==="Seasonal"?<SeasonalPlanner key={syncCode||"local-private"} privateMode syncCode={storageWritable?syncCode:""} api={cloudWorkerUrl}/>:active==="Schedule"?<Schedule entries={entries}/>:active==="Ask Peco"?<AskInbox api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} syncCode={syncCode}/>:active==="Anime Feed"?<><AnimeFeed api={cloudWorkerUrl} syncCode={syncCode} posts={feedPosts} onChange={updateFeed} anime={Array.from(new Map([...entries,...externalEntries].flatMap(e=>e.node?[[e.node.id,{id:e.node.id,title:e.node.title}] as const]:[])).values())}/><CommentInbox api={cloudWorkerUrl} slug={publicSlugDraft.trim().toLowerCase()} syncCode={syncCode}/></>:active==="Dashboard"?<>
         <section className="hero"><div><small>TU RECORRIDO EMPIEZA ACÁ</small><h2>Un año. Nuevos desafíos.<br/><em>Tu propia selección.</em></h2><p>Vos elegís qué anime va en cada misión.</p></div><div className="hero-art" aria-hidden="true"><span>27</span></div><footer><span>● ESPACIO PERSONAL</span><span>VONPECO / 2027</span></footer></section>
         <div className="section-title"><div><h2>Tu actividad en MAL</h2><p>Datos de tu lista personal</p></div><button onClick={()=>void loadAnime()}>Actualizar datos ↗</button></div>
         {error&&<div className="error"><b>No pudimos conectar con MyAnimeList.</b> {error} <button onClick={()=>void loadAnime()}>Reintentar</button></div>}

@@ -1,3 +1,6 @@
+function validFavorites(value) {
+ return value===undefined || (!!value && typeof value==="object" && !Array.isArray(value) && Object.entries(value).every(([year,item])=>/^\d{4}$/.test(year)&&item&&Array.isArray(item.candidateIds)&&item.candidateIds.every(id=>Number.isSafeInteger(id)&&id>0)&&new Set(item.candidateIds).size===item.candidateIds.length&&(item.winnerId===null||item.candidateIds.includes(item.winnerId))));
+}
 import { validCandidateAnimeIds } from "./criteriaPacks.js";
 import { isFeedPost } from "./animeFeed.js";
 
@@ -124,6 +127,7 @@ export function validateBackup(data, checks) {
   }
 
   if (data.feedPosts !== undefined && (!Array.isArray(data.feedPosts) || !data.feedPosts.every(isFeedPost) || new Set(data.feedPosts.map(p=>p.id)).size !== data.feedPosts.length)) return fail("Publicaciones inválidas.");
+  if (!validFavorites(data.favorites)) return fail("Favoritos por año inválidos.");
   const relationError = validateWorkspaceRelations(data, { sections });
   if (relationError) return fail(relationError);
   return { ok: true, error: "" };
@@ -157,6 +161,7 @@ export function validateStoredWorkspace(data, checks) {
     return fail("La configuración de sincronización o perfiles está dañada.");
   }
   if (data.feedPosts !== undefined && (!Array.isArray(data.feedPosts) || !data.feedPosts.every(isFeedPost) || new Set(data.feedPosts.map(p=>p.id)).size !== data.feedPosts.length)) return fail("Publicaciones inválidas.");
+  if (!validFavorites(data.favorites)) return fail("Favoritos por año inválidos.");
   const relationError = validateWorkspaceRelations(data, { sections });
   if (relationError) return fail(relationError);
   return { ok: true, error: "" };
@@ -170,6 +175,7 @@ export function createBackupPayload(workspace, metadata = {}) {
   return {
     format: "awc2027-backup", version: 1,
     feedPosts: cloneJson(workspace.feedPosts ?? []),
+    favorites: cloneJson(workspace.favorites ?? {}),
     exportedAt: metadata.exportedAt ?? new Date().toISOString(),
     username: metadata.username ?? "VonPeco",
     categories: cloneJson(workspace.categories ?? []),
@@ -192,6 +198,7 @@ export function createBackupPayload(workspace, metadata = {}) {
 export function restoreBackupPayload(data) {
   return {
     feedPosts: cloneJson(data.feedPosts ?? []),
+    favorites: cloneJson(data.favorites ?? {}),
     categories: data.categories.map((category, index) => ({ ...cloneJson(category), kind: category.kind === "official" ? "official" : "custom", order: typeof category.order === "number" ? category.order : index })),
     missions: cloneJson(data.missions),
     externalEntries: cloneJson(data.externalEntries),
@@ -212,11 +219,11 @@ const portableCollections = [
   ["challenges","Challenges"],["criteriaPacks","Paquetes de consignas"],["categories","Categorías"],
   ["missions","Misiones"],["feedPosts","Publicaciones y borradores"],["externalEntries","Anime externos"],
   ["cachedEntries","Caché de MyAnimeList"],["ruleTemplates","Plantillas"],["activityLog","Actividad"],
-  ["profiles","Perfiles"],["commands","Comandos"],["dateOverrides","Fechas editadas"]
+  ["profiles","Perfiles"],["commands","Comandos"],["dateOverrides","Fechas editadas"],["favorites","Favoritos por año"]
 ];
 
 function portableRecords(backup,key) {
-  if(key==="dateOverrides") return new Map(Object.entries(backup[key]??{}));
+  if(key==="dateOverrides"||key==="favorites") return new Map(Object.entries(backup[key]??{}));
   return new Map((backup[key]??[]).map(record=>[record.id??record.node.id,record]));
 }
 
@@ -247,8 +254,9 @@ export function addFromBackup(current,incoming) {
         before.set(id,{...pack,criteria:[...pack.criteria,...incomingPack.criteria.filter(item=>!existingIds.has(item.id))]});
       }
     }
+    if(key==="favorites") for(const [year,item] of after){const existing=before.get(year);if(existing)before.set(year,{candidateIds:[...new Set([...existing.candidateIds,...item.candidateIds])],winnerId:existing.winnerId??item.winnerId});}
     for(const [id,item] of after) if(!before.has(id))before.set(id,item);
-    combined[key]=key==="dateOverrides"?Object.fromEntries(before):[...before.values()];
+    combined[key]=(key==="dateOverrides"||key==="favorites")?Object.fromEntries(before):[...before.values()];
   }
   return combined;
 }
