@@ -390,9 +390,11 @@ export default function App({publicView = false}: {publicView?: boolean}) {
   });
 
   // Refresh on startup/reconnect, return to the tab, and every five minutes.
+  // The callback itself blocks conflicts. Resolving a conflict must not
+  // restart the refresh effect or immediately replace the successful status.
   // Failed requests do not schedule immediate network retries.
   useEffect(()=>{
-    if(publicView||!storageReady||!storageWritable||!syncCode||!isOnline||loading||cloudConflict)return;
+    if(publicView||!storageReady||!storageWritable||!syncCode||!isOnline||loading)return;
     const refresh=()=>{if(document.visibilityState==="visible")void runCloudSyncRef.current();};
     refresh();
     const interval=window.setInterval(refresh,300_000);
@@ -401,7 +403,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange",refresh);
     };
-  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading,cloudConflict]);
+  },[publicView,storageReady,storageWritable,syncCode,isOnline,loading]);
 
   // Debounce actual workspace changes. Never depend on cloudBusy: toggling it
   // after every GET used to restart this effect indefinitely.
