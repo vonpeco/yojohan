@@ -33,7 +33,7 @@ export default function Schedule({entries=[],publicView=false}:{entries?:readonl
  useEffect(()=>{
   const controller=new AbortController();
   async function load(){try{
-   const response=await fetch("https://vonpeco-schedule.madcapsoru.workers.dev/api/schedule"+(weekOffset===0?"":"?year="+year+"&week="+week),{signal:controller.signal});
+   const response=await fetch("https://vonpeco-schedule.madcapsoru.workers.dev/api/schedule"+("?year="+year+"&week="+week),{signal:controller.signal});
    if(!response.ok)throw new Error("HTTP "+response.status);
    const data:unknown=await response.json();
    if(!Array.isArray(data))throw new Error("Respuesta inesperada");
