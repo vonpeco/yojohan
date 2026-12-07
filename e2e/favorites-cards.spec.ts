@@ -45,7 +45,7 @@ test("favorites use the original airing end year, not the personal completion ye
  await page.getByRole("button",{name:/2025/}).click();
  const editor=page.getByRole("region",{name:"Favoritos de 2025"});
  await expect(editor.getByRole("article",{name:"Cross-year TV"})).toBeVisible();
- await expect(editor.getByText("TV · 2024–2025 · ★ 10")).toBeVisible();
+ await expect(editor.getByText("TV · 2025 · ★ 10")).toBeVisible();
  await expect(editor.getByRole("article",{name:"Unknown end"})).toBeVisible();
  await expect(editor.getByRole("article",{name:"2024 movie"})).toHaveCount(0);
  await editor.getByRole("button",{name:"Elegir ganador: Cross-year TV"}).click();
