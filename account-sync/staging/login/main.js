@@ -1,5 +1,5 @@
 import {createClient} from "@supabase/supabase-js";
-import {clientOptions,stagingRedirect,signIn,verifiedUser,signOut} from "./auth.js";
+import {clientOptions,stagingRedirect,signIn,authorizedUser,signOut} from "./auth.js";
 const status=document.querySelector("#status"), login=document.querySelector("#login"), logout=document.querySelector("#logout"), heading=document.querySelector("#heading");
 const showError=message=>{status.textContent=message;};
 async function start(){
@@ -24,9 +24,16 @@ async function start(){
   let generation=0;
   async function render(){
     const current=++generation;
-    const user=await verifiedUser(auth);
+    let user;
+    try{user=await authorizedUser(auth);}catch(error){
+      if(current!==generation)return;
+      heading.textContent="Acceso no verificado";
+      status.textContent=error instanceof Error?error.message:"No se pudo verificar el acceso.";
+      login.hidden=true;logout.hidden=false;
+      return;
+    }
     if(current!==generation)return;
-    heading.textContent=user?"Sesión verificada":"Bienvenida";
+    heading.textContent=user?"Cuenta VonPeco autorizada":"Bienvenida";
     status.textContent=user?(user.email||"Cuenta de Google verificada"):"Iniciá sesión para probar tu cuenta.";
     login.hidden=!!user;logout.hidden=!user;
   }
