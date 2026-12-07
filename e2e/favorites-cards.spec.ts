@@ -53,6 +53,6 @@ test("favorites use the original airing end year, not the personal completion ye
  await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Favorites by Year",exact:true}).click();
  await page.getByRole("button",{name:/2025/}).click();
  await expect(editor.getByRole("button",{name:"Quitar ganador: Cross-year TV"})).toHaveAttribute("aria-pressed","true");
- await page.getByRole("button",{name:/2024 Pending/}).click();
+ await page.getByRole("button",{name:/2024.*Pending/}).click();
  await expect(page.getByRole("region",{name:"Favoritos de 2024"}).getByRole("article",{name:"Cross-year TV"})).toHaveCount(0);
 });
