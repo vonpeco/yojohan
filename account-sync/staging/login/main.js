@@ -1,0 +1,25 @@
+import {createClient} from "@supabase/supabase-js";
+import {clientOptions,stagingRedirect,signIn,verifiedUser,signOut} from "./auth.js";
+const status=document.querySelector("#status"), login=document.querySelector("#login"), logout=document.querySelector("#logout"), heading=document.querySelector("#heading");
+const showError=message=>{status.textContent=message;};
+async function start(){
+  const url=import.meta.env.VITE_AUTH_SUPABASE_URL;
+  const key=import.meta.env.VITE_AUTH_SUPABASE_PUBLISHABLE_KEY;
+  const redirect=stagingRedirect(window.location,import.meta.env.VITE_AUTH_STAGING_ORIGIN);
+  if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url??"")||!key?.startsWith("sb_publishable_"))throw Error("Configuración de acceso incompleta.");
+  const {auth}=createClient(url,key,clientOptions(window.sessionStorage));
+  let generation=0;
+  async function render(){
+    const current=++generation;
+    const user=await verifiedUser(auth);
+    if(current!==generation)return;
+    heading.textContent=user?"Sesión verificada":"Bienvenida";
+    status.textContent=user?(user.email||"Cuenta de Google verificada"):"Iniciá sesión para probar tu cuenta.";
+    login.hidden=!!user;logout.hidden=!user;
+  }
+  login.addEventListener("click",async()=>{login.disabled=true;try{await signIn(auth,redirect);}catch(e){showError(e.message);login.disabled=false;}});
+  logout.addEventListener("click",async()=>{logout.disabled=true;try{await signOut(auth);await render();}catch(e){showError(e.message);}finally{logout.disabled=false;}});
+  auth.onAuthStateChange(()=>{setTimeout(()=>void render().catch(()=>showError("No se pudo verificar la sesión.")),0);});
+  await render();
+}
+void start().catch(()=>showError("El acceso de prueba todavía no está configurado."));
