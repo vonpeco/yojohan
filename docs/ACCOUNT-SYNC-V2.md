@@ -1,0 +1,31 @@
+# yojohan 2.0 — Accounts & Cloud Sync
+
+## Release gates (no production changes in this phase)
+
+The existing AES-GCM workspace, public publication, and all independent stores remain untouched. The new SQL schema is intentionally outside the production migration directory. Do not apply it to the current database.
+
+### Authentication
+- Use Supabase Auth Google OAuth with PKCE. Initially allow only explicitly approved identity subjects; no public account creation. Configure provider and redirect URLs manually using the owner's account.
+- Verify access tokens in the Worker against the configured project's JWKS with a maintained JWT library; pin issuer, audience, algorithm, expiry and subject. Never trust a user ID supplied by the browser. Reject unapproved subjects before data access.
+- Do not put service-role credentials in GitHub Pages. Separate staging and production projects or explicitly scoped test configuration.
+- The legacy sync code remains necessary for one-time migration only. Do not transmit the AES key to the server or store it in the new account database.
+- New account storage is server-readable unless a separate encryption/key recovery design is approved. Account login is not equivalent to end-to-end encryption. Before migration, obtain explicit approval of this change or implement a reviewed account-based key recovery design.
+
+### Data and synchronization
+- One canonical record per authenticated user, collection and ID. Mutations use an expected revision in the SQL WHERE clause and report conflicts instead of overwriting. New rows use INSERT, not REPLACE or blind UPSERT.
+- Never interpret an empty client list, omitted field, cache failure or old version as a deletion. No workspace-wide replace endpoint.
+- Delete explicitly per record using a tombstone; restore by creating a new revision. History stays in the new database. Retention/purge and independent daily backups require later operational implementation.
+- Public Feed is a sanitized projection of canonical published posts, not a full snapshot replace. Preserve IDs, timestamps, likes/comments associations, media and publication visibility. Public reads never expose drafts, private posts or raw account records.
+- Keep local IndexedDB outbox with per-operation idempotency keys, conflict UI, bounded retries and offline cache. No automatic polling loop. Enforce ownership in every query; schema alone does not provide authorization.
+
+### Migration procedure
+1. Inventory local workspace, encrypted D1 workspace, public Feed snapshot, separate Stacks/Planner storage, Cloudinary references, Ask Peco, likes/comments and settings. Identify real data sources and omissions, including cached MAL data (read-only).
+2. Freeze destructive actions during migration; export and verify independent backups. Use D1 Time Travel as additional recovery, not the only backup.
+3. Authenticate account, prove ownership of legacy workspace using existing HMAC protocol; decrypt locally. Prepare a deterministic manifest of IDs and canonical hashes. Explicitly review differences between local and remote; never choose newest solely by timestamp.
+4. Import in resumable bounded batches, preserving IDs and dates. Never replace existing records. Conflicting IDs require review. Verify hashes and counts per collection, including public posts and media; verify absence of unintended deletions.
+5. Test two devices, blank cache, expired sessions, account isolation, retries, concurrent edits, history restore and public/private visibility. Test against isolated staging with synthetic fixtures.
+6. Only after verification and owner approval switch reads and writes to account storage. Keep old data and backup available read-only. Do not silently fall back to legacy writes. Rollback must preserve any new writes.
+7. Only after successful migration and recovery drill consider retiring the old sync-code UI.
+
+## Current scope
+This first PR only implements an isolated schema and regression tests. It does not implement login, account endpoints, migration execution, daily backup scheduling or deployment. Supabase project configuration and a dedicated staging D1 database are required before the next integration phase.
