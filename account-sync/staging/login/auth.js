@@ -17,3 +17,17 @@ export async function signOut(auth){
   const {error}=await auth.signOut({scope:"local"});
   if(error)throw Error("No se pudo cerrar la sesión. Intentá nuevamente.");
 }
+
+export async function authorizedUser(auth,fetcher=fetch){
+  const user=await verifiedUser(auth);
+  if(!user)return null;
+  const {data,error}=await auth.getSession();
+  const token=data?.session?.access_token;
+  if(error||!token)throw Error("No se pudo recuperar la sesión.");
+  const response=await fetcher("/api/session",{method:"GET",headers:{Authorization:"Bearer "+token},cache:"no-store",redirect:"error"});
+  if(response.status===403)throw Error("Esta cuenta no está autorizada.");
+  if(!response.ok)throw Error("No se pudo verificar el acceso con el servidor.");
+  const result=await response.json();
+  if(result.userId!==user.id)throw Error("La identidad no coincide.");
+  return user;
+}
