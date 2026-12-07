@@ -1,0 +1,12 @@
+{
+  "name": "yojohan-auth-staging",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0"
+  }
+}
