@@ -1,0 +1,59 @@
+// Staging-only repository. Callers must pass an already verified owner subject.
+// No HTTP route, key recovery, or migration is enabled by this module.
+const collections=new Set(["challenges","categories","missions","criteriaPacks","feedPosts","favorites","stacks","seasonalPlanner","settings","profiles","commands","dateOverrides","ruleTemplates","activityLog","externalEntries","media","askPeco","askSettings","feedLikes","feedComments","feedCommentSettings","publications"]);
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function identity(owner,collection,id){
+  if(typeof owner!=="string"||!uuid.test(owner)||!collections.has(collection)||typeof id!=="string"||!id.trim()||id.length>200)throw Error("Invalid record identity");
+  return [owner.toLowerCase(),collection,id];
+}
+function revision(value,min=0){
+  if(!Number.isSafeInteger(value)||value<min||value>=Number.MAX_SAFE_INTEGER)throw Error("Invalid revision");
+  return value;
+}
+// Experimental opaque envelope only; the production key design remains undecided.
+// Validate shape, never accept plaintext or keys as extra fields.
+function envelope(value){
+  if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="ciphertext,iv,version"||value.version!==1||
+    typeof value.iv!=="string"||!/^[A-Za-z0-9+/]{16}$/.test(value.iv)||
+    typeof value.ciphertext!=="string"||value.ciphertext.length<24||value.ciphertext.length>500000||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value.ciphertext))throw Error("Invalid encrypted envelope");
+  return JSON.stringify({version:1,iv:value.iv,ciphertext:value.ciphertext});
+}
+const where="user_id=? AND collection=? AND record_id=?";
+const now="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+async function mutation(db,sql,args,next){
+  const result=await db.prepare(sql).bind(...args).run();
+  if(result.success!==true||!Number.isInteger(result.meta?.changes))throw Error("Storage confirmation unavailable");
+  if(result.meta.changes===0)return {ok:false,conflict:true};
+  if(result.meta.changes!==1)throw Error("Unexpected mutation count");
+  return {ok:true,revision:next};
+}
+export async function saveRecord(db,owner,collection,id,expected,payload){
+  const key=identity(owner,collection,id);
+  revision(expected);
+  const encrypted=envelope(payload);
+  if(expected===0)return mutation(db,"INSERT INTO account_records(user_id,collection,record_id,payload) VALUES(?,?,?,?) ON CONFLICT(user_id,collection,record_id) DO NOTHING",[...key,encrypted],1);
+  return mutation(db,`UPDATE account_records SET payload=?,revision=revision+1,updated_at=${now} WHERE ${where} AND revision=? AND deleted_at IS NULL`,[encrypted,...key,expected],expected+1);
+}
+export async function deleteRecord(db,owner,collection,id,expected){
+  const key=identity(owner,collection,id);revision(expected,1);
+  return mutation(db,`UPDATE account_records SET revision=revision+1,updated_at=${now},deleted_at=${now} WHERE ${where} AND revision=? AND deleted_at IS NULL`,[...key,expected],expected+1);
+}
+export async function restoreRecord(db,owner,collection,id,expected,sourceRevision){
+  const key=identity(owner,collection,id);revision(expected,1);revision(sourceRevision,1);
+  if(sourceRevision>=expected)throw Error("Restore requires a historical revision");
+  // Copy a historical encrypted envelope into a NEW revision atomically.
+  // Future encryption design must support restoration without binding the ciphertext to the mutable revision.
+  const historic=`SELECT payload FROM account_record_history WHERE ${where} AND revision=? AND deleted_at IS NULL`;
+  const source=[...key,sourceRevision];
+  return mutation(db,`UPDATE account_records SET payload=(${historic}),revision=revision+1,updated_at=${now},deleted_at=NULL WHERE ${where} AND revision=? AND EXISTS (${historic})`,[...source,...key,expected,...source],expected+1);
+}
+export async function readRecord(db,owner,collection,id){
+  return db.prepare(`SELECT record_id,revision,payload,updated_at,deleted_at FROM account_records WHERE ${where}`).bind(...identity(owner,collection,id)).first();
+}
+export async function readHistory(db,owner,collection,id,beforeRevision=Number.MAX_SAFE_INTEGER){
+  if(!Number.isSafeInteger(beforeRevision)||beforeRevision<1)throw Error("Invalid history cursor");
+  const result=await db.prepare(`SELECT revision,payload,updated_at,deleted_at FROM account_record_history WHERE ${where} AND revision<? ORDER BY revision DESC LIMIT 50`).bind(...identity(owner,collection,id),beforeRevision).all();
+  if(result.success!==true||!Array.isArray(result.results))throw Error("History unavailable");
+  return result.results;
+}
