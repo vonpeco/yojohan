@@ -8,6 +8,19 @@ async function start(){
   const redirect=stagingRedirect(window.location,import.meta.env.VITE_AUTH_STAGING_ORIGIN);
   if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url??"")||!key?.startsWith("sb_publishable_"))throw Error("Configuración de acceso incompleta.");
   const {auth}=createClient(url,key,clientOptions(window.sessionStorage));
+  const callback=new URL(window.location.href);
+  const hash=new URLSearchParams(callback.hash.slice(1));
+  if(callback.searchParams.has("error")||hash.has("error")){
+    window.history.replaceState(null,"",callback.pathname);
+    throw Error("Google devolvió un error de autenticación. Volvé a intentar desde Chrome.");
+  }
+  if(callback.searchParams.has("code")){
+    const {data,error}=await auth.getSession();
+    if(error||!data?.session){
+      window.history.replaceState(null,"",callback.pathname);
+      throw Error("No se pudo completar la sesión de Google. Abrí el enlace en Chrome y volvé a iniciar sesión en la misma pestaña.");
+    }
+  }
   let generation=0;
   async function render(){
     const current=++generation;
@@ -22,4 +35,4 @@ async function start(){
   auth.onAuthStateChange(()=>{setTimeout(()=>void render().catch(()=>showError("No se pudo verificar la sesión.")),0);});
   await render();
 }
-void start().catch(()=>showError("El acceso de prueba todavía no está configurado."));
+void start().catch(e=>{showError(e instanceof Error ? e.message : "No se pudo configurar el acceso de prueba.");});
