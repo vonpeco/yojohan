@@ -1,0 +1,33 @@
+name: Account login staging build
+on:
+  pull_request:
+    paths:
+      - 'account-sync/staging/login/**'
+      - '.github/workflows/account-login-staging.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve isolated auth dependency lock
+        working-directory: account-sync/staging/login
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            echo 'AUTH_LOCK_BEGIN'
+            cat package-lock.json
+            echo 'AUTH_LOCK_END'
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install existing build tools
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build standalone preview (no deployment)
+        run: npx --no-install vite build account-sync/staging/login --base ./ --outDir dist
+      - name: Test auth UI logic
+        run: node --test tests/account-login.test.mjs
