@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+test.use({ serviceWorkers: "block" });
+
 const id = "11111111-1111-4111-8111-111111111111";
 const items = [
   {id: 1, title: "Fixture watched", image: "", note: "", completed: true},
@@ -12,7 +14,8 @@ for (const legacy of [false, true]) {
       const publication = {title:"Fixture", updatedAt:"2026-12-07T00:00:00Z", challenges:[], stacks: slug.startsWith("stacks-") ? [{id,title:"Fixture public Stack",description:"",items:legacy ? items.map(({completed,...item})=>item) : items}] : []};
       await route.fulfill({json:{publication},headers:{"Access-Control-Allow-Origin":"*"}});
     });
-    await page.goto("/yojohan/share/vonpeco-challenges?stack="+id);
+    await page.goto("/share/vonpeco-challenges?stack="+id);
+    await expect(page.getByRole("heading",{name:"Stacks",exact:true})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Fixture public Stack"})).toBeVisible();
     if (legacy) {
       await expect(page.getByText("Progreso disponible después de actualizar la publicación.")).toBeVisible();
