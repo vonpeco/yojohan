@@ -7,3 +7,5 @@
 @media(max-width:1050px){.fy-card-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:850px){.fy-card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:580px){.fy-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.fy-editor{padding:12px 0}.fy-filters input{flex-basis:100%}.fy-filters label{flex:1}.fy-card-info{padding:8px}.fy-actions button{font-size:.65rem;gap:3px}}
+
+.fy-editor{scroll-margin-top:88px;outline:none}
