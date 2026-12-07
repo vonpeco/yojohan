@@ -17,7 +17,7 @@ export default function FavoritesByYear({entries,value,onChange}:{entries:Entry[
  const releaseYear=(e:Entry)=>e.node?.start_season?.year||Number(e.node?.start_date?.slice(0,4));
  const endYear=(e:Entry)=>/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(e.node?.end_date??"")?Number(e.node!.end_date!.slice(0,4)):0;
  const yearOf=(e:Entry)=>endYear(e)||releaseYear(e);
- const airingLabel=(e:Entry)=>{const start=releaseYear(e),end=endYear(e);return start&&end&&start!==end?start+"–"+end:String(end||start||"—");};
+
  const completed=entries.filter(e=>e.node&&e.list_status?.status==="completed");
  const years=Array.from(new Set([...completed.map(yearOf),...Object.keys(value).map(Number)])).filter(y=>Number.isInteger(y)&&y>0).sort((a,b)=>b-a);
  const current=selected===null?null:value[selected]??{candidateIds:[],winnerId:null};
@@ -57,7 +57,7 @@ export default function FavoritesByYear({entries,value,onChange}:{entries:Entry[
  {!candidates.length&&<p className="fy-empty">No hay anime que coincidan con los filtros.</p>}
  {formats.map(format=>{const group=candidates.filter(e=>formatOf(e)===format);if(!group.length)return null;const isCollapsed=collapsed.includes(format);return <section key={format} className="fy-group" aria-label={format}><h4><button type="button" className="fy-group-heading" aria-expanded={!isCollapsed} onClick={()=>setCollapsed(old=>isCollapsed?old.filter(x=>x!==format):[...old,format])}><span>{format} <small>{group.length}</small></span><span aria-hidden="true">{isCollapsed?"+":"−"}</span></button></h4>{!isCollapsed&&<div className="fy-card-grid">{group.map(entry=>{const n=entry.node!;const saved=current.candidateIds.includes(n.id),winner=current.winnerId===n.id;return <article key={n.id} className={"fy-card"+(winner?" fy-winner":saved?" fy-candidate":"")} aria-label={n.title}>
  <div className="fy-poster">{n.main_picture?.medium?<img src={n.main_picture.medium} alt={n.title} loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>:null}<span className="fy-placeholder" aria-hidden="true"><ImageOff size={24}/></span>{winner?<span className="fy-state"><Trophy size={12}/> Winner</span>:saved?<span className="fy-state"><Check size={12}/> Candidate</span>:null}</div>
- <div className="fy-card-info"><a href={"https://myanimelist.net/anime/"+n.id} target="_blank" rel="noopener noreferrer" title={n.title}>{n.title}</a><small>{format} · {airingLabel(entry)} · ★ {entry.list_status?.score||"—"}</small></div>
+ <div className="fy-card-info"><a href={"https://myanimelist.net/anime/"+n.id} target="_blank" rel="noopener noreferrer" title={n.title}>{n.title}</a><small>{format} · {selected} · ★ {entry.list_status?.score||"—"}</small></div>
  <div className="fy-actions"><button type="button" aria-label={(saved?"Quitar candidata: ":"Agregar candidata: ")+n.title} aria-pressed={saved} onClick={()=>toggleCandidate(n.id)}>{saved?<Check size={16}/>:<Plus size={16}/>}<span>Candidate</span></button><button type="button" aria-label={(winner?"Quitar ganador: ":"Elegir ganador: ")+n.title} aria-pressed={winner} onClick={()=>toggleWinner(n.id)}><Trophy size={16}/><span>Winner</span></button></div>
  </article>})}</div>}</section>})}
  </section>}</section>;
