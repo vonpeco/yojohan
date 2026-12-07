@@ -10,7 +10,8 @@ CREATE TABLE account_records (
   collection TEXT NOT NULL CHECK(collection IN (
     'challenges','categories','missions','criteriaPacks','feedPosts','favorites',
     'stacks','seasonalPlanner','settings','profiles','commands','dateOverrides',
-    'ruleTemplates','activityLog','externalEntries','media','askPeco'
+    'ruleTemplates','activityLog','externalEntries','media','askPeco',
+    'askSettings','feedLikes','feedComments','feedCommentSettings','publications'
   )),
   record_id TEXT NOT NULL CHECK(length(record_id) BETWEEN 1 AND 200),
   revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1),
