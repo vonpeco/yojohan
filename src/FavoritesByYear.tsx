@@ -1,20 +1,32 @@
-import {useState} from "react";
+import {useLayoutEffect,useRef,useState} from "react";
 import {CalendarHeart,Trophy,Plus,Check,X,ImageOff} from "lucide-react";
 import "./favorites-cards.css";
 export type FavoriteYear={candidateIds:number[];winnerId:number|null};
 export type Favorites=Record<string,FavoriteYear>;
-type Entry={node?:{id:number;title:string;media_type?:string;type?:string;start_date?:string;start_season?:{year?:number};main_picture?:{medium?:string}};list_status?:{status?:string;score?:number}};
+type Entry={node?:{id:number;title:string;media_type?:string;type?:string;start_date?:string;end_date?:string;start_season?:{year?:number};main_picture?:{medium?:string}};list_status?:{status?:string;score?:number}};
 const formats=["TV","Movie","OVA","ONA","Special","Music","Other"] as const;
 type Format=typeof formats[number];
 function formatOf(entry:Entry):Format{const raw=(entry.node?.media_type||entry.node?.type||"").toLowerCase().replace(/[ _-]/g,"");return raw==="tv"?"TV":raw==="movie"?"Movie":raw==="ova"?"OVA":raw==="ona"?"ONA":raw==="special"||raw==="tvspecial"?"Special":raw==="music"?"Music":"Other";}
 export default function FavoritesByYear({entries,value,onChange}:{entries:Entry[];value:Favorites;onChange:(next:Favorites)=>void}){
  const [selected,setSelected]=useState<number|null>(null);
+ const editorRef=useRef<HTMLElement>(null);
+ const triggerRef=useRef<HTMLButtonElement|null>(null);
+ const pendingJump=useRef(false);
+ const pendingReturn=useRef(false);
+ const [jump,setJump]=useState(0);
+ useLayoutEffect(()=>{
+   if(selected!==null&&pendingJump.current){pendingJump.current=false;editorRef.current?.scrollIntoView({block:"start",behavior:"instant"});editorRef.current?.focus({preventScroll:true});}
+   if(selected===null&&pendingReturn.current){pendingReturn.current=false;triggerRef.current?.scrollIntoView({block:"center",behavior:"instant"});triggerRef.current?.focus({preventScroll:true});}
+ },[selected,jump]);
  const [query,setQuery]=useState("");
  const [exportError,setExportError]=useState("");
  const [filter,setFilter]=useState("all");
  const [sort,setSort]=useState("score");
  const [collapsed,setCollapsed]=useState<Format[]>([]);
- const yearOf=(e:Entry)=>e.node?.start_season?.year||Number(e.node?.start_date?.slice(0,4));
+ const releaseYear=(e:Entry)=>e.node?.start_season?.year||Number(e.node?.start_date?.slice(0,4));
+ const endYear=(e:Entry)=>/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(e.node?.end_date??"")?Number(e.node!.end_date!.slice(0,4)):0;
+ const yearOf=(e:Entry)=>endYear(e)||releaseYear(e);
+
  const completed=entries.filter(e=>e.node&&e.list_status?.status==="completed");
  const years=Array.from(new Set([...completed.map(yearOf),...Object.keys(value).map(Number)])).filter(y=>Number.isInteger(y)&&y>0).sort((a,b)=>b-a);
  const current=selected===null?null:value[selected]??{candidateIds:[],winnerId:null};
@@ -45,11 +57,11 @@ export default function FavoritesByYear({entries,value,onChange}:{entries:Entry[
  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));if(!blob)throw new Error("No se pudo crear la imagen.");const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="yojohan-favorites.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(e){setExportError(e instanceof Error?e.message:"No se pudo exportar.");}
  }
- return <section className="challenge-layout"><h2><CalendarHeart size={22}/> Favorites by Year</h2><p>Elegí tus favoritos por año de estreno.</p><div><button type="button" onClick={()=>void exportPng(false)}>PNG · Winners Only</button> <button type="button" onClick={()=>void exportPng(true)}>PNG · Winners &amp; Candidates</button>{exportError&&<p role="alert">{exportError}</p>}</div>
+ return <section className="challenge-layout"><h2><CalendarHeart size={22}/> Favorites by Year</h2><p>Elegí tus favoritos por año de finalización de emisión. Si MAL no informa el final, se utiliza el año de estreno.</p><div><button type="button" onClick={()=>void exportPng(false)}>PNG · Winners Only</button> <button type="button" onClick={()=>void exportPng(true)}>PNG · Winners &amp; Candidates</button>{exportError&&<p role="alert">{exportError}</p>}</div>
  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(105px,1fr))",gap:12}}>
- {years.map(year=>{const item=value[year];const ids=item?.winnerId?[item.winnerId]:item?.candidateIds.slice(0,4)??[];return <button key={year} type="button" className="secondary" onClick={()=>{setSelected(year);setQuery("");setFilter("all");setCollapsed([]);}} style={{minWidth:0,padding:6}}><strong>{year}</strong><div style={{aspectRatio:"2/3",display:"grid",gridTemplateColumns:ids.length>1?"1fr 1fr":"1fr",overflow:"hidden"}}>{ids.length?ids.map(id=>{const n=entries.find(e=>e.node?.id===id)?.node;return n?.main_picture?.medium?<img key={id} src={n.main_picture.medium} alt={n.title} style={{width:"100%",height:"100%",objectFit:"cover",minHeight:0}}/>:<span key={id}>{n?.title??id}</span>}):<span>＋</span>}</div><small>{item?.winnerId?entries.find(e=>e.node?.id===item.winnerId)?.node?.title??"Winner":item?.candidateIds.length?item.candidateIds.length+" candidates":"Pending"}</small></button>})}
- </div>{selected!==null&&current&&<section className="fy-editor" aria-label={"Favoritos de "+selected}>
- <div className="fy-editor-heading"><div><h3>{selected}</h3><p>{current.candidateIds.length} candidates · {current.winnerId?"Winner selected":"Winner not selected"}</p></div><button type="button" className="secondary" onClick={()=>setSelected(null)}><X size={16}/> Cerrar</button></div>
+ {years.map(year=>{const item=value[year];const ids=item?.winnerId?[item.winnerId]:item?.candidateIds.slice(0,4)??[];return <button key={year} type="button" className="secondary" onClick={e=>{triggerRef.current=e.currentTarget;pendingJump.current=true;setSelected(year);setJump(n=>n+1);setQuery("");setFilter("all");setCollapsed([]);}} style={{minWidth:0,padding:6}}><strong>{year}</strong><div style={{aspectRatio:"2/3",display:"grid",gridTemplateColumns:ids.length>1?"1fr 1fr":"1fr",overflow:"hidden"}}>{ids.length?ids.map(id=>{const n=entries.find(e=>e.node?.id===id)?.node;return n?.main_picture?.medium?<img key={id} src={n.main_picture.medium} alt={n.title} style={{width:"100%",height:"100%",objectFit:"cover",minHeight:0}}/>:<span key={id}>{n?.title??id}</span>}):<span>＋</span>}</div><small>{item?.winnerId?entries.find(e=>e.node?.id===item.winnerId)?.node?.title??"Winner":item?.candidateIds.length?item.candidateIds.length+" candidates":"Pending"}</small></button>})}
+ </div>{selected!==null&&current&&<section ref={editorRef} tabIndex={-1} className="fy-editor" aria-label={"Favoritos de "+selected}>
+ <div className="fy-editor-heading"><div><h3>{selected}</h3><p>{current.candidateIds.length} candidates · {current.winnerId?"Winner selected":"Winner not selected"}</p></div><button type="button" className="secondary" onClick={()=>{pendingReturn.current=true;setSelected(null);}}><X size={16}/> Cerrar</button></div>
  <div className="fy-filters"><input aria-label="Buscar anime" placeholder="Buscar anime" value={query} onChange={e=>setQuery(e.target.value)}/><label>Mostrar<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option><option value="available">Sin agregar</option><option value="saved">Candidatas</option></select></label><label>Ordenar<select value={sort} onChange={e=>setSort(e.target.value)}><option value="score">Score</option><option value="title">Título</option></select></label></div>
  {!candidates.length&&<p className="fy-empty">No hay anime que coincidan con los filtros.</p>}
  {formats.map(format=>{const group=candidates.filter(e=>formatOf(e)===format);if(!group.length)return null;const isCollapsed=collapsed.includes(format);return <section key={format} className="fy-group" aria-label={format}><h4><button type="button" className="fy-group-heading" aria-expanded={!isCollapsed} onClick={()=>setCollapsed(old=>isCollapsed?old.filter(x=>x!==format):[...old,format])}><span>{format} <small>{group.length}</small></span><span aria-hidden="true">{isCollapsed?"+":"−"}</span></button></h4>{!isCollapsed&&<div className="fy-card-grid">{group.map(entry=>{const n=entry.node!;const saved=current.candidateIds.includes(n.id),winner=current.winnerId===n.id;return <article key={n.id} className={"fy-card"+(winner?" fy-winner":saved?" fy-candidate":"")} aria-label={n.title}>

@@ -31,3 +31,48 @@ test("candidate cards group by format and preserve selections",async({page})=>{
  await expect(movie.getByRole("button",{name:"Elegir ganador: Movie anime"})).toHaveAttribute("aria-pressed","false");
  await expect(movie.getByRole("button",{name:"Quitar candidata: Movie anime"})).toHaveAttribute("aria-pressed","true");
 });
+
+test("favorites use the original airing end year, not the personal completion year",async({page})=>{
+ await page.setViewportSize({width:1280,height:900});
+ const data=[
+ {node:{id:101,title:"Cross-year TV",media_type:"tv",start_season:{year:2024},start_date:"2024-10-01",end_date:"2025-03-01"},list_status:{status:"completed",score:10,finish_date:"2026-05-01"}},
+ {node:{id:102,title:"2024 movie",media_type:"movie",start_date:"2024-01-01",end_date:"2024-01-01"},list_status:{status:"completed",finish_date:"2025-05-01"}},
+ {node:{id:103,title:"Unknown end",media_type:"ova",start_season:{year:2025}},list_status:{status:"completed"}}
+ ];
+ await page.route("**/api/animelist?**",r=>r.fulfill({json:{data,paging:{}}}));
+ await page.goto("./");
+ await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ await page.getByRole("button",{name:/2025/}).click();
+ const editor=page.getByRole("region",{name:"Favoritos de 2025"});
+ await expect(editor.getByRole("article",{name:"Cross-year TV"})).toBeVisible();
+ await expect(editor.getByText("TV · 2025 · ★ 10")).toBeVisible();
+ await expect(editor.getByRole("article",{name:"Unknown end"})).toBeVisible();
+ await expect(editor.getByRole("article",{name:"2024 movie"})).toHaveCount(0);
+ await editor.getByRole("button",{name:"Elegir ganador: Cross-year TV"}).click();
+ await page.reload();
+ await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ await page.getByRole("button",{name:/2025/}).click();
+ await expect(editor.getByRole("button",{name:"Quitar ganador: Cross-year TV"})).toHaveAttribute("aria-pressed","true");
+ await page.getByRole("button",{name:/2024.*Pending/}).click();
+ await expect(page.getByRole("region",{name:"Favoritos de 2024"}).getByRole("article",{name:"Cross-year TV"})).toHaveCount(0);
+});
+
+test("mobile year tap brings the editor into view and close returns to the year",async({page})=>{
+ await page.setViewportSize({width:1280,height:900});
+ const data=Array.from({length:36},(_,i)=>({node:{id:200+i,title:"Anime "+(2025-i),media_type:"tv",start_date:(2025-i)+"-01-01"},list_status:{status:"completed",score:8}}));
+ await page.route("**/api/animelist?**",r=>r.fulfill({json:{data,paging:{}}}));
+ await page.goto("./");
+ await page.getByRole("navigation",{name:"Navegación principal"}).getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ await page.setViewportSize({width:390,height:844});
+ const year=page.getByRole("button",{name:/2025.*Pending/});
+ await year.click();
+ const editor=page.getByRole("region",{name:"Favoritos de 2025"});
+ await expect(editor.getByRole("heading",{name:"2025",exact:true})).toBeInViewport();
+ await expect(editor.getByRole("textbox",{name:"Buscar anime"})).toBeInViewport();
+ await editor.getByRole("button",{name:"Cerrar",exact:true}).click();
+ await expect(editor).toHaveCount(0);
+ await expect(year).toBeInViewport();
+ await expect(year).toBeFocused();
+ await year.click();
+ await expect(editor.getByRole("textbox",{name:"Buscar anime"})).toBeInViewport();
+});
