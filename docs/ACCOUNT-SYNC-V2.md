@@ -29,3 +29,8 @@ The existing AES-GCM workspace, public publication, and all independent stores r
 
 ## Current scope
 This first PR only implements an isolated schema and regression tests. It does not implement login, account endpoints, migration execution, daily backup scheduling or deployment. Supabase project configuration and a dedicated staging D1 database are required before the next integration phase.
+
+## Staging authentication gate
+The isolated `account-sync/staging/auth-worker.mjs` implements GET /api/session and checks bearer tokens directly with the pinned Supabase project's Auth server (/auth/v1/user), then enforces an explicit subject allowlist. This replaces the proposed local JWKS verification for the initial staging prototype; evaluate latency and CPU before choosing production validation. No auth tokens are persisted or logged by this module. No database access is implemented here. See https://supabase.com/docs/reference/javascript/auth-getuser and https://supabase.com/docs/guides/auth/jwts.
+
+Required staging-only variables: ACCOUNT_ENV=staging, ACCOUNT_AUTH_ENABLED=true, ACCOUNT_STAGING_ORIGIN (exact isolated pages.dev host), SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, ACCOUNT_ALLOWED_SUBJECTS (approved Supabase user UUIDs). Disable public registration before live testing after provisioning the approved account; the allowlist is independent of provider signup. Do not use a service-role key. Google OAuth browser PKCE flow and actual hosted configuration remain pending. Tests use synthetic auth responses, not a live provider.
