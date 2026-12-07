@@ -47,3 +47,17 @@ test("staging gate rejects production, other origins and writes",async()=>{
   assert.equal(preflight.status,204);
   assert.equal(preflight.headers.get("access-control-allow-origin"),env.ACCOUNT_STAGING_ORIGIN);
 });
+
+test("Vercel staging origin works but other Vercel and production origins fail",async()=>{
+  const origin="https://yojohan-auth-staging.vercel.app";
+  const cfg={...env,ACCOUNT_STAGING_ORIGIN:origin};
+  const r=req({headers:{Authorization:"Bearer aaa.bbb.ccc",Origin:origin}});
+  assert.equal((await handleRequest(r,cfg,async()=>user())).status,200);
+  for(const other of ["https://other.vercel.app","https://vonpeco.github.io","https://yojohan.net"]){
+    assert.equal((await handleRequest(r,{...cfg,ACCOUNT_STAGING_ORIGIN:other},async()=>assert.fail("unexpected auth fetch"))).status,403);
+  }
+});
+test("staging adapter exports a GET handler",async()=>{
+  const adapter=await import("../account-sync/staging/login/api/session.js");
+  assert.equal(typeof adapter.GET,"function");
+});
