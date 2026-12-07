@@ -43,7 +43,7 @@ export async function handleRequest(request,env,fetcher=fetch){
   const origin=request.headers.get("Origin");
   const allowedOrigin=env.ACCOUNT_STAGING_ORIGIN;
   // Never allow the existing production site to access this staging API.
-  if(typeof allowedOrigin!=="string"||!/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(allowedOrigin)||origin&&origin!==allowedOrigin)return json({error:"Forbidden"},403);
+  if(typeof allowedOrigin!=="string"||!(/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(allowedOrigin)||allowedOrigin==="https://yojohan-auth-staging.vercel.app")||origin&&origin!==allowedOrigin)return json({error:"Forbidden"},403);
   const url=new URL(request.url);
   if(url.pathname!=="/api/session"||url.search)return json({error:"Not found"},404,origin);
   if(request.method==="OPTIONS"){
