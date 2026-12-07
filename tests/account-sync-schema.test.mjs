@@ -33,6 +33,14 @@ assert db.execute("SELECT deleted_at FROM account_records WHERE user_id='alice'"
 db.execute("UPDATE account_records SET revision=4,deleted_at=NULL WHERE user_id='alice' AND revision=3")
 assert db.execute("SELECT deleted_at FROM account_records WHERE user_id='alice'").fetchone()[0] is None
 reject("INSERT INTO account_legacy_claims(legacy_workspace_id,user_id,state,source_manifest) VALUES('old','alice','completed','{}')")
+for collection in ['askSettings','feedLikes','feedComments','feedCommentSettings','publications','stacks','seasonalPlanner','media']:
+    for user in ['alice','bob']:
+        db.execute('INSERT INTO account_records(user_id,collection,record_id,payload) VALUES(?,?,?,?)',(user,collection,'fixture','{}'))
+    reject("INSERT INTO account_records(user_id,collection,record_id,payload) VALUES('alice',?,'fixture','{}')",(collection,))
+    db.execute("UPDATE account_records SET revision=2,deleted_at='2026-12-07' WHERE user_id='alice' AND collection=? AND record_id='fixture' AND revision=1",(collection,))
+    assert db.execute("SELECT revision,deleted_at FROM account_records WHERE user_id='bob' AND collection=?",(collection,)).fetchone()==(1,None)
+    assert db.execute("SELECT count(*) FROM account_record_history WHERE user_id='alice' AND collection=? AND revision=1",(collection,)).fetchone()[0]==1
+reject("INSERT INTO account_records(user_id,collection,record_id,payload) VALUES('alice','syncCode','x','{}')")
 assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 `;
   const result=spawnSync('python3',['-c',script,schema],{encoding:'utf8'});
