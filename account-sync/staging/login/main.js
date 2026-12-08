@@ -1,3 +1,4 @@
+import {mountFixturePanel} from "./fixture-panel.js";
 import {createClient} from "@supabase/supabase-js";
 import {clientOptions,stagingRedirect,signIn,authorizedUser,signOut} from "./auth.js";
 const status=document.querySelector("#status"), login=document.querySelector("#login"), logout=document.querySelector("#logout"), heading=document.querySelector("#heading");
@@ -21,9 +22,11 @@ async function start(){
       throw Error("No se pudo completar la sesión de Google. Abrí el enlace en Chrome y volvé a iniciar sesión en la misma pestaña.");
     }
   }
-  let generation=0;
+  let generation=0,closeFixture=null;
+  function clearFixture(){closeFixture?.();closeFixture=null;}
   async function render(){
     const current=++generation;
+    clearFixture();
     let user;
     try{user=await authorizedUser(auth);}catch(error){
       if(current!==generation)return;
@@ -44,14 +47,22 @@ async function start(){
         if(!response.ok)throw Error("Worker refused session");
         const remote=await response.json();
         if(remote.userId!==user.id)throw Error("Remote identity mismatch");
-        if(current===generation)status.textContent="Cuenta Google y Worker D1 verificados. Sin migración de datos.";
+        if(current===generation){
+          status.textContent="Cuenta Google y Worker D1 verificados. Sin migración de datos.";
+          closeFixture=mountFixturePanel({owner:user.id,getAccessToken:async()=>{
+            if(current!==generation)throw Error("Session changed");
+            const {data,error}=await auth.getSession();
+            if(current!==generation||error||data?.session?.user.id!==user.id)throw Error("Session changed");
+            return data.session.access_token;
+          }});
+        }
       }catch{
         if(current===generation)status.textContent="Google verificado. No se pudo verificar el Worker D1.";
       }
     }
   }
   login.addEventListener("click",async()=>{login.disabled=true;try{await signIn(auth,redirect);}catch(e){showError(e.message);login.disabled=false;}});
-  logout.addEventListener("click",async()=>{logout.disabled=true;try{await signOut(auth);await render();}catch(e){showError(e.message);}finally{logout.disabled=false;}});
+  logout.addEventListener("click",async()=>{logout.disabled=true;clearFixture();++generation;try{await signOut(auth);await render();}catch(e){showError(e.message);}finally{logout.disabled=false;}});
   auth.onAuthStateChange(()=>{setTimeout(()=>void render().catch(()=>showError("No se pudo verificar la sesión.")),0);});
   await render();
 }
