@@ -1,7 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 const routeBase="/account-backup-demo/";
-const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-demo/sync.mjs","offline-outbox.mjs","sync-coordinator.mjs","sync-status.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","record-client.mjs","media-backup.mjs"]);
+const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-demo/sync.mjs","backup-demo/conflicts.mjs","conflict-resolution.mjs","offline-outbox.mjs","sync-coordinator.mjs","sync-status.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","record-client.mjs","media-backup.mjs"]);
 test.beforeEach(async({page})=>{
  await page.route("**"+routeBase+"**",async route=>{
   const path=new URL(route.request().url()).pathname.slice(routeBase.length);
@@ -81,4 +81,27 @@ test("automatic sync demo shows offline, reconnect and retained conflicts",async
  await page.getByRole("button",{name:"Reintentar envío"}).click();
  await expect(status).toHaveAttribute("data-state","synced");
  await expect(count).toContainText("0 cambios conservados");
+});
+
+test("conflict comparison preserves drafts and rejects a stale choice",async({page})=>{
+ await page.getByRole("button",{name:"Crear conflicto de prueba"}).click();
+ await expect(page.locator("#conflict-local-text")).toContainText("celular");
+ await expect(page.locator("#conflict-remote-version")).toContainText("Versión 2");
+ await page.getByRole("button",{name:"Conservar mi edición"}).click();
+ await page.getByRole("button",{name:"Cancelar decisión"}).click();
+ await expect(page.locator("#conflict-confirmation")).toBeHidden();
+ await page.getByRole("button",{name:"Conservar mi edición"}).click();
+ await page.getByRole("button",{name:"Simular nueva edición remota"}).click();
+ await page.getByRole("button",{name:"Confirmar decisión"}).click();
+ await expect(page.locator("#conflict-status")).toContainText("La versión cambió");
+ await expect(page.locator("#conflict-archive")).toContainText("0 ediciones");
+ await page.getByRole("button",{name:"Actualizar comparación"}).click();
+ await expect(page.locator("#conflict-remote-version")).toContainText("Versión 3");
+ await page.getByRole("button",{name:"Simular eliminación remota"}).click();
+ await expect(page.getByRole("button",{name:"Conservar mi edición"})).toBeDisabled();
+ await page.getByRole("button",{name:"Conservar versión de la nube"}).click();
+ await page.getByRole("button",{name:"Confirmar decisión"}).click();
+ await expect(page.locator("#conflict-archive")).toContainText("1 ediciones");
+ await expect(page.locator("#conflict-status")).toContainText("Edición local archivada");
+ await expect(page.locator("#conflict-comparison")).toBeHidden();
 });
