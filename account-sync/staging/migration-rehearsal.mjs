@@ -37,7 +37,11 @@ export async function rehearseMigration({manifest,artifacts}){
    if(!Array.isArray(value[k]))throw Error("Unsupported collection");
    for(const row of value[k]){
     if(!object(row))throw Error("Unsupported array record");
-    await add(k,row.id,row,source);
+    // Legacy external MAL entries use node.id (positive integer), unlike authored records.
+    if(k==="externalEntries"){
+     if(!Number.isSafeInteger(row.node?.id)||row.node.id<=0)throw Error("Invalid external anime identity");
+     await add(k,String(row.node.id),row,source);
+    }else await add(k,row.id,row,source);
    }
   }
   for(const k of maps){
