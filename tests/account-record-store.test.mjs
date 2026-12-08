@@ -265,3 +265,12 @@ test("reviewed migration imports encrypted records into disposable SQLite fixtur
  await assert.rejects(runFixtureImport(options),/no overwrite/);
  assert.equal((await client.history("feedPosts","post")).record.payload.text,"later edit");
 });
+
+test("mutation confirmation counts only returned record, not journal and history trigger writes",async()=>{
+ const db={prepare(sql){assert.match(sql,/ RETURNING revision$/);return {bind(){return {all:async()=>({success:true,results:[{revision:2}],meta:{changes:3}})};}};}};
+ assert.deepEqual(await saveRecord(db,alice,"feedPosts","p",1,payload(1)),{ok:true,revision:2});
+ const stale={prepare(){return {bind(){return {all:async()=>({success:true,results:[],meta:{changes:0}})};}};}};
+ assert.deepEqual(await saveRecord(stale,alice,"feedPosts","p",1,payload(1)),{ok:false,conflict:true});
+ const malformed={prepare(){return {bind(){return {all:async()=>({success:true,results:[{revision:3}],meta:{changes:1}})};}};}};
+ await assert.rejects(saveRecord(malformed,alice,"feedPosts","p",1,payload(1)),/Unexpected mutation confirmation/);
+});
