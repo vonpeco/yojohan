@@ -72,8 +72,50 @@ export async function rehearseMigration({manifest,artifacts}){
   await selectionMap(collection,r.payload.selections,remote);
   coverage.set(local,{state:"mapped",baselinePreservedInBackup:true});coverage.set(remote,{state:"mapped"});
  }
- // The remaining sources are deliberately not imported yet. Preserve every byte
- // in the verified independent archive and report the unfinished mapping.
+ // Preserve private interactions, including moderation state and compound keys.
+ const countOf=source=>manifest.sources.find(s=>s.source===source).recordCount;
+ const exact=(x,keys)=>object(x)&&Object.keys(x).sort().join(",")===[...keys].sort().join(",");
+ const publications=parsed.get("publications"),slugs=new Set();
+ if(!Array.isArray(publications)||publications.length!==countOf("publications"))throw Error("Publication count mismatch");
+ for(const row of publications){
+  if(!exact(row,["slug","publication","updatedAt"])||typeof row.slug!=="string"||! /^[a-z0-9-]{3,48}$/.test(row.slug)||!object(row.publication)||typeof row.updatedAt!=="string"||slugs.has(row.slug))throw Error("Invalid publication snapshot");
+  slugs.add(row.slug);
+  // Public snapshots remain separate from private posts. No republishing occurs.
+  await add("publications",row.slug,row,"publications");
+ }
+ coverage.set("publications",{state:"mapped",publicationDisabled:true});
+ const specs=[
+  ["askQuestions","askPeco",["id","slug","question","answer","status","created_at","answered_at"],["id"]],
+  ["askSettings","askSettings",["slug","accepting"],["slug"]],
+  ["feedLikes","feedLikes",["slug","post_id","visitor"],["slug","post_id","visitor"]],
+  ["feedComments","feedComments",["id","slug","post_id","name","body","created_at","status"],["id"]],
+  ["feedCommentSettings","feedCommentSettings",["slug","post_id","accepting"],["slug","post_id"]]
+ ];
+ for(const [source,collection,fields,keys] of specs){
+  const rows=parsed.get(source);
+  if(!Array.isArray(rows)||rows.length!==countOf(source))throw Error("Interaction count mismatch: "+source);
+  const seen=new Set();
+  for(const row of rows){
+   if(!exact(row,fields)||!slugs.has(row.slug)||keys.some(k=>typeof row[k]!=="string"||!row[k].trim()))throw Error("Invalid interaction identity: "+source);
+   for(const field of fields){
+    const v=row[field];
+    if(field==="accepting"){if(v!==0&&v!==1)throw Error("Invalid accepting setting");}
+    else if(["answer","answered_at"].includes(field)){if(v!==null&&typeof v!=="string")throw Error("Invalid optional interaction field");}
+    else if(typeof v!=="string")throw Error("Invalid interaction field");
+   }
+   if(source==="askQuestions"&&!["pending","answered","archived"].includes(row.status)||source==="feedComments"&&!["pending","approved","archived"].includes(row.status))throw Error("Invalid moderation status");
+   const identity=JSON.stringify(keys.map(k=>row[k]));
+   if(seen.has(identity))throw Error("Duplicate interaction identity");seen.add(identity);
+   await add(collection,keys.length===1?row[keys[0]]:await hash(keys.map(k=>row[k])),row,source);
+  }
+  coverage.set(source,{state:"mapped",privateStatePreserved:true});
+ }
+ const prefs=parsed.get("browserPreferences");
+ if(!exact(prefs,["difficulty","layout"])||prefs.difficulty!==null&&(typeof prefs.difficulty!=="string"||!["easy","medium","hard"].includes(prefs.difficulty.toLowerCase()))||prefs.layout!==null&&!["grid","list"].includes(prefs.layout)||Object.values(prefs).filter(x=>x!==null).length!==countOf("browserPreferences"))throw Error("Invalid browser preferences");
+ for(const [k,v] of Object.entries(prefs))if(v!==null)await add("settings","browser:"+k,{value:v},"browserPreferences");
+ coverage.set("browserPreferences",{state:"mapped"});
+ // Media binaries and historical recovery checkpoints remain in the independently
+ // verified archive until their destination and recovery procedure are validated.
  for(const source of requiredSources)if(!coverage.has(source))coverage.set(source,{state:"archiveOnly"});
  const records=[...candidates.values()].sort((a,b)=>JSON.stringify([a.collection,a.recordId]).localeCompare(JSON.stringify([b.collection,b.recordId]))).map(row=>({...row,state:row.variants.length>1?"conflict":"candidate"}));
  const conflicts=records.filter(x=>x.state==="conflict").length;
