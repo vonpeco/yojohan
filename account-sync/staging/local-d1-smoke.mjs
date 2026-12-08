@@ -1,12 +1,30 @@
 // Only runs against the loopback Worker and disposable D1 database.
 import assert from "node:assert/strict";
-import {createAccountKey,recoverAccountKey} from "./record-crypto.mjs";
+import {createAccountKey} from "./record-crypto.mjs";
+import {createFixtureKeyClient} from "./key-client.mjs";
 import {createFixtureRecordClient} from "./record-client.mjs";
 const owner="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",origin="https://yojohan-auth-staging.vercel.app";
 const url="http://127.0.0.1:8787/api/records/fixture";
 const request=(_url,opts)=>fetch(url,{...opts,headers:{...opts.headers,Origin:origin},signal:AbortSignal.timeout(10000)});
-const {key,recoveryCode,wrappedKey}=await createAccountKey(owner);
-const secondKey=await recoverAccountKey(owner,recoveryCode,wrappedKey);
+const keyRequests=[];
+const keyRequest=(_url,opts)=>{
+ const parsed=JSON.parse(opts.body);keyRequests.push(parsed);
+ return fetch("http://127.0.0.1:8787/api/keys/fixture",{...opts,headers:{...opts.headers,Origin:origin},signal:AbortSignal.timeout(10000)});
+};
+const keyClient=createFixtureKeyClient({origin,owner,getAccessToken:async()=>"a.b.c",request:keyRequest});
+const phoneKeys=createFixtureKeyClient({origin,owner,getAccessToken:async()=>"a.b.c",request:keyRequest});
+assert.equal(await keyClient.read(),null);
+const draft=await keyClient.prepare(),racingDraft=await phoneKeys.prepare();
+await assert.rejects(keyClient.enroll({draft,recoveryCodeConfirmed:false}),/Save recovery code/);
+const key=await keyClient.enroll({draft,recoveryCodeConfirmed:true});
+await assert.rejects(phoneKeys.enroll({draft:racingDraft,recoveryCodeConfirmed:true}),/conflict/);
+assert.deepEqual(await phoneKeys.read(),draft.wrappedKey);
+await assert.rejects(phoneKeys.unlock(racingDraft.recoveryCode));
+const secondKey=await phoneKeys.unlock(draft.recoveryCode);
+assert.ok(!JSON.stringify(keyRequests).includes(draft.recoveryCode));
+assert.ok(!JSON.stringify(keyRequests).includes(racingDraft.recoveryCode));
+const wrongAccount=createFixtureKeyClient({origin,owner,getAccessToken:async()=>"b.b.c",request:keyRequest});
+await assert.rejects(wrongAccount.read(),/unavailable/);
 const make=(k,token="a.b.c",account=owner)=>createFixtureRecordClient({origin,owner:account,key:k,getAccessToken:async()=>token,request});
 const pc=make(key),phone=make(secondKey),id="local-d1-post";
 assert.deepEqual(await pc.save("feedPosts",id,0,{text:"first"}),{ok:true,revision:1});
