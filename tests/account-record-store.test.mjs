@@ -96,20 +96,21 @@ test("authenticated fixture API scopes history and restoration to the session ow
  function call(body,{token="a.b.c",site=origin,config=env}={}){
   return handleRecordFixture(new Request(origin+"/api/records/fixture",{method:"POST",headers:{Origin:site,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}),config,fetcher);
  }
- const listing={action:"list",collection:c,view:"trash",after:null,limit:25};
+ const listing={action:"list",accountId:alice,collection:c,view:"trash",after:null,limit:25};
  assert.equal((await call(listing,{token:null})).status,401);
  assert.equal((await call(listing,{site:"https://yojohan.net"})).status,403);
  assert.equal((await call(listing,{config:{...env,ACCOUNT_ENV:"production"}})).status,503);
  assert.equal((await call({...listing,userId:bob})).status,400);
  assert.equal((await (await call(listing)).json()).records.length,1);
- assert.equal((await (await call(listing,{token:"b.b.c"})).json()).records.length,0);
- const history={action:"history",collection:c,recordId:id,beforeRevision:null};
+ assert.equal((await call(listing,{token:"b.b.c"})).status,403);
+ assert.equal((await (await call({...listing,accountId:bob},{token:"b.b.c"})).json()).records.length,0);
+ const history={action:"history",accountId:alice,collection:c,recordId:id,beforeRevision:null};
  const response=await call(history);assert.equal(response.status,200);assert.equal(response.headers.get("Cache-Control"),"no-store");
  const data=await response.json();
  assert.equal(data.record.revision,3);assert.equal(data.history.length,2);
  assert.deepEqual(await decryptRecord(key,alice,c,id,JSON.parse(data.history[1].payload)),{text:"first"});
- const restore={action:"restore",collection:c,recordId:id,expectedRevision:3,sourceRevision:1};
- assert.equal((await call(restore,{token:"b.b.c"})).status,409);
+ const restore={action:"restore",accountId:alice,collection:c,recordId:id,expectedRevision:3,sourceRevision:1};
+ assert.equal((await call(restore,{token:"b.b.c"})).status,403);
  assert.equal((await call(restore)).status,200);
  assert.equal((await call(restore)).status,409);
  const row=await readRecord(db,alice,c,id);
