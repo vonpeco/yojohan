@@ -117,3 +117,31 @@ test("authenticated fixture API scopes history and restoration to the session ow
  assert.deepEqual(JSON.parse((await readRecord(db,bob,c,id)).payload),payload(9));
  assert.equal((await readHistory(db,alice,c,id)).length,3);
 });
+
+test("browser record client decrypts authenticated history, refuses stale restore and locks on demand",async t=>{
+ const {createFixtureRecordClient}=await import("../account-sync/staging/record-client.mjs");
+ const {handleRecordFixture}=await import("../account-sync/staging/record-worker.mjs");
+ const {createAccountKey,encryptRecord}=await import("../account-sync/staging/record-crypto.mjs");
+ const db=fixture(t),collection="stacks",id="demo",origin="https://yojohan-auth-staging.vercel.app";
+ const {key}=await createAccountKey(alice);
+ for(let n=0;n<2;n++)assert.equal((await saveRecord(db,alice,collection,id,n,await encryptRecord(key,alice,collection,id,{title:"Version "+(n+1)}))).ok,true);
+ await deleteRecord(db,alice,collection,id,2);
+ const env={ACCOUNT_ENV:"staging",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_RECORD_FIXTURES_ENABLED:"true",ACCOUNT_RECORD_FIXTURE_DB:db,ACCOUNT_STAGING_ORIGIN:origin,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:alice+","+bob};
+ const requests=[];
+ const request=async(url,opts)=>{
+  const b=JSON.parse(opts.body);requests.push(b);assert.ok(!Object.hasOwn(b,"owner"));assert.ok(!Object.hasOwn(b,"key"));
+  return handleRecordFixture(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,async()=>Response.json({id:alice,role:"authenticated",is_anonymous:false}));
+ };
+ const client=createFixtureRecordClient({origin,owner:alice,key,getAccessToken:async()=>"a.b.c",request});
+ const trash=await client.list(collection,{view:"trash"});assert.equal(trash.records[0].payload.title,"Version 2");
+ const snapshot=await client.history(collection,id);assert.equal(snapshot.record.revision,3);assert.equal(snapshot.history[1].payload.title,"Version 1");
+ assert.deepEqual(await client.restore(collection,id,3,1),{ok:true,revision:4});
+ assert.deepEqual(await client.restore(collection,id,3,1),{ok:false,conflict:true});
+ assert.equal((await client.list(collection,{view:"trash"})).records.length,0);
+ assert.equal((await client.list(collection)).records[0].payload.title,"Version 1");
+ const wrong=await createAccountKey(alice);
+ const lockedClient=createFixtureRecordClient({origin,owner:alice,key:wrong.key,getAccessToken:async()=>"a.b.c",request});
+ await assert.rejects(lockedClient.restore(collection,id,4,2));
+ assert.equal(requests.filter(x=>x.action==="restore").length,1);
+ client.lock();await assert.rejects(client.list(collection),/locked/);
+});
