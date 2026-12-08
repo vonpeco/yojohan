@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
-import {saveRecord,deleteRecord,restoreRecord,readRecord,readHistory} from "../account-sync/staging/record-store.mjs";
+import {saveRecord,deleteRecord,restoreRecord,readRecord,readHistory,listRecords} from "../account-sync/staging/record-store.mjs";
 
 const schema=fileURLToPath(new URL("../account-sync/staging/0001_accounts.sql",import.meta.url));
 const alice="00000000-0000-4000-8000-000000000001",bob="00000000-0000-4000-8000-000000000002";
@@ -54,4 +54,26 @@ test("invalid input fails before reaching storage",async()=>{
  await assert.rejects(saveRecord(db,"unknown","feedPosts","id",0,payload(1)),/identity/);
  await assert.rejects(deleteRecord(db,alice,"feedPosts","id",0),/revision/);
  await assert.rejects(restoreRecord(db,alice,"feedPosts","id",2,2),/historical/);
+});
+
+test("trash lists are owner-scoped, paginated and reflect recovery without overwriting newer revisions",async t=>{
+ const db=fixture(t),c="feedPosts";
+ for(const id of ["a","b","c"]){await saveRecord(db,alice,c,id,0,payload(1));}
+ await saveRecord(db,bob,c,"a",0,payload(9));
+ await deleteRecord(db,bob,c,"a",1);
+ await saveRecord(db,alice,"stacks","a",0,payload(8));
+ await deleteRecord(db,alice,"stacks","a",1);
+ for(const id of ["a","b"])await deleteRecord(db,alice,c,id,1);
+ const first=await listRecords(db,alice,c,{view:"trash",limit:1});
+ assert.deepEqual(first.records.map(x=>x.record_id),["a"]);assert.equal(first.nextCursor,"a");
+ const second=await listRecords(db,alice,c,{view:"trash",limit:1,after:first.nextCursor});
+ assert.deepEqual(second.records.map(x=>x.record_id),["b"]);assert.equal(second.nextCursor,null);
+ assert.deepEqual((await listRecords(db,alice,c)).records.map(x=>x.record_id),["c"]);
+ assert.deepEqual(await restoreRecord(db,alice,c,"a",1,1).catch(()=>null),null);
+ assert.deepEqual(await restoreRecord(db,alice,c,"a",2,1),{ok:true,revision:3});
+ assert.deepEqual((await listRecords(db,alice,c,{view:"trash"})).records.map(x=>x.record_id),["b"]);
+ assert.deepEqual((await listRecords(db,alice,c)).records.map(x=>x.record_id),["a","c"]);
+ assert.equal((await listRecords(db,bob,c,{view:"trash"})).records.length,1);
+ await assert.rejects(listRecords(db,alice,c,{view:"all"}),/Invalid/);
+ await assert.rejects(listRecords(db,alice,c,{limit:51}),/Invalid/);
 });
