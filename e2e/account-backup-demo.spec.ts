@@ -1,8 +1,8 @@
 import {test,expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 const routeBase="/account-backup-demo/";
-const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","media-backup.mjs"]);
-test("backup demo generates encrypted download and verifies it without restoring",async({page})=>{
+const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","media-backup.mjs"]);
+test.beforeEach(async({page})=>{
  await page.route("**"+routeBase+"**",async route=>{
   const path=new URL(route.request().url()).pathname.slice(routeBase.length);
   if(!allowed.has(path)){await route.abort();return;}
@@ -10,6 +10,8 @@ test("backup demo generates encrypted download and verifies it without restoring
   await route.fulfill({body,contentType:path.endsWith(".html")?"text/html":"application/javascript"});
  });
  await page.goto(routeBase+"backup-demo/index.html");
+});
+test("backup demo generates encrypted download and verifies it without restoring",async({page})=>{
  await expect(page.getByText("Demostración con datos ficticios.",{exact:false})).toBeVisible();
  await page.getByRole("button",{name:"Generar respaldo de prueba"}).click();
  const recovery=page.locator("#recovery");
@@ -34,4 +36,26 @@ test("backup demo generates encrypted download and verifies it without restoring
  await expect(page.locator("#preview")).toBeHidden();
  await page.getByRole("button",{name:"Ocultar y descartar copia de memoria"}).click();
  await expect(recovery).toBeEmpty();
+});
+
+test("trash recovery requires confirmation and preserves every previous revision",async({page})=>{
+ await page.getByRole("button",{name:"Papelera",exact:true}).click();
+ await expect(page.locator("#history-records")).toContainText("Lista de prueba");
+ await expect(page.locator("#history-records")).not.toContainText("Publicación de prueba");
+ await page.getByRole("button",{name:"Ver historial de Lista de prueba"}).click();
+ await expect(page.locator("#history-details")).toContainText("Versión actual: 3 · En papelera");
+ await page.getByRole("button",{name:"Recuperar versión 2",exact:true}).click();
+ await page.getByRole("button",{name:"Cancelar recuperación"}).click();
+ await expect(page.locator("#history-details")).toContainText("Versión actual: 3");
+ await page.getByRole("button",{name:"Recuperar versión 2",exact:true}).click();
+ await page.getByRole("button",{name:"Confirmar recuperación"}).click();
+ await expect(page.locator("#history-status")).toContainText("Registro recuperado como versión 4");
+ await expect(page.locator("#history-details")).toContainText("Versión actual: 4 · Activa");
+ await expect(page.locator("#history-details li")).toHaveCount(4);
+ await expect(page.locator("#history-details li").first()).toContainText("Lista ampliada: 5 animes");
+ await page.getByRole("button",{name:"Papelera",exact:true}).click();
+ await expect(page.locator("#history-records")).toContainText("No hay registros");
+ await page.reload();
+ await page.getByRole("button",{name:"Papelera",exact:true}).click();
+ await expect(page.locator("#history-records")).toContainText("Lista de prueba");
 });
