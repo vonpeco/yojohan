@@ -1,0 +1,65 @@
+// Staging-only browser adapter. Keep the active CryptoKey and OAuth token in memory.
+// The server derives ownership from the verified bearer, never from a request body.
+import {decryptRecord} from "./record-crypto.mjs";
+const recordId=x=>typeof x==="string"&&x.trim().length>0&&x.length<=200;
+const revision=x=>Number.isSafeInteger(x)&&x>=1&&x<Number.MAX_SAFE_INTEGER;
+const collectionId=x=>typeof x==="string"&&/^[A-Za-z]{1,40}$/.test(x);
+export function createFixtureRecordClient({origin,owner,key,getAccessToken,request=fetch}){
+ if(typeof origin!=="string"||!(origin==="https://yojohan-auth-staging.vercel.app"||/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin))||typeof owner!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner)||!key||typeof getAccessToken!=="function")throw Error("Invalid fixture account context");
+ let closed=false;
+ const open=()=>{if(closed)throw Error("Account locked");};
+ async function send(body){
+  open();if(!collectionId(body.collection))throw Error("Invalid collection");
+  const token=await getAccessToken();open();
+  if(typeof token!=="string"||token.length>8192||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw Error("Session unavailable");
+  const response=await request(origin+"/api/records/fixture",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
+  open();
+  if(response.status===409&&body.action==="restore")return {ok:false,conflict:true};
+  if(!response.ok)throw Error("Record operation unavailable");
+  const data=await response.json();open();return data;
+ }
+ async function decode(collection,id,row){
+  open();
+  if(!row||!revision(row.revision)||typeof row.payload!=="string"||typeof row.updated_at!=="string"||!(row.deleted_at===null||typeof row.deleted_at==="string"))throw Error("Invalid record response");
+  const payload=await decryptRecord(key,owner,collection,id,JSON.parse(row.payload));open();
+  return {id,revision:row.revision,payload,updatedAt:row.updated_at,deletedAt:row.deleted_at};
+ }
+ return {
+  lock(){closed=true;key=null;getAccessToken=null;},
+  async list(collection,{view="active",after=null,limit=25}={}){
+   if(!["active","trash"].includes(view)||!(after===null||recordId(after))||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid listing");
+   const result=await send({action:"list",collection,view,after,limit});
+   if(!Array.isArray(result.records)||result.records.length>limit||!(result.nextCursor===null||recordId(result.nextCursor)))throw Error("Invalid listing response");
+   const seen=new Set(),records=[];
+   for(const row of result.records){
+    if(!recordId(row?.record_id)||seen.has(row.record_id)||(row.deleted_at!==null)!==(view==="trash"))throw Error("Invalid listing row");
+    seen.add(row.record_id);records.push(await decode(collection,row.record_id,row));
+   }
+   if(result.nextCursor!==null&&(records.length!==limit||records.at(-1)?.id!==result.nextCursor||result.nextCursor===after))throw Error("Invalid next cursor");
+   return {records,nextCursor:result.nextCursor};
+  },
+  async history(collection,id,beforeRevision=null){
+   if(!recordId(id)||!(beforeRevision===null||revision(beforeRevision)))throw Error("Invalid history");
+   const result=await send({action:"history",collection,recordId:id,beforeRevision});
+   if(result.record?.record_id!==id||!Array.isArray(result.history)||result.history.length>50)throw Error("Invalid history response");
+   const record=await decode(collection,id,result.record),history=[];
+   let upper=Math.min(record.revision,beforeRevision??Number.MAX_SAFE_INTEGER);
+   for(const row of result.history){
+    if(!revision(row?.revision)||row.revision>=upper)throw Error("History changed; refresh");
+    history.push(await decode(collection,id,row));upper=row.revision;
+   }
+   return {record,history,nextBeforeRevision:history.length===50?upper:null};
+  },
+  async restore(collection,id,expectedRevision,sourceRevision){
+   if(!recordId(id)||!revision(expectedRevision)||!revision(sourceRevision)||sourceRevision>=expectedRevision)throw Error("Invalid restoration");
+   // Authenticate the exact historical ciphertext before authorizing a restore.
+   const snapshot=await this.history(collection,id,sourceRevision+1);
+   if(snapshot.record.revision!==expectedRevision)return {ok:false,conflict:true};
+   if(snapshot.history[0]?.revision!==sourceRevision||snapshot.history[0].deletedAt!==null)throw Error("Historical version unavailable");
+   const result=await send({action:"restore",collection,recordId:id,expectedRevision,sourceRevision});
+   if(result.ok===false&&result.conflict===true)return {ok:false,conflict:true};
+   if(result.ok!==true||result.revision!==expectedRevision+1)throw Error("Invalid restore confirmation");
+   return {ok:true,revision:result.revision};
+  }
+ };
+}
