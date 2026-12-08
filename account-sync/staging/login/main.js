@@ -36,6 +36,19 @@ async function start(){
     heading.textContent=user?"Cuenta VonPeco autorizada":"Bienvenida";
     status.textContent=user?(user.email||"Cuenta de Google verificada"):"Iniciá sesión para probar tu cuenta.";
     login.hidden=!!user;logout.hidden=!user;
+    if(user){
+      try{
+        const {data,error}=await auth.getSession();
+        if(error||!data?.session?.access_token||data.session.user.id!==user.id)throw Error("Session changed");
+        const response=await fetch("https://yojohan-account-staging.madcapsoru.workers.dev/api/session",{method:"GET",headers:{Authorization:"Bearer "+data.session.access_token},cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)});
+        if(!response.ok)throw Error("Worker refused session");
+        const remote=await response.json();
+        if(remote.userId!==user.id)throw Error("Remote identity mismatch");
+        if(current===generation)status.textContent="Cuenta Google y Worker D1 verificados. Sin migración de datos.";
+      }catch{
+        if(current===generation)status.textContent="Google verificado. No se pudo verificar el Worker D1.";
+      }
+    }
   }
   login.addEventListener("click",async()=>{login.disabled=true;try{await signIn(auth,redirect);}catch(e){showError(e.message);login.disabled=false;}});
   logout.addEventListener("click",async()=>{logout.disabled=true;try{await signOut(auth);await render();}catch(e){showError(e.message);}finally{logout.disabled=false;}});
