@@ -57,7 +57,7 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
   },
   async list(collection,{view="active",after=null,limit=25}={}){
    if(!["active","trash"].includes(view)||!(after===null||recordId(after))||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid listing");
-   const result=await send({action:"list",collection,view,after,limit});
+   const result=await send({action:"list",accountId:owner.toLowerCase(),collection,view,after,limit});
    if(!Array.isArray(result.records)||result.records.length>limit||!(result.nextCursor===null||recordId(result.nextCursor)))throw Error("Invalid listing response");
    const seen=new Set(),records=[];
    for(const row of result.records){
@@ -69,7 +69,7 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
   },
   async history(collection,id,beforeRevision=null){
    if(!recordId(id)||!(beforeRevision===null||revision(beforeRevision)))throw Error("Invalid history");
-   const result=await send({action:"history",collection,recordId:id,beforeRevision});
+   const result=await send({action:"history",accountId:owner.toLowerCase(),collection,recordId:id,beforeRevision});
    if(result.record?.record_id!==id||!Array.isArray(result.history)||result.history.length>50)throw Error("Invalid history response");
    const record=await decode(collection,id,result.record),history=[];
    let upper=Math.min(record.revision,beforeRevision??Number.MAX_SAFE_INTEGER);
@@ -85,7 +85,7 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
    const snapshot=await this.history(collection,id,sourceRevision+1);
    if(snapshot.record.revision!==expectedRevision)return {ok:false,conflict:true};
    if(snapshot.history[0]?.revision!==sourceRevision||snapshot.history[0].deletedAt!==null)throw Error("Historical version unavailable");
-   const result=await send({action:"restore",collection,recordId:id,expectedRevision,sourceRevision});
+   const result=await send({action:"restore",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision,sourceRevision});
    if(result.ok===false&&result.conflict===true)return {ok:false,conflict:true};
    if(result.ok!==true||result.revision!==expectedRevision+1)throw Error("Invalid restore confirmation");
    return {ok:true,revision:result.revision};
