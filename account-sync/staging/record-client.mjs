@@ -9,7 +9,7 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
  let closed=false;
  const open=()=>{if(closed)throw Error("Account locked");};
  async function send(body){
-  open();if(!collectionId(body.collection))throw Error("Invalid collection");
+  open();if(body.action!=="changes"&&!collectionId(body.collection))throw Error("Invalid collection");
   const token=await getAccessToken();open();
   if(typeof token!=="string"||token.length>8192||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw Error("Session unavailable");
   const response=await request(origin+"/api/records/fixture",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
@@ -42,6 +42,19 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
    return mutationResult(await send({action:"delete",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision}),expectedRevision);
   },
   lock(){closed=true;key=null;getAccessToken=null;},
+  async changes({after=0,limit=25}={}){
+   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid change cursor");
+   const result=await send({action:"changes",accountId:owner.toLowerCase(),after,limit});
+   if(!Array.isArray(result.changes)||result.changes.length>limit||typeof result.hasMore!=="boolean"||!Number.isSafeInteger(result.cursor))throw Error("Invalid change response");
+   let cursor=after;const changes=[];
+   for(const row of result.changes){
+    if(!Number.isSafeInteger(row.sequence)||row.sequence<=cursor||!collectionId(row.collection)||!recordId(row.record_id))throw Error("Invalid change sequence");
+    changes.push({sequence:row.sequence,collection:row.collection,...await decode(row.collection,row.record_id,row)});
+    cursor=row.sequence;
+   }
+   if(result.cursor!==cursor||result.hasMore&&changes.length!==limit)throw Error("Incomplete change response");
+   return {changes,cursor,hasMore:result.hasMore};
+  },
   async list(collection,{view="active",after=null,limit=25}={}){
    if(!["active","trash"].includes(view)||!(after===null||recordId(after))||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid listing");
    const result=await send({action:"list",collection,view,after,limit});
