@@ -1,7 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 const routeBase="/account-backup-demo/";
-const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","record-client.mjs","media-backup.mjs"]);
+const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-demo/sync.mjs","offline-outbox.mjs","sync-coordinator.mjs","sync-status.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","record-client.mjs","media-backup.mjs"]);
 test.beforeEach(async({page})=>{
  await page.route("**"+routeBase+"**",async route=>{
   const path=new URL(route.request().url()).pathname.slice(routeBase.length);
@@ -61,4 +61,24 @@ test("encrypted client trash recovery requires confirmation and preserves every 
  await page.getByRole("button",{name:"Papelera",exact:true}).click();
  await expect(page.locator("#history-records")).toContainText("Lista de prueba");
  expect(external).toEqual([]);
+});
+
+test("automatic sync demo shows offline, reconnect and retained conflicts",async({page})=>{
+ const status=page.locator("#sync-status"),count=page.locator("#sync-count");
+ await expect(status).toHaveAttribute("data-state","synced");
+ await page.getByRole("button",{name:"Simular desconexión"}).click();
+ await expect(status).toHaveAttribute("data-state","offline");
+ await page.getByRole("button",{name:"Crear cambio de prueba"}).click();
+ await expect(count).toContainText("1 cambios conservados");
+ await page.getByRole("button",{name:"Simular reconexión"}).click();
+ await expect(status).toHaveAttribute("data-state","synced");
+ await expect(count).toContainText("0 cambios conservados");
+ await page.getByLabel("Simular conflicto de versiones").check();
+ await page.getByRole("button",{name:"Crear cambio de prueba"}).click();
+ await expect(status).toHaveAttribute("data-state","conflict");
+ await expect(count).toContainText("1 cambios conservados");
+ await page.getByLabel("Simular conflicto de versiones").uncheck();
+ await page.getByRole("button",{name:"Reintentar envío"}).click();
+ await expect(status).toHaveAttribute("data-state","synced");
+ await expect(count).toContainText("0 cambios conservados");
 });
