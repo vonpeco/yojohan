@@ -225,3 +225,42 @@ test("two unlocked devices receive ordered authenticated changes with no timesta
  assert.deepEqual(await phone.changes({after:next.cursor}),{changes:[],cursor:next.cursor,hasMore:false});
  await assert.rejects(make(secondKey,"b.b.c").changes(),/unavailable/);
 });
+
+test("reviewed migration imports encrypted records into disposable SQLite fixture and repeats without duplicates",async t=>{
+ const {requiredSources,describeArtifact,buildManifest}=await import("../account-sync/staging/backup-manifest.mjs");
+ const {rehearseMigration}=await import("../account-sync/staging/migration-rehearsal.mjs");
+ const {runFixtureImport}=await import("../account-sync/staging/migration-fixture-import.mjs");
+ const {createFixtureRecordClient}=await import("../account-sync/staging/record-client.mjs");
+ const {handleRecordFixture}=await import("../account-sync/staging/record-worker.mjs");
+ const {createAccountKey}=await import("../account-sync/staging/record-crypto.mjs");
+ const workspace={categories:[],missions:[],challenges:[{id:"awc",title:"AWC demo"}],feedPosts:[{id:"post",text:"local draft"}]};
+ const data={
+  workspaceLocal:workspace,workspaceCloud:{version:1,payload:{...workspace,feedPosts:[{id:"post",text:"remote edit"}]}},
+  stacksLocal:{snapshots:[{scope:"workspace",value:[{id:"s",entries:[1,2]}]}]},stacksCloud:{version:1,payload:{selections:{s:{id:"s",entries:[1,2]}}}},
+  plannerLocal:{snapshots:[{scope:"workspace",value:{selections:{},baseline:{},version:1}}]},plannerCloud:{version:1,payload:{selections:{}}},
+  publications:[],browserPreferences:{difficulty:null,layout:null},localRecovery:{checkpoints:[],recovery:null},
+  mediaReferences:{hosted:[],external:[]},mediaArchive:{format:"yojohan-hosted-media",version:1,images:[]}
+ };
+ const enc=new TextEncoder(),artifacts=new Map(requiredSources.map(s=>[s,enc.encode(JSON.stringify(data[s]??[]))]));
+ const counts={workspaceLocal:2,workspaceCloud:2,stacksLocal:1,stacksCloud:1};
+ const manifest=await buildManifest(await Promise.all(requiredSources.map(s=>describeArtifact(s,artifacts.get(s),counts[s]??0))));
+ const backup={manifest,artifacts,workspaceId:"a".repeat(32)},plan=await rehearseMigration(backup);
+ const conflict=plan.records.find(r=>r.state==="conflict");
+ const choices=new Map([[JSON.stringify([conflict.collection,conflict.recordId]),conflict.variants[0].sha256]]);
+ const db=fixture(t),origin="https://yojohan-auth-staging.vercel.app",{key}=await createAccountKey(alice);
+ const env={ACCOUNT_ENV:"staging",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_RECORD_FIXTURES_ENABLED:"true",ACCOUNT_RECORD_FIXTURE_DB:db,ACCOUNT_STAGING_ORIGIN:origin,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:alice+","+bob};
+ const request=(url,opts)=>handleRecordFixture(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,async()=>Response.json({id:alice,role:"authenticated",is_anonymous:false}));
+ const client=createFixtureRecordClient({origin,owner:alice,key,getAccessToken:async()=>"a.b.c",request});
+ const options={backup,reviewedPlanSha256:plan.planSha256,choices,client,fixtureOnly:true};
+ await assert.rejects(runFixtureImport({...options,choices:new Map()}),/Unresolved/);
+ assert.equal((await client.changes()).changes.length,0);
+ const first=await runFixtureImport(options);
+ assert.equal(first.created,3);assert.equal(first.verifiedRecords,3);assert.equal(first.readyForCutover,false);
+ const second=await runFixtureImport(options);assert.equal(second.created,0);assert.equal(second.reused,3);
+ const row=await readRecord(db,alice,"feedPosts","post");assert.ok(!row.payload.includes("local draft"));
+ assert.equal((await client.history("feedPosts","post")).record.payload.text,"local draft");
+ assert.equal((await readChanges(db,bob)).changes.length,0);
+ await client.save("feedPosts","post",1,{text:"later edit"});
+ await assert.rejects(runFixtureImport(options),/no overwrite/);
+ assert.equal((await client.history("feedPosts","post")).record.payload.text,"later edit");
+});
