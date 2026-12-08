@@ -26,11 +26,11 @@ test("backup demo generates encrypted download and verifies it without restoring
  await page.locator("#file").setInputFiles({name:"backup.json",mimeType:"application/json",buffer:Buffer.from(data)});
  await page.locator("#code").fill(key);
  await page.getByRole("button",{name:"Verificar respaldo"}).click();
- await expect(page.getByRole("status")).toContainText("Respaldo verificado: 16 fuentes");
+ await expect(page.locator("#status")).toContainText("Respaldo verificado: 16 fuentes");
  await expect(page.locator("#sources li")).toHaveCount(16);
  await page.locator("#code").fill((key[0]==="a"?"b":"a")+key.slice(1));
  await page.getByRole("button",{name:"Verificar respaldo"}).click();
- await expect(page.getByRole("status")).toContainText("No se pudo verificar");
+ await expect(page.locator("#status")).toContainText("No se pudo verificar");
  await expect(page.locator("#preview")).toBeHidden();
  await page.getByRole("button",{name:"Ocultar y descartar copia de memoria"}).click();
  await expect(recovery).toBeEmpty();
