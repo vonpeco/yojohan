@@ -57,3 +57,18 @@ export async function readHistory(db,owner,collection,id,beforeRevision=Number.M
   if(result.success!==true||!Array.isArray(result.results))throw Error("History unavailable");
   return result.results;
 }
+
+// Read-only collection listing for history and trash navigation. Encrypted payloads
+// remain opaque until decrypted on the client. Cursors are scoped by caller context.
+export async function listRecords(db,owner,collection,{view="active",after=null,limit=25}={}){
+ const [user,kind]=identity(owner,collection,"list");
+ if(!["active","trash"].includes(view)||!Number.isSafeInteger(limit)||limit<1||limit>50||
+   after!==null&&(typeof after!=="string"||!after.trim()||after.length>200))throw Error("Invalid record listing");
+ const condition=view==="trash"?"deleted_at IS NOT NULL":"deleted_at IS NULL";
+ const cursor=after===null?"":" AND record_id>?";
+ const args=after===null?[user,kind,limit+1]:[user,kind,after,limit+1];
+ const result=await db.prepare("SELECT record_id,revision,payload,updated_at,deleted_at FROM account_records WHERE user_id=? AND collection=? AND "+condition+cursor+" ORDER BY record_id COLLATE BINARY LIMIT ?").bind(...args).all();
+ if(result.success!==true||!Array.isArray(result.results)||result.results.length>limit+1)throw Error("Record listing unavailable");
+ const records=result.results.slice(0,limit);
+ return {records,nextCursor:result.results.length>limit?records[records.length-1].record_id:null};
+}
