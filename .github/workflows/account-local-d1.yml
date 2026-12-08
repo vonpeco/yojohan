@@ -1,0 +1,42 @@
+name: Account local D1 integration
+on:
+  pull_request:
+    paths:
+      - 'account-sync/staging/**'
+      - '.github/workflows/account-local-d1.yml'
+permissions:
+  contents: read
+jobs:
+  local-d1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+      NO_D1_WARNING: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Apply migrations to disposable local D1
+        run: |
+          set -euo pipefail
+          config=account-sync/staging/wrangler.local-test.json
+          state="$RUNNER_TEMP/yojohan-local-d1"
+          npx --yes wrangler@4.171.1 d1 migrations apply ACCOUNT_RECORD_FIXTURE_DB --local --config "$config" --persist-to "$state"
+          npx --yes wrangler@4.171.1 d1 execute ACCOUNT_RECORD_FIXTURE_DB --local --config "$config" --persist-to "$state" --command "INSERT INTO account_users(user_id) VALUES ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');"
+      - name: Test loopback Worker and D1 binding
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.171.1 dev --local --ip 127.0.0.1 --port 8787 --config account-sync/staging/wrangler.local-test.json --persist-to "$RUNNER_TEMP/yojohan-local-d1" > "$RUNNER_TEMP/yojohan-worker.log" 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true; cat "$RUNNER_TEMP/yojohan-worker.log"' EXIT
+          ready=0
+          for i in $(seq 1 45); do
+            status=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://yojohan-auth-staging.vercel.app' http://127.0.0.1:8787/api/records/fixture || true)
+            if [ "$status" = 401 ]; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          node account-sync/staging/local-d1-smoke.mjs
