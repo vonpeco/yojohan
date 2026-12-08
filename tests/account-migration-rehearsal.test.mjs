@@ -12,10 +12,11 @@ async function fixture(overrides={}){
  stacksCloud:{version:1,payload:{selections:{s:{id:"s",entries:[2,1]}}}},
  plannerLocal:{snapshots:[{scope:"workspace",value:{selections:{a:{watch:true}},baseline:{},version:1}}]},
  plannerCloud:{version:1,payload:{selections:{a:{watch:true}}}},
+ browserPreferences:{difficulty:null,layout:null},
  ...overrides
  };
  const artifacts=new Map(requiredSources.map(s=>[s,enc.encode(JSON.stringify(data[s]??[]))]));
- const manifest=await buildManifest(await Promise.all(requiredSources.map(s=>describeArtifact(s,artifacts.get(s),0))));
+ const manifest=await buildManifest(await Promise.all(requiredSources.map(s=>describeArtifact(s,artifacts.get(s),Array.isArray(data[s])?data[s].length:s==="browserPreferences"?Object.values(data[s]).filter(v=>v!==null).length:0))));
  return {artifacts,manifest};
 }
 test("migration rehearsal keeps distinct versions and records missing on either device",async()=>{
@@ -33,7 +34,7 @@ test("migration rehearsal keeps distinct versions and records missing on either 
  const stacks=plan.records.find(r=>r.recordId==="s");
  assert.deepEqual(stacks.variants.map(v=>v.payload.value.entries),[[1,2],[2,1]]);
  assert.ok(plan.archiveOnly.includes("mediaArchive"));
- assert.ok(plan.archiveOnly.includes("feedComments"));
+ assert.ok(!plan.archiveOnly.includes("feedComments"));
  assert.ok(plan.sources.find(s=>s.source==="workspaceLocal").cachePreservedInBackup);
  assert.equal(plan.planSha256,(await rehearseMigration(input)).planSha256);
 });
@@ -45,4 +46,26 @@ test("migration refuses damaged backup and ambiguous duplicate identities",async
  await assert.rejects(rehearseMigration(duplicate),/Duplicate/);
  const invalid=await fixture({workspaceLocal:{categories:[],missions:[],challenges:[{title:"missing identity"}]}});
  await assert.rejects(rehearseMigration(invalid),/identity/);
+});
+
+test("private interactions and publication snapshots retain moderation and composite identities",async()=>{
+ const slug="vonpeco-demo",data={
+  publications:[{slug,publication:{challenges:[],feedPosts:[{id:"p",text:"public"}]},updatedAt:"2026-12-08"}],
+  askQuestions:[{id:"q1",slug,question:"Private question",answer:null,status:"pending",created_at:"2026-12-08",answered_at:null}],
+  askSettings:[{slug,accepting:0}],
+  feedLikes:[{slug,post_id:"p",visitor:"v1"},{slug,post_id:"p",visitor:"v2"}],
+  feedComments:[{id:"c1",slug,post_id:"p",name:"Demo",body:"Archived comment",created_at:"2026-12-08",status:"archived"}],
+  feedCommentSettings:[{slug,post_id:"p",accepting:0}],
+  browserPreferences:{difficulty:"hard",layout:"grid"}
+ };
+ const plan=await rehearseMigration(await fixture(data));
+ assert.equal(plan.records.filter(r=>r.collection==="feedLikes").length,2);
+ assert.equal(plan.records.find(r=>r.collection==="askPeco").variants[0].payload.status,"pending");
+ assert.equal(plan.records.find(r=>r.collection==="feedComments").variants[0].payload.status,"archived");
+ assert.equal(plan.records.find(r=>r.collection==="askSettings").variants[0].payload.accepting,0);
+ assert.equal(plan.records.find(r=>r.collection==="publications").variants[0].payload.publication.feedPosts[0].text,"public");
+ assert.equal(plan.records.find(r=>r.recordId==="browser:layout").variants[0].payload.value,"grid");
+ assert.equal(plan.readyForCutover,false);
+ assert.deepEqual(plan.archiveOnly,["mediaReferences","mediaArchive","localRecovery"]);
+ await assert.rejects(rehearseMigration(await fixture({...data,feedLikes:[{slug:"foreign",post_id:"p",visitor:"v1"}]})),/Invalid interaction identity/);
 });
