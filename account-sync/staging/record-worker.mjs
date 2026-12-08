@@ -1,6 +1,6 @@
 // Isolated fixture API for encrypted record history and recovery. No production deployment.
 import {verifyAccount} from "./login/auth-worker.mjs";
-import {listRecords,readRecord,readHistory,restoreRecord,saveRecord,deleteRecord} from "./record-store.mjs";
+import {listRecords,readRecord,readHistory,restoreRecord,saveRecord,deleteRecord,readChanges} from "./record-store.mjs";
 const path="/api/records/fixture";
 const collections=new Set(["challenges","categories","missions","criteriaPacks","feedPosts","favorites","stacks","seasonalPlanner","settings","profiles","commands","dateOverrides","ruleTemplates","activityLog","externalEntries","media","askPeco","askSettings","feedLikes","feedComments","feedCommentSettings","publications"]);
 const exact=(x,keys)=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join(",")===keys;
@@ -29,9 +29,14 @@ export async function handleRecordFixture(request,env,fetcher=fetch){
  if(auth.status!==200)return json({error:"Access denied"},auth.status,origin);
  let b;try{b=await bodyOf(request);}catch{return json({error:"Invalid request"},400,origin);}
  const bad=()=>json({error:"Invalid request"},400,origin);
- if(!b||!collections.has(b.collection))return bad();
+ if(!b||!(b.action==="changes"||collections.has(b.collection)))return bad();
  const db=env.ACCOUNT_RECORD_FIXTURE_DB,owner=auth.userId;
  try{
+  if(b.action==="changes"){
+   if(!exact(b,"accountId,action,after,limit")||!Number.isSafeInteger(b.after)||b.after<0||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
+   if(b.accountId!==owner)return json({error:"Access denied"},403,origin);
+   return json(await readChanges(db,owner,{after:b.after,limit:b.limit}),200,origin);
+  }
   if(b.action==="list"){
    if(!exact(b,"action,after,collection,limit,view")||!["active","trash"].includes(b.view)||!(b.after===null||id(b.after))||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
    return json(await listRecords(db,owner,b.collection,{view:b.view,after:b.after,limit:b.limit}),200,origin);
