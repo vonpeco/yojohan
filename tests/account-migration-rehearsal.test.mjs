@@ -69,3 +69,13 @@ test("private interactions and publication snapshots retain moderation and compo
  assert.deepEqual(plan.archiveOnly,["mediaReferences","mediaArchive","localRecovery"]);
  await assert.rejects(rehearseMigration(await fixture({...data,feedLikes:[{slug:"foreign",post_id:"p",visitor:"v1"}]})),/Invalid interaction identity/);
 });
+
+test("legacy MAL node IDs merge across devices and never collapse duplicate records",async()=>{
+ const entry={node:{id:633,title:"Legend of Basara"},list_status:{status:"completed"}};
+ const empty={categories:[],missions:[],challenges:[]};
+ const plan=await rehearseMigration(await fixture({workspaceLocal:{...empty,externalEntries:[entry]},workspaceCloud:{version:3,payload:{...empty,externalEntries:[entry]}}}));
+ const rows=plan.records.filter(r=>r.collection==="externalEntries");
+ assert.equal(rows.length,1);assert.equal(rows[0].recordId,"633");assert.equal(rows[0].variants[0].sources.length,2);
+ await assert.rejects(rehearseMigration(await fixture({workspaceLocal:{...empty,externalEntries:[entry,entry]}})),/Duplicate/);
+ await assert.rejects(rehearseMigration(await fixture({workspaceLocal:{...empty,externalEntries:[{node:{id:0}}]}})),/Invalid external anime/);
+});
