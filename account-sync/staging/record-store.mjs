@@ -72,3 +72,26 @@ export async function listRecords(db,owner,collection,{view="active",after=null,
  const records=result.results.slice(0,limit);
  return {records,nextCursor:result.results.length>limit?records[records.length-1].record_id:null};
 }
+
+// Ordered, owner-scoped feed of exact historical revisions. Never advance a
+// cursor if a journal entry cannot be resolved, or if the page is incomplete.
+export async function readChanges(db,owner,{after=0,limit=25}={}){
+ const [user]=identity(owner,"settings","journal");
+ if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid change cursor");
+ const result=await db.prepare(`SELECT j.sequence,j.collection,j.record_id,j.revision,
+ CASE WHEN r.revision=j.revision THEN r.payload ELSE h.payload END AS payload,
+ CASE WHEN r.revision=j.revision THEN r.updated_at ELSE h.updated_at END AS updated_at,
+ CASE WHEN r.revision=j.revision THEN r.deleted_at ELSE h.deleted_at END AS deleted_at
+ FROM account_change_journal j
+ JOIN account_records r ON r.user_id=j.user_id AND r.collection=j.collection AND r.record_id=j.record_id
+ LEFT JOIN account_record_history h ON h.user_id=j.user_id AND h.collection=j.collection AND h.record_id=j.record_id AND h.revision=j.revision
+ WHERE j.user_id=? AND j.sequence>? ORDER BY j.sequence LIMIT ?`).bind(user,after,limit+1).all();
+ if(result.success!==true||!Array.isArray(result.results)||result.results.length>limit+1)throw Error("Change feed unavailable");
+ let cursor=after;
+ for(const row of result.results){
+  if(!Number.isSafeInteger(row.sequence)||row.sequence<=cursor||typeof row.payload!=="string"||typeof row.updated_at!=="string")throw Error("Incomplete change feed");
+  cursor=row.sequence;
+ }
+ const changes=result.results.slice(0,limit);
+ return {changes,cursor:changes.at(-1)?.sequence??after,hasMore:result.results.length>limit};
+}
