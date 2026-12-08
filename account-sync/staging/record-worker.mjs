@@ -1,6 +1,6 @@
 // Isolated fixture API for encrypted record history and recovery. No production deployment.
 import {verifyAccount} from "./login/auth-worker.mjs";
-import {listRecords,readRecord,readHistory,restoreRecord} from "./record-store.mjs";
+import {listRecords,readRecord,readHistory,restoreRecord,saveRecord,deleteRecord} from "./record-store.mjs";
 const path="/api/records/fixture";
 const collections=new Set(["challenges","categories","missions","criteriaPacks","feedPosts","favorites","stacks","seasonalPlanner","settings","profiles","commands","dateOverrides","ruleTemplates","activityLog","externalEntries","media","askPeco","askSettings","feedLikes","feedComments","feedCommentSettings","publications"]);
 const exact=(x,keys)=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join(",")===keys;
@@ -14,7 +14,7 @@ function json(body,status,origin){
 async function bodyOf(request){
  if(request.headers.get("Content-Type")?.split(";")[0]!=="application/json"||!request.body)throw Error("Invalid body");
  const reader=request.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let size=0,text="";
- try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();throw Error("Oversized");}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>510000){await reader.cancel();throw Error("Oversized");}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
  finally{reader.releaseLock();}
 }
 export async function handleRecordFixture(request,env,fetcher=fetch){
@@ -42,6 +42,19 @@ export async function handleRecordFixture(request,env,fetcher=fetch){
    if(!record)return json({error:"Not found"},404,origin);
    const history=await readHistory(db,owner,b.collection,b.recordId,b.beforeRevision??Number.MAX_SAFE_INTEGER);
    return json({record,history},200,origin);
+  }
+  if(b.action==="save"||b.action==="delete"){
+   // Account ID is only an assertion against the verified token, never an authority.
+   if(b.accountId!==owner)return json({error:"Access denied"},403,origin);
+   if(!id(b.recordId))return bad();
+   if(b.action==="save"){
+    if(!exact(b,"accountId,action,collection,expectedRevision,payload,recordId")||!(b.expectedRevision===0||revision(b.expectedRevision))||!exact(b.payload,"ciphertext,iv,version")||b.payload.version!==1||typeof b.payload.iv!=="string"||! /^[A-Za-z0-9+/]{16}$/.test(b.payload.iv)||typeof b.payload.ciphertext!=="string"||b.payload.ciphertext.length<24||b.payload.ciphertext.length>500000||! /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.payload.ciphertext))return bad();
+    const result=await saveRecord(db,owner,b.collection,b.recordId,b.expectedRevision,b.payload);
+    return json(result,result.ok?200:409,origin);
+   }
+   if(!exact(b,"accountId,action,collection,expectedRevision,recordId")||!revision(b.expectedRevision))return bad();
+   const result=await deleteRecord(db,owner,b.collection,b.recordId,b.expectedRevision);
+   return json(result,result.ok?200:409,origin);
   }
   if(b.action==="restore"){
    if(!exact(b,"action,collection,expectedRevision,recordId,sourceRevision")||!id(b.recordId)||!revision(b.expectedRevision)||!revision(b.sourceRevision)||b.sourceRevision>=b.expectedRevision)return bad();
