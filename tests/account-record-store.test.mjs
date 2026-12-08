@@ -201,3 +201,27 @@ test("monotonic change feed returns exact revisions, soft deletes and restores w
  assert.ok(first.cursor>first.changes[0].sequence+1);
  await assert.rejects(readChanges(db,alice,{after:-1}),/Invalid/);
 });
+
+test("two unlocked devices receive ordered authenticated changes with no timestamp dependence",async t=>{
+ const {createFixtureRecordClient}=await import("../account-sync/staging/record-client.mjs");
+ const {handleRecordFixture}=await import("../account-sync/staging/record-worker.mjs");
+ const {createAccountKey,recoverAccountKey}=await import("../account-sync/staging/record-crypto.mjs");
+ const db=fixture(t),origin="https://yojohan-auth-staging.vercel.app";
+ const {key,recoveryCode,wrappedKey}=await createAccountKey(alice);
+ const secondKey=await recoverAccountKey(alice,recoveryCode,wrappedKey);
+ const env={ACCOUNT_ENV:"staging",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_RECORD_FIXTURES_ENABLED:"true",ACCOUNT_RECORD_FIXTURE_DB:db,ACCOUNT_STAGING_ORIGIN:origin,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:alice+","+bob};
+ const request=(url,opts)=>handleRecordFixture(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,async(_u,o)=>Response.json({id:o.headers.Authorization==="Bearer b.b.c"?bob:alice,role:"authenticated",is_anonymous:false}));
+ const make=(k,token="a.b.c")=>createFixtureRecordClient({origin,owner:alice,key:k,getAccessToken:async()=>token,request});
+ const pc=make(key),phone=make(secondKey);
+ await pc.save("feedPosts","p",0,{text:"one"});
+ await pc.save("feedPosts","p",1,{text:"two"});
+ await pc.remove("feedPosts","p",2);
+ const first=await phone.changes({limit:2});
+ assert.deepEqual(first.changes.map(r=>r.payload.text),["one","two"]);
+ assert.equal(first.hasMore,true);
+ await pc.restore("feedPosts","p",3,1);
+ const next=await phone.changes({after:first.cursor});
+ assert.deepEqual(next.changes.map(r=>r.revision),[3,4]);assert.ok(next.changes[0].deletedAt);assert.equal(next.changes[1].payload.text,"one");
+ assert.deepEqual(await phone.changes({after:next.cursor}),{changes:[],cursor:next.cursor,hasMore:false});
+ await assert.rejects(make(secondKey,"b.b.c").changes(),/unavailable/);
+});
