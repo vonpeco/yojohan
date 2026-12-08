@@ -31,6 +31,7 @@ export async function handleRecordFixture(request,env,fetcher=fetch){
  const bad=()=>json({error:"Invalid request"},400,origin);
  if(!b||!(b.action==="changes"||collections.has(b.collection)))return bad();
  const db=env.ACCOUNT_RECORD_FIXTURE_DB,owner=auth.userId;
+ if(b.accountId!==owner)return json({error:"Access denied"},403,origin);
  try{
   if(b.action==="changes"){
    if(!exact(b,"accountId,action,after,limit")||!Number.isSafeInteger(b.after)||b.after<0||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
@@ -38,11 +39,11 @@ export async function handleRecordFixture(request,env,fetcher=fetch){
    return json(await readChanges(db,owner,{after:b.after,limit:b.limit}),200,origin);
   }
   if(b.action==="list"){
-   if(!exact(b,"action,after,collection,limit,view")||!["active","trash"].includes(b.view)||!(b.after===null||id(b.after))||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
+   if(!exact(b,"accountId,action,after,collection,limit,view")||!["active","trash"].includes(b.view)||!(b.after===null||id(b.after))||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
    return json(await listRecords(db,owner,b.collection,{view:b.view,after:b.after,limit:b.limit}),200,origin);
   }
   if(b.action==="history"){
-   if(!exact(b,"action,beforeRevision,collection,recordId")||!id(b.recordId)||!(b.beforeRevision===null||revision(b.beforeRevision)))return bad();
+   if(!exact(b,"accountId,action,beforeRevision,collection,recordId")||!id(b.recordId)||!(b.beforeRevision===null||revision(b.beforeRevision)))return bad();
    const record=await readRecord(db,owner,b.collection,b.recordId);
    if(!record)return json({error:"Not found"},404,origin);
    const history=await readHistory(db,owner,b.collection,b.recordId,b.beforeRevision??Number.MAX_SAFE_INTEGER);
@@ -62,7 +63,7 @@ export async function handleRecordFixture(request,env,fetcher=fetch){
    return json(result,result.ok?200:409,origin);
   }
   if(b.action==="restore"){
-   if(!exact(b,"action,collection,expectedRevision,recordId,sourceRevision")||!id(b.recordId)||!revision(b.expectedRevision)||!revision(b.sourceRevision)||b.sourceRevision>=b.expectedRevision)return bad();
+   if(!exact(b,"accountId,action,collection,expectedRevision,recordId,sourceRevision")||!id(b.recordId)||!revision(b.expectedRevision)||!revision(b.sourceRevision)||b.sourceRevision>=b.expectedRevision)return bad();
    const result=await restoreRecord(db,owner,b.collection,b.recordId,b.expectedRevision,b.sourceRevision);
    return json(result,result.ok?200:409,origin);
   }
