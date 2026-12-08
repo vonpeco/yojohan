@@ -22,10 +22,12 @@ function envelope(value){
 const where="user_id=? AND collection=? AND record_id=?";
 const now="strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 async function mutation(db,sql,args,next){
-  const result=await db.prepare(sql).bind(...args).run();
-  if(result.success!==true||!Number.isInteger(result.meta?.changes))throw Error("Storage confirmation unavailable");
-  if(result.meta.changes===0)return {ok:false,conflict:true};
-  if(result.meta.changes!==1)throw Error("Unexpected mutation count");
+  // D1 mutation metadata may count trigger side effects (history/journal).
+  // RETURNING identifies the changed account record itself, not auxiliary rows.
+  const result=await db.prepare(sql+" RETURNING revision").bind(...args).all();
+  if(result.success!==true||!Array.isArray(result.results))throw Error("Storage confirmation unavailable");
+  if(result.results.length===0)return {ok:false,conflict:true};
+  if(result.results.length!==1||result.results[0].revision!==next)throw Error("Unexpected mutation confirmation");
   return {ok:true,revision:next};
 }
 export async function saveRecord(db,owner,collection,id,expected,payload){
