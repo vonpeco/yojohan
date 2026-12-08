@@ -11,7 +11,7 @@ test("verified allowlisted session uses the configured auth server",async()=>{
     assert.equal(url,env.SUPABASE_URL+"/auth/v1/user");
     assert.equal(options.headers.Authorization,"Bearer aaa.bbb.ccc");
     assert.equal(options.headers.apikey,env.SUPABASE_PUBLISHABLE_KEY);
-    assert.equal(options.redirect,"error");
+    assert.equal(options.redirect,"manual");
     return user();
   });
   assert.equal(response.status,200);
@@ -60,4 +60,15 @@ test("Vercel staging origin works but other Vercel and production origins fail",
 test("staging adapter exports a GET handler",async()=>{
   const adapter=await import("../account-sync/staging/login/api/session.js");
   assert.equal(typeof adapter.GET,"function");
+});
+
+test("auth never follows upstream redirects, even with older Worker runtime",async()=>{
+ for(const status of [301,302,303,307,308]){
+  let calls=0;
+  const result=await verifyAccount(req(),env,async(_url,options)=>{
+   calls++;assert.equal(options.redirect,"manual");
+   return new Response(null,{status,headers:{Location:"https://other.example"}});
+  });
+  assert.equal(result.status,503);assert.equal(calls,1);
+ }
 });
