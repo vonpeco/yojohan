@@ -77,3 +77,43 @@ test("trash lists are owner-scoped, paginated and reflect recovery without overw
  await assert.rejects(listRecords(db,alice,c,{view:"all"}),/Invalid/);
  await assert.rejects(listRecords(db,alice,c,{limit:51}),/Invalid/);
 });
+
+test("authenticated fixture API scopes history and restoration to the session owner",async t=>{
+ const {handleRecordFixture}=await import("../account-sync/staging/record-worker.mjs");
+ const {createAccountKey,encryptRecord,decryptRecord}=await import("../account-sync/staging/record-crypto.mjs");
+ const db=fixture(t),c="feedPosts",id="post";
+ const {key}=await createAccountKey(alice);
+ const old=await encryptRecord(key,alice,c,id,{text:"first"});
+ const recent=await encryptRecord(key,alice,c,id,{text:"second"});
+ await saveRecord(db,alice,c,id,0,old);
+ await saveRecord(db,alice,c,id,1,recent);
+ await deleteRecord(db,alice,c,id,2);
+ await saveRecord(db,bob,c,id,0,payload(9));
+ const origin="https://yojohan-auth-staging.vercel.app";
+ const env={ACCOUNT_ENV:"staging",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_RECORD_FIXTURES_ENABLED:"true",ACCOUNT_RECORD_FIXTURE_DB:db,ACCOUNT_STAGING_ORIGIN:origin,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:alice+","+bob};
+ const fetcher=async(_url,options)=>Response.json({id:options.headers.Authorization==="Bearer b.b.c"?bob:alice,role:"authenticated",is_anonymous:false});
+ function call(body,{token="a.b.c",site=origin,config=env}={}){
+  return handleRecordFixture(new Request(origin+"/api/records/fixture",{method:"POST",headers:{Origin:site,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}),config,fetcher);
+ }
+ const listing={action:"list",collection:c,view:"trash",after:null,limit:25};
+ assert.equal((await call(listing,{token:null})).status,401);
+ assert.equal((await call(listing,{site:"https://yojohan.net"})).status,403);
+ assert.equal((await call(listing,{config:{...env,ACCOUNT_ENV:"production"}})).status,503);
+ assert.equal((await call({...listing,userId:bob})).status,400);
+ assert.equal((await (await call(listing)).json()).records.length,1);
+ assert.equal((await (await call(listing,{token:"b.b.c"})).json()).records.length,0);
+ const history={action:"history",collection:c,recordId:id,beforeRevision:null};
+ const response=await call(history);assert.equal(response.status,200);assert.equal(response.headers.get("Cache-Control"),"no-store");
+ const data=await response.json();
+ assert.equal(data.record.revision,3);assert.equal(data.history.length,2);
+ assert.deepEqual(await decryptRecord(key,alice,c,id,JSON.parse(data.history[1].payload)),{text:"first"});
+ const restore={action:"restore",collection:c,recordId:id,expectedRevision:3,sourceRevision:1};
+ assert.equal((await call(restore,{token:"b.b.c"})).status,409);
+ assert.equal((await call(restore)).status,200);
+ assert.equal((await call(restore)).status,409);
+ const row=await readRecord(db,alice,c,id);
+ assert.equal(row.revision,4);assert.equal(row.deleted_at,null);
+ assert.deepEqual(await decryptRecord(key,alice,c,id,JSON.parse(row.payload)),{text:"first"});
+ assert.deepEqual(JSON.parse((await readRecord(db,bob,c,id)).payload),payload(9));
+ assert.equal((await readHistory(db,alice,c,id)).length,3);
+});
