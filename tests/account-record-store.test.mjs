@@ -145,3 +145,34 @@ test("browser record client decrypts authenticated history, refuses stale restor
  assert.equal(requests.filter(x=>x.action==="restore").length,1);
  client.lock();await assert.rejects(client.list(collection),/locked/);
 });
+
+test("two devices encrypt independent writes and reject stale updates and deletes",async t=>{
+ const {createFixtureRecordClient}=await import("../account-sync/staging/record-client.mjs");
+ const {handleRecordFixture}=await import("../account-sync/staging/record-worker.mjs");
+ const {createAccountKey,recoverAccountKey}=await import("../account-sync/staging/record-crypto.mjs");
+ const db=fixture(t),origin="https://yojohan-auth-staging.vercel.app",collection="feedPosts";
+ const {key,recoveryCode,wrappedKey}=await createAccountKey(alice);
+ const secondKey=await recoverAccountKey(alice,recoveryCode,wrappedKey);
+ const env={ACCOUNT_ENV:"staging",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_RECORD_FIXTURES_ENABLED:"true",ACCOUNT_RECORD_FIXTURE_DB:db,ACCOUNT_STAGING_ORIGIN:origin,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:alice+","+bob};
+ const sent=[];
+ const request=async(url,opts)=>{
+  sent.push(JSON.parse(opts.body));
+  return handleRecordFixture(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,async(_u,o)=>Response.json({id:o.headers.Authorization==="Bearer b.b.c"?bob:alice,role:"authenticated",is_anonymous:false}));
+ };
+ const make=(k,token="a.b.c")=>createFixtureRecordClient({origin,owner:alice,key:k,getAccessToken:async()=>token,request});
+ const pc=make(key),mobile=make(secondKey);
+ assert.deepEqual(await pc.save(collection,"post",0,{text:"first draft"}),{ok:true,revision:1});
+ assert.equal((await mobile.list(collection)).records[0].payload.text,"first draft");
+ assert.deepEqual(await pc.save(collection,"post",1,{text:"PC edit"}),{ok:true,revision:2});
+ assert.deepEqual(await mobile.save(collection,"post",1,{text:"mobile stale edit"}),{ok:false,conflict:true});
+ assert.deepEqual(await mobile.remove(collection,"post",1),{ok:false,conflict:true});
+ assert.deepEqual(await mobile.save(collection,"another-post",0,{text:"independent mobile record"}),{ok:true,revision:1});
+ assert.equal((await pc.history(collection,"post")).record.payload.text,"PC edit");
+ assert.deepEqual(await mobile.remove(collection,"post",2),{ok:true,revision:3});
+ assert.equal((await pc.list(collection,{view:"trash"})).records[0].revision,3);
+ assert.deepEqual(await pc.save(collection,"post",3,{text:"cannot overwrite trash"}),{ok:false,conflict:true});
+ await assert.rejects(make(key,"b.b.c").save(collection,"foreign",0,{text:"wrong token"}),/unavailable/);
+ assert.equal(await readRecord(db,bob,collection,"foreign"),null);
+ assert.ok(!JSON.stringify(sent).includes("PC edit"));assert.ok(!JSON.stringify(sent).includes(recoveryCode));
+ assert.deepEqual((await pc.history(collection,"post")).history.map(r=>r.revision),[2,1]);
+});
