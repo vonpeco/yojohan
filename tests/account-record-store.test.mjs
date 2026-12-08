@@ -5,16 +5,17 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
-import {saveRecord,deleteRecord,restoreRecord,readRecord,readHistory,listRecords} from "../account-sync/staging/record-store.mjs";
+import {saveRecord,deleteRecord,restoreRecord,readRecord,readHistory,listRecords,readChanges} from "../account-sync/staging/record-store.mjs";
 
 const schema=fileURLToPath(new URL("../account-sync/staging/0001_accounts.sql",import.meta.url));
+const journal=fileURLToPath(new URL("../account-sync/staging/0003_change_journal.sql",import.meta.url));
 const alice="00000000-0000-4000-8000-000000000001",bob="00000000-0000-4000-8000-000000000002";
 const payload=n=>({version:1,iv:"AAAAAAAAAAAAAAAA",ciphertext:Buffer.alloc(32,n).toString("base64")});
 function fixture(t){
  const dir=mkdtempSync(join(tmpdir(),"account-records-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const path=join(dir,"test.sqlite");
  const run=(script,args,input)=>{const r=spawnSync("python3",["-c",script,...args],{input,encoding:"utf8"});assert.equal(r.status,0,r.stderr);return r.stdout?JSON.parse(r.stdout):null;};
- run("import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.executescript(open(sys.argv[2]).read()); db.executemany('INSERT INTO account_users(user_id) VALUES(?)',[(x,) for x in sys.argv[3:]]); db.commit()",[path,schema,alice,bob]);
+ run("import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.executescript(open(sys.argv[2]).read()); db.executescript(open(sys.argv[3]).read()); db.executemany('INSERT INTO account_users(user_id) VALUES(?)',[(x,) for x in sys.argv[4:]]); db.commit()",[path,schema,journal,alice,bob]);
  return {prepare(sql){return {bind(...args){const execute=mode=>run(`
 import sqlite3,json,sys
 db=sqlite3.connect(sys.argv[1]); db.execute('PRAGMA foreign_keys=ON'); db.row_factory=sqlite3.Row
@@ -175,4 +176,28 @@ test("two devices encrypt independent writes and reject stale updates and delete
  assert.equal(await readRecord(db,bob,collection,"foreign"),null);
  assert.ok(!JSON.stringify(sent).includes("PC edit"));assert.ok(!JSON.stringify(sent).includes(recoveryCode));
  assert.deepEqual((await pc.history(collection,"post")).history.map(r=>r.revision),[2,1]);
+});
+
+test("monotonic change feed returns exact revisions, soft deletes and restores without leaking another account",async t=>{
+ const db=fixture(t),c="feedPosts";
+ await saveRecord(db,alice,c,"p",0,payload(1));
+ await saveRecord(db,bob,c,"p",0,payload(9));
+ await saveRecord(db,alice,c,"p",1,payload(2));
+ await deleteRecord(db,alice,c,"p",2);
+ await restoreRecord(db,alice,c,"p",3,1);
+ await saveRecord(db,alice,"stacks","s",0,payload(4));
+ const first=await readChanges(db,alice,{limit:2});
+ assert.deepEqual(first.changes.map(x=>x.revision),[1,2]);assert.equal(first.hasMore,true);
+ assert.deepEqual(first.changes.map(x=>JSON.parse(x.payload)),[payload(1),payload(2)]);
+ const second=await readChanges(db,alice,{after:first.cursor,limit:2});
+ assert.deepEqual(second.changes.map(x=>x.revision),[3,4]);
+ assert.ok(second.changes[0].deleted_at);assert.equal(second.changes[1].deleted_at,null);
+ assert.deepEqual(JSON.parse(second.changes[1].payload),payload(1));
+ const third=await readChanges(db,alice,{after:second.cursor,limit:2});
+ assert.equal(third.hasMore,false);assert.equal(third.changes[0].collection,"stacks");
+ assert.deepEqual(await readChanges(db,alice,{after:third.cursor}),{changes:[],cursor:third.cursor,hasMore:false});
+ const foreign=await readChanges(db,bob);
+ assert.equal(foreign.changes.length,1);assert.deepEqual(JSON.parse(foreign.changes[0].payload),payload(9));
+ assert.ok(first.cursor>first.changes[0].sequence+1);
+ await assert.rejects(readChanges(db,alice,{after:-1}),/Invalid/);
 });
