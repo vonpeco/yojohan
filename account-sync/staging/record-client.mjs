@@ -1,6 +1,6 @@
 // Staging-only browser adapter. Keep the active CryptoKey and OAuth token in memory.
 // The server derives ownership from the verified bearer, never from a request body.
-import {decryptRecord} from "./record-crypto.mjs";
+import {decryptRecord,encryptRecord} from "./record-crypto.mjs";
 const recordId=x=>typeof x==="string"&&x.trim().length>0&&x.length<=200;
 const revision=x=>Number.isSafeInteger(x)&&x>=1&&x<Number.MAX_SAFE_INTEGER;
 const collectionId=x=>typeof x==="string"&&/^[A-Za-z]{1,40}$/.test(x);
@@ -14,7 +14,7 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
   if(typeof token!=="string"||token.length>8192||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw Error("Session unavailable");
   const response=await request(origin+"/api/records/fixture",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
   open();
-  if(response.status===409&&body.action==="restore")return {ok:false,conflict:true};
+  if(response.status===409&&["restore","save","delete"].includes(body.action))return {ok:false,conflict:true};
   if(!response.ok)throw Error("Record operation unavailable");
   const data=await response.json();open();return data;
  }
@@ -24,7 +24,23 @@ export function createFixtureRecordClient({origin,owner,key,getAccessToken,reque
   const payload=await decryptRecord(key,owner,collection,id,JSON.parse(row.payload));open();
   return {id,revision:row.revision,payload,updatedAt:row.updated_at,deletedAt:row.deleted_at};
  }
+ function mutationResult(result,expected){
+  if(result.ok===false&&result.conflict===true)return {ok:false,conflict:true};
+  if(result.ok!==true||result.revision!==expected+1)throw Error("Invalid mutation confirmation");
+  return {ok:true,revision:result.revision};
+ }
  return {
+  async save(collection,id,expectedRevision,payload){
+   open();
+   if(!collectionId(collection)||!recordId(id)||!(expectedRevision===0||revision(expectedRevision)))throw Error("Invalid save");
+   const encrypted=await encryptRecord(key,owner,collection,id,payload);open();
+   return mutationResult(await send({action:"save",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision,payload:encrypted}),expectedRevision);
+  },
+  async remove(collection,id,expectedRevision){
+   open();
+   if(!recordId(id)||!revision(expectedRevision))throw Error("Invalid deletion");
+   return mutationResult(await send({action:"delete",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision}),expectedRevision);
+  },
   lock(){closed=true;key=null;getAccessToken=null;},
   async list(collection,{view="active",after=null,limit=25}={}){
    if(!["active","trash"].includes(view)||!(after===null||recordId(after))||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error("Invalid listing");
