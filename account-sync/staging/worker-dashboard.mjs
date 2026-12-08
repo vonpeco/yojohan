@@ -22,8 +22,10 @@ async function verifyAccount(request,env,fetcher=fetch){
   try{
     const response=await fetcher(cfg.project+"/auth/v1/user",{
       method:"GET",headers:{apikey:cfg.key,Authorization:header,Accept:"application/json"},
-      redirect:"error",signal:AbortSignal.timeout(5000)
+      redirect:"manual",signal:AbortSignal.timeout(5000)
     });
+    // Never follow redirects with an Authorization header. Manual mode also works on older Workers.
+    if(response.status>=300&&response.status<400)return result(503);
     if(response.status===401||response.status===403)return result(401);
     if(!response.ok)return result(503);
     const user=await response.json();
