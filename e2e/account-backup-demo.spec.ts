@@ -1,7 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 const routeBase="/account-backup-demo/";
-const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","media-backup.mjs"]);
+const allowed=new Set(["backup-demo/index.html","backup-demo/main.mjs","backup-demo/history.mjs","backup-archive.mjs","backup-readers.mjs","backup-manifest.mjs","record-crypto.mjs","record-client.mjs","media-backup.mjs"]);
 test.beforeEach(async({page})=>{
  await page.route("**"+routeBase+"**",async route=>{
   const path=new URL(route.request().url()).pathname.slice(routeBase.length);
@@ -38,7 +38,9 @@ test("backup demo generates encrypted download and verifies it without restoring
  await expect(recovery).toBeEmpty();
 });
 
-test("trash recovery requires confirmation and preserves every previous revision",async({page})=>{
+test("encrypted client trash recovery requires confirmation and preserves every previous revision",async({page})=>{
+ const external:string[]=[];
+ page.on("request",r=>{if(r.url().startsWith("https://yojohan-auth-staging.vercel.app"))external.push(r.url());});
  await page.getByRole("button",{name:"Papelera",exact:true}).click();
  await expect(page.locator("#history-records")).toContainText("Lista de prueba");
  await expect(page.locator("#history-records")).not.toContainText("Publicación de prueba");
@@ -58,4 +60,5 @@ test("trash recovery requires confirmation and preserves every previous revision
  await page.reload();
  await page.getByRole("button",{name:"Papelera",exact:true}).click();
  await expect(page.locator("#history-records")).toContainText("Lista de prueba");
+ expect(external).toEqual([]);
 });
