@@ -51,3 +51,24 @@ test("feed conflict preserves typed text and blocks repeated save",async()=>{
  const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
  input.value="Local edit";await save.onclick();assert.equal(input.value,"Local edit");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
 });
+
+test("planner editor exposes only valid statuses and sends the displayed revision",async()=>{
+ const root=rootFixture(),p=projection(),id="2027-winter-3",calls=[];
+ Object.assign(p.workspace.seasonalPlanner[id],{year:2027,season:"winter"});
+ let dispose=mountPrivateWorkspace(root,p);
+ const select=()=>root.children[2].children.find(b=>b.textContent.startsWith("Seasonal Planner")).onclick();
+ select();assert.equal(root.children[3].children[0].children[0].children.length,2);dispose();
+ dispose=mountPrivateWorkspace(root,p,{editor:{revision:4,saveSeasonal:async input=>{calls.push(input);const next=structuredClone(p);next.workspace.seasonalPlanner[id].choice=input.choice;return {ok:true,revision:5,projection:next};}}});
+ select();const [input,save]=root.children[3].children[0].children[0].children.at(-1).children;
+ assert.deepEqual(input.children.map(o=>o.value),["planning","considering","skipping"]);
+ input.value="considering";await save.onclick();
+ assert.deepEqual(calls,[{id,choice:"considering",expectedRevision:4}]);assert.ok(root.textContent.includes("Considering"));assert.ok(root.textContent.includes("Borrador privado v5"));dispose();
+});
+test("planner stale save blocks retries and preserves chosen status",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ Object.assign(p.workspace.seasonalPlanner["2027-winter-3"],{year:2027,season:"winter"});
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveSeasonal:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Seasonal Planner")).onclick();
+ const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
+ input.value="skipping";await save.onclick();assert.equal(input.value,"skipping");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
+});
