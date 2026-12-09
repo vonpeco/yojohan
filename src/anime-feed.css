@@ -159,6 +159,6 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-timeline .feed-text{font-size:16px;line-height:1.45}
 .feed-timeline .feed-byline strong{font-size:16px}
 .feed-timeline .feed-byline small{font-size:13px}
-.feed-timeline .feed-anime-context{font-size:16px;line-height:1.45}
+.feed-timeline .feed-anime-context{font-size:15px;line-height:1.45}
 .feed-timeline .feed-byline .feed-pinned{font-size:12px}
 @media(max-width:380px){.feed-timeline .feed-byline strong{font-size:14px}.feed-timeline .feed-byline small{font-size:11px}.feed-timeline .feed-byline .feed-pinned{font-size:10px}}

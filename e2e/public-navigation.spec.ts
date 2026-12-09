@@ -89,8 +89,8 @@ test("X posts use the direct light player without an intermediate video", async 
   await expect(page.getByRole("button", {name:"View video on X"})).toHaveCount(0);
   await expect(page.locator(".feed-post-author time")).toHaveAttribute("datetime","2026-12-06T00:00:00Z");
   await expect(page.locator(".feed-byline .feed-pinned")).toHaveText("Publicación fijada");
-  await expect(page.locator(".feed-anime-context span").first()).toHaveCSS("font-size","16px");
-  await expect(page.locator(".feed-anime-context span").last()).toHaveCSS("font-size","16px");
+  await expect(page.locator(".feed-anime-context span").first()).toHaveCSS("font-size","15px");
+  await expect(page.locator(".feed-anime-context span").last()).toHaveCSS("font-size","15px");
   const player = page.locator('iframe[title="Reproductor de X"]');
   await expect(player).toHaveAttribute("scrolling", "no");
   await expect(player).toHaveAttribute("src", /[?&]theme=light(?:&|$)/);
