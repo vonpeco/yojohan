@@ -304,7 +304,7 @@ export async function handleDestination(request,env,fetcher=fetch){
  if(request.method!=="GET")return json({error:"Method not allowed"},405,ui);
  const auth=await verifyAccount(request,env,fetcher);
  if(auth.status!==200)return json({error:"Access denied"},auth.status,ui);
- return json({userId:auth.userId,destination:instance},200,ui);
+ return json({userId:auth.userId,destination:instance,draftEditsEnabled:env.ACCOUNT_EDITS_ENABLED==="true"},200,ui);
 }
 // Dashboard configuration: only the dedicated D1 binding and the two
 // authentication values are required. Only key enrollment and create-only import are enabled; normal editing remains blocked.
