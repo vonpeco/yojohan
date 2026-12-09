@@ -1,6 +1,7 @@
 // Pilot: private challenge-name edits live in a single encrypted, revisioned draft.
 // The verified imported records and their digest never change.
 import {readAccountWithOrder} from "./account-order.mjs";
+import {evaluateAutomaticRule,evaluateMixedRule} from "../../src/rules.js";
 const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const validOrder=(ids,rows)=>Array.isArray(ids)&&ids.length===rows.length&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==="string"&&rows.some(r=>r.id===id));
@@ -19,6 +20,20 @@ export function canEditCriterionAssignments(c){
 export function canConfirmManualCriterion(c,challenge){
  return challenge?.status==="active"&&canEditCriterionAssignments(c)&&c.validationMode==="manual"&&c.assignedAnimeIds.length>0;
 }
+const ruleFields=new Set(["title","titleEnglish","animeType","animeYear","animeSeason","animeStatus","contentRating","nsfw","episodeCount","genre","studio","source","malRating","malMembers","malPopularity","malRank","malScoringUsers","averageDurationMinutes","malId","malStatus","malScore","episodesWatched","startDate","finishDate"]);
+const operators=new Set(["equals","not_equals","contains","greater_than","less_than","after","before","is_present"]);
+function validRuleGroup(group,depth=0){
+ return depth<12&&group&&["AND","OR"].includes(group.combinator)&&Array.isArray(group.conditions)&&group.conditions.length>0&&group.conditions.length<=100&&group.conditions.every(c=>c&&typeof c==="object"&&(Array.isArray(c.conditions)?validRuleGroup(c,depth+1):ruleFields.has(c.field)&&operators.has(c.operator)&&(c.operator==="is_present"||(["string","number","boolean"].includes(typeof c.value)&&String(c.value).trim().length>0&&(!["greater_than","less_than"].includes(c.operator)||Number.isFinite(Number(c.value)))))));
+}
+export function canEvaluateCriterionRule(c,challenge){
+ return challenge?.status==="active"&&canEditCriterionAssignments(c)&&["automatic","mixed"].includes(c.validationMode)&&c.assignedAnimeIds.length>0&&validRuleGroup(c.automaticRule);
+}
+function evaluateSnapshotRule(c,projection,manualConfirmed,checkedAt){
+ const rule={id:c.id,name:c.title,mode:c.validationMode,logic:c.automaticRule};
+ const entries=projection.workspace.externalEntries??[],dates=projection.workspace.dateOverrides??{};
+ const result=c.validationMode==="mixed"?evaluateMixedRule(rule,c.assignedAnimeIds,{manualConfirmed},entries,dates):evaluateAutomaticRule(rule,c.assignedAnimeIds,entries,dates);
+ return {...result,checkedAt};
+}
 const validTimestamp=t=>typeof t==="string"&&Number.isFinite(Date.parse(t))&&new Date(t).toISOString()===t;
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
 const validReply=text=>typeof text==="string"&&text.length<=4000;
@@ -31,7 +46,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -118,6 +133,18 @@ export function projectDraft(state){
   validationSeen.add(key);target.validationResult={ruleId:edit.id,status:"passed",manualConfirmed:true,message:"Validación manual confirmada por el usuario.",checkedAt:edit.checkedAt};target.status="completed";
  }
  projection.privateManualConfirmations=validations.map(({packId,id})=>({packId,id}));
+ const ruleValidations=Object.hasOwn(payload,"criterionRuleValidations")?payload.criterionRuleValidations:[];
+ if(!Array.isArray(ruleValidations))throw Error("Invalid rule validations");
+ const ruleSeen=new Set();
+ for(const edit of ruleValidations){
+  if(!exact(edit,["packId","id","ids","manualConfirmed","checkedAt"])||typeof edit.packId!=="string"||typeof edit.id!=="string"||!validAnimeIds(edit.ids)||typeof edit.manualConfirmed!=="boolean"||!validTimestamp(edit.checkedAt))throw Error("Invalid rule validation");
+  const key=JSON.stringify([edit.packId,edit.id]),target=findCriterion(projection,edit.packId,edit.id),pack=projection.sections.criteriaPacks.find(r=>r.id===edit.packId)?.payload;
+  if(!canEvaluateCriterionRule(target,byId.get(pack?.challengeId)?.payload)||ruleSeen.has(key)||!sameOrder(edit.ids,target.assignedAnimeIds)||(target.validationMode==="automatic"&&edit.manualConfirmed))throw Error("Unsupported rule validation");
+  ruleSeen.add(key);
+  target.validationResult=evaluateSnapshotRule(target,projection,edit.manualConfirmed,edit.checkedAt);
+  target.status=target.validationResult.status==="passed"?"completed":"pending_validation";
+ }
+ projection.privateRuleValidations=ruleValidations.map(({packId,id,manualConfirmed})=>({packId,id,manualConfirmed}));
  projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
@@ -284,6 +311,27 @@ export async function saveCriterionManualValidationDraft({client,packId,id,confi
  const edits=previous.filter(r=>r.packId!==packId||r.id!==id);
  if(confirmed)edits.push({packId,id,ids:[...target.assignedAnimeIds],checkedAt:new Date().toISOString()});
  const next={...current.payload,criterionManualValidations:edits};
+ projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveCriterionRuleValidationDraft({client,packId,id,evaluate,manualConfirmed=false,expectedRevision}){
+ if(typeof packId!=="string"||typeof id!=="string"||typeof evaluate!=="boolean"||typeof manualConfirmed!=="boolean"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid rule request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const pack=current.projection.sections.criteriaPacks.find(r=>r.id===packId)?.payload,challenge=current.projection.sections.challenges.find(r=>r.id===pack?.challengeId)?.payload;
+ const target=findCriterion(current.projection,packId,id);
+ const previous=current.payload.criterionRuleValidations??[],existing=previous.find(r=>r.packId===packId&&r.id===id);
+ if(challenge?.status!=="active"||!target||(!existing&&!canEvaluateCriterionRule(target,challenge))||(target.validationMode==="automatic"&&manualConfirmed))throw Error("Unknown or protected criterion");
+ if(!evaluate&&!existing)return {ok:true,unchanged:true,...current};
+ const edits=previous.filter(r=>r.packId!==packId||r.id!==id);
+ if(evaluate)edits.push({packId,id,ids:[...target.assignedAnimeIds],manualConfirmed,checkedAt:new Date().toISOString()});
+ const next={...current.payload,criterionRuleValidations:edits};
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
