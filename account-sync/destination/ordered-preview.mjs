@@ -1,0 +1,38 @@
+// Build a read-only view from destination payloads, using verified legacy order only.
+// No fallback to arbitrary ID order, no storage writes, no legacy credentials in output.
+import {compareCutoverRecords} from "./cutover-comparison.mjs";
+const arrays=["categories","missions","challenges","criteriaPacks","feedPosts","externalEntries","ruleTemplates","activityLog","profiles","commands"];
+const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+const identity=(collection,row)=>collection==="externalEntries"?String(row?.node?.id):row?.id;
+const decode=(artifacts,name)=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(artifacts.get(name)));
+function ids(collection,rows){
+ if(!Array.isArray(rows))throw Error("Invalid order source");
+ const result=rows.map(row=>identity(collection,row));
+ if(result.some(id=>typeof id!=="string"||!id)||new Set(result).size!==result.length)throw Error("Invalid order identity");
+ return result;
+}
+function selectionIds(snapshot){if(Array.isArray(snapshot))return ids("stacks",snapshot);if(!object(snapshot?.selections))throw Error("Invalid stacks order");return Object.keys(snapshot.selections);}
+export function buildOrderedPreview({imported,plan,artifacts}){
+ if(!compareCutoverRecords(imported,plan).recordsMatch)throw Error("Records differ; review before preview");
+ const local=decode(artifacts,"workspaceLocal"),remote=decode(artifacts,"workspaceCloud").payload;
+ const stacks=decode(artifacts,"stacksLocal").snapshots,cloudStacks=decode(artifacts,"stacksCloud").payload.selections;
+ const source=stacks.find(s=>s.scope==="workspace")??stacks.find(s=>s.scope==="unscoped");
+ if(!source||!object(cloudStacks))throw Error("Missing stack order");
+ const groups=[],workspace={};
+ function ordered(collection,localIds,remoteIds,unwrap=false){
+  const byId=new Map(imported.filter(r=>r.collection===collection).map(r=>[r.id,r.payload]));
+  const complete=localIds.length===byId.size&&localIds.every(id=>byId.has(id));
+  const cloudMatches=JSON.stringify(localIds)===JSON.stringify(remoteIds);
+  const rows=complete?localIds.map(id=>{const payload=byId.get(id);if(unwrap&&!object(payload.value))throw Error("Invalid stack payload");return {id,payload:structuredClone(unwrap?payload.value:payload)};}):[];
+  groups.push({collection,count:byId.size,complete,cloudMatches,rows});
+  return rows.map(row=>row.payload);
+ }
+ for(const collection of arrays)workspace[collection]=ordered(collection,ids(collection,local[collection]??[]),ids(collection,remote[collection]??[]));
+ const stackRows=ordered("stacks",selectionIds(source.value),Object.keys(cloudStacks),true);
+ for(const collection of ["favorites","dateOverrides","seasonalPlanner"]) {
+  const entries=imported.filter(r=>r.collection===collection).map(r=>{if(!Object.hasOwn(r.payload,"value"))throw Error("Invalid map payload");return [r.id,structuredClone(r.payload.value)];});
+  workspace[collection]=Object.fromEntries(entries);
+ }
+ for(const row of imported.filter(r=>r.collection==="settings")){if(["activeChallengeId","activeProfileId"].includes(row.id))workspace[row.id]=structuredClone(row.payload.value);}
+ return {groups,workspace,stacks:stackRows,localOrderComplete:groups.every(g=>g.complete),cloudOrderMatches:groups.every(g=>g.cloudMatches),readyForCutover:false};
+}
