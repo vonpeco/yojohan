@@ -4,13 +4,15 @@ import {readAccountWithOrder} from "./account-order.mjs";
 const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
+const validChoice=c=>["planning","considering","skipping"].includes(c);
+const supportedChoice=(id,v)=>typeof id==="string"&&v&&validChoice(v.choice)&&Number.isSafeInteger(v.anime?.id)&&v.anime.id>0&&Number.isInteger(v.year)&&v.year>=1960&&v.year<=2100&&["winter","spring","summer","fall"].includes(v.season)&&id===v.year+"-"+v.season+"-"+v.anime.id;
 const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
 const validName=n=>typeof n==="string"&&n===n.trim()&&n.length>0&&n.length<=200;
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -36,6 +38,13 @@ export function projectDraft(state){
   feedSeen.add(change.id);const target=posts.get(change.id);
   if(typeof target.text!=="string"||!target.text.trim()||target.text.length>5000)throw Error("Unsupported post");
   target.text=change.text;
+ }
+ const choices=Object.hasOwn(payload,"seasonalChoices")?payload.seasonalChoices:[];
+ if(!Array.isArray(choices))throw Error("Invalid seasonal edits");
+ const choiceSeen=new Set(),planner=projection.workspace.seasonalPlanner;
+ for(const change of choices){
+  if(!exact(change,["id","choice"])||!Object.hasOwn(planner,change.id)||choiceSeen.has(change.id)||!validChoice(change.choice)||!supportedChoice(change.id,planner[change.id]))throw Error("Invalid seasonal edit");
+  choiceSeen.add(change.id);planner[change.id].choice=change.choice;
  }
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
@@ -88,6 +97,25 @@ export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  const edits=(current.payload.feedText??[]).filter(r=>r.id!==id);
  if(text!==base.text)edits.push({id,text});
  const next={...current.payload,feedText:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision}){
+ if(!validChoice(choice)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid seasonal request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const planner=state.projection.workspace.seasonalPlanner;
+ if(!Object.hasOwn(planner,id)||!supportedChoice(id,planner[id]))throw Error("Unknown or unsupported selection");
+ const base=planner[id],target=current.projection.workspace.seasonalPlanner[id];
+ if(choice===target.choice)return {ok:true,unchanged:true,...current};
+ const edits=(current.payload.seasonalChoices??[]).filter(r=>r.id!==id);
+ if(choice!==base.choice)edits.push({id,choice});
+ const next={...current.payload,seasonalChoices:edits};
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");

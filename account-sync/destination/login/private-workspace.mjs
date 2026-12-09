@@ -85,7 +85,32 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
    body.append(items);
   }else if(id==="seasonalPlanner"){
    const items=list();
-   for(const [key,v] of Object.entries(projection.workspace.seasonalPlanner))row(items,animeLabel(v?.anime),[v?.year,v?.season,v?.choice].filter(Boolean).join(" · ")||key);
+   const choices={planning:"Plan to Watch",considering:"Considering",skipping:"Not Interested"};
+   for(const [key,v] of Object.entries(projection.workspace.seasonalPlanner)){
+    const li=row(items,animeLabel(v?.anime),[v?.year,v?.season,Object.hasOwn(choices,v?.choice)?choices[v.choice]:v?.choice].filter(Boolean).join(" · ")||key);
+    if(!editor?.saveSeasonal||!Object.hasOwn(choices,v?.choice)||!Number.isSafeInteger(v.anime?.id)||v.anime.id<=0||!Number.isInteger(v.year)||v.year<1960||v.year>2100||!["winter","spring","summer","fall"].includes(v.season)||key!==v.year+"-"+v.season+"-"+v.anime.id)continue;
+    const controls=element("div",undefined,"account-draft-controls"),input=element("select"),save=element("button","Guardar selección"),status=element("small","");
+    for(const [value,name] of Object.entries(choices)){const option=element("option",name);option.value=value;input.append(option);}
+    input.value=v.choice;input.setAttribute("aria-label","Selección de "+animeLabel(v.anime));save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);
+    save.onclick=async()=>{
+     if(disposed||saving||blocked)return;
+     const choice=input.value;
+     if(!Object.hasOwn(choices,choice)){status.textContent="Selección inválida.";return;}
+     saving=true;save.disabled=input.disabled=true;status.textContent="Verificando y guardando…";
+     for(const b of buttons.values())b.disabled=true;
+     try{
+      const result=await editor.saveSeasonal({id:key,choice,expectedRevision:revision});
+      if(disposed)return;
+      if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Volvé a Leer espacio desde mi cuenta antes de reintentar.";return;}
+      if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+      projection=result.projection;revision=result.revision;
+      note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+      saving=false;select("seasonalPlanner");
+     }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+     finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+    };
+    controls.append(input,save,status);li.append(controls);
+   }
    body.append(items);
   }else if(id==="other"){
    for(const [kind,title] of [["criteriaPacks","Consignas"],["activityLog","Actividad"],["profiles","Perfiles"],["commands","Comandos"],["externalEntries","Entradas externas"],["feedComments","Comentarios"],["publications","Publicaciones"],["categories","Categorías"],["missions","Misiones"],["ruleTemplates","Reglas"]]){

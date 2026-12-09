@@ -79,3 +79,21 @@ test("feed text edits are reversible and preserve the original post and other se
  const restored=await saveFeedTextDraft({client:f.client,id:"p",text:"Original",expectedRevision:2});
  assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.feedPosts[0],post.payload);assert.deepEqual(restored.payload.feedText,[]);
 });
+
+import {saveSeasonalChoiceDraft} from "../account-sync/destination/account-draft.mjs";
+test("planner choice changes preserve season, anime metadata and other drafts",async()=>{
+ const f=fixture(),id="2027-winter-3",entry={choice:"planning",year:2027,season:"winter",anime:{id:3,title:"Title",cover:"https://example.org/cover",episodes:12}};
+ const selection={collection:"seasonalPlanner",id,payload:{value:entry}};
+ f.imported.push(selection);f.rows.push({...structuredClone(selection),sequence:3,revision:1,deletedAt:null});
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ const saved=await saveSeasonalChoiceDraft({client:f.client,id,choice:"considering",expectedRevision:1});
+ assert.equal(saved.revision,2);assert.deepEqual(saved.projection.workspace.seasonalPlanner[id],{...entry,choice:"considering"});assert.equal(saved.projection.workspace.challenges.find(c=>c.id==="a").name,"Changed A");
+ assert.equal((await saveSeasonalChoiceDraft({client:f.client,id,choice:"skipping",expectedRevision:1})).conflict,true);
+ await assert.rejects(saveSeasonalChoiceDraft({client:f.client,id,choice:"",expectedRevision:2}),/Invalid/);
+ await assert.rejects(saveSeasonalChoiceDraft({client:f.client,id:"unknown",choice:"planning",expectedRevision:2}),/Unknown/);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+ const restored=await saveSeasonalChoiceDraft({client:f.client,id,choice:"planning",expectedRevision:2});
+ assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.seasonalPlanner[id],entry);assert.deepEqual(restored.payload.seasonalChoices,[]);
+});
