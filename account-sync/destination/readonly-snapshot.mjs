@@ -1,0 +1,30 @@
+// Read-only scan of the initial imported destination; fail closed on unexpected revisions.
+const collections=new Set("categories missions challenges criteriaPacks feedPosts externalEntries ruleTemplates activityLog profiles commands favorites dateOverrides settings stacks seasonalPlanner publications askPeco askSettings feedLikes feedComments feedCommentSettings".split(" "));
+export async function readImportedSnapshot(client,{onProgress=()=>{},expectedCount}={}){
+ if(typeof client?.changes!=="function")throw Error("Read client required");
+ const rows=[],seen=new Set();let after=0;
+ for(let i=0;i<1000;i++){
+  const page=await client.changes({after,limit:25});
+  if(!Array.isArray(page?.changes)||page.changes.length>25||typeof page.hasMore!=="boolean")throw Error("Invalid page");
+  let cursor=after;
+  for(const row of page.changes){
+   if(!row||!collections.has(row.collection)||typeof row.id!=="string"||!row.id.trim()||row.id.length>200||!Number.isSafeInteger(row.sequence)||row.sequence<=cursor||row.revision!==1||row.deletedAt!==null||!row.payload||typeof row.payload!=="object"||Array.isArray(row.payload))throw Error("Unexpected imported record");
+   const identity=JSON.stringify([row.collection,row.id]);
+   if(seen.has(identity))throw Error("Duplicate record");
+   seen.add(identity);rows.push({collection:row.collection,id:row.id,payload:row.payload});cursor=row.sequence;
+  }
+  if(page.cursor!==cursor||page.hasMore&&page.changes.length!==25)throw Error("Incomplete page");
+  onProgress(rows.length);
+  if(!page.hasMore){
+   if(expectedCount!==undefined&&rows.length!==expectedCount)throw Error("Unexpected total");
+   return rows;
+  }
+  after=cursor;
+ }
+ throw Error("Scan limit exceeded");
+}
+export function summarizeImportedSnapshot(rows){
+ const counts=new Map();
+ for(const row of rows)counts.set(row.collection,(counts.get(row.collection)??0)+1);
+ return [...counts].sort(([a],[b])=>a.localeCompare(b)).map(([collection,count])=>({collection,count}));
+}
