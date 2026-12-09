@@ -1,5 +1,5 @@
 // Dedicated owner account destination candidate. Do not bind the legacy or fixture DB.
-// All imported records are create-only; no normal application mutation is enabled.
+// All imported records are create-only; separately gated draft revisions are isolated.
 const verifyAccount=(()=>{
 // Isolated staging-only identity gate. No legacy or production data bindings.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -241,8 +241,12 @@ async function handleAccountRecord(request,env,fetcher=fetch){
  try{
   const key=await db.prepare("SELECT user_id FROM account_key_envelopes WHERE user_id=?").bind(owner).first();
   if(!key)return json({error:"Account key required"},403,origin);
-  // Initial import only: no update, delete, restore or publication side effect.
-  if(!["changes","list","history","save"].includes(b.action)||b.action==="save"&&(env.ACCOUNT_IMPORT_ENABLED!=="true"||b.expectedRevision!==0))return json({error:"Write disabled"},403,origin);
+  // Only a separately enabled, reserved encrypted draft can acquire revisions.
+  // All original imports and order metadata remain create-only.
+  if(b.action==="saveDraft"){
+   if(env.ACCOUNT_EDITS_ENABLED!=="true"||b.collection!=="settings"||b.recordId!=="account:workspace-draft:v1")return json({error:"Write disabled"},403,origin);
+   b={...b,action:"save"};
+  }else if(!["changes","list","history","save"].includes(b.action)||b.action==="save"&&(env.ACCOUNT_IMPORT_ENABLED!=="true"||b.expectedRevision!==0||b.recordId==="account:workspace-draft:v1"))return json({error:"Write disabled"},403,origin);
   if(b.action==="changes"){
    if(!exact(b,"accountId,action,after,limit")||!Number.isSafeInteger(b.after)||b.after<0||!Number.isSafeInteger(b.limit)||b.limit<1||b.limit>50)return bad();
    if(b.accountId!==owner)return json({error:"Access denied"},403,origin);

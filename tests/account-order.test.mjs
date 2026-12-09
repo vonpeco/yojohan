@@ -14,3 +14,32 @@ test("creates one order record, verifies readback and reads independently of leg
 test("does not overwrite a different saved order",async()=>{const f=fixture();await saveVerifiedOrder(f);f.preview.groups.find(g=>g.collection==="challenges").rows.reverse();await assert.rejects(saveVerifiedOrder(f),/no overwrite/);assert.equal(f.writes(),1);});
 test("blocks changed account payloads and incomplete order",async()=>{const f=fixture();f.rows[0].payload.name="different";await assert.rejects(saveVerifiedOrder(f),/changed/);assert.equal(f.writes(),0);const g=fixture();g.preview.resolvedOrderComplete=false;await assert.rejects(saveVerifiedOrder(g));assert.equal(g.writes(),0);});
 test("fails closed when saved snapshot no longer matches",async()=>{const f=fixture();await saveVerifiedOrder(f);f.rows[0].payload.name="changed";await assert.rejects(readAccountWithOrder(f.client),/snapshot mismatch/);});
+
+import {projectDraft,saveChallengeNameDraft} from "../account-sync/destination/account-draft.mjs";
+test("draft edits preserve the original account, detect stale clients and keep history",async()=>{
+ const f=fixture();
+ await saveVerifiedOrder(f);
+ const original=structuredClone(f.imported);
+ let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{
+  if(expected!==revision)return {ok:false,conflict:true};
+  f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});
+  return {ok:true,revision};
+ };
+ assert.equal(projectDraft(await readAccountWithOrder(f.client)).revision,0);
+ const saved=await saveChallengeNameDraft({client:f.client,id:"a",name:"Nuevo",expectedRevision:0});
+ assert.equal(saved.ok,true);assert.equal(saved.revision,1);assert.equal(saved.projection.workspace.challenges.find(c=>c.id==="a").name,"Nuevo");
+ const stale=await saveChallengeNameDraft({client:f.client,id:"b",name:"Stale",expectedRevision:0});assert.equal(stale.conflict,true);
+ const updated=await saveChallengeNameDraft({client:f.client,id:"b",name:"Otro",expectedRevision:1});assert.equal(updated.revision,2);
+ const latest=await readAccountWithOrder(f.client);assert.deepEqual(latest.imported,original);assert.equal(latest.projection.workspace.challenges.find(c=>c.id==="a").name,"A");
+ assert.equal(projectDraft(latest).projection.workspace.challenges.find(c=>c.id==="b").name,"Otro");
+ const restored=await saveChallengeNameDraft({client:f.client,id:"a",name:"A",expectedRevision:2});assert.equal(restored.revision,3);assert.equal(restored.payload.challengeNames.length,1);
+ assert.equal(f.rows.filter(r=>r.id==="account:workspace-draft:v1").length,3);
+});
+test("draft rejects invalid edits and mismatched base digest without writing",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);f.client.saveDraft=()=>{throw Error("Unexpected write");};
+ await assert.rejects(saveChallengeNameDraft({client:f.client,id:"unknown",name:"X",expectedRevision:0}),/Unknown/);
+ await assert.rejects(saveChallengeNameDraft({client:f.client,id:"a",name:" ",expectedRevision:0}),/Invalid/);
+ const state=await readAccountWithOrder(f.client);
+ assert.throws(()=>projectDraft({...state,draft:{revision:1,payload:{format:"yojohan-account-draft",version:1,baseSha256:"wrong",challengeNames:[]}}}),/baseline/);
+});

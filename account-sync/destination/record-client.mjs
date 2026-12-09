@@ -14,7 +14,7 @@ export function createDestinationRecordClient({origin,owner,key,getAccessToken,r
   if(typeof token!=="string"||token.length>8192||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw Error("Session unavailable");
   const response=await request(origin+"/api/records",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
   open();
-  if(response.status===409&&["restore","save","delete"].includes(body.action))return {ok:false,conflict:true};
+  if(response.status===409&&["restore","save","delete","saveDraft"].includes(body.action))return {ok:false,conflict:true};
   if(!response.ok)throw Error("Record operation unavailable");
   const data=await response.json();open();return data;
  }
@@ -35,6 +35,13 @@ export function createDestinationRecordClient({origin,owner,key,getAccessToken,r
    if(!collectionId(collection)||!recordId(id)||expectedRevision!==0)throw Error("Invalid save");
    const encrypted=await encryptRecord(key,owner,collection,id,payload);open();
    return mutationResult(await send({action:"save",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision,payload:encrypted}),expectedRevision);
+  },
+  async saveDraft(expectedRevision,payload){
+   open();
+   if(!(expectedRevision===0||revision(expectedRevision)))throw Error("Invalid draft revision");
+   const collection="settings",id="account:workspace-draft:v1";
+   const encrypted=await encryptRecord(key,owner,collection,id,payload);open();
+   return mutationResult(await send({action:"saveDraft",accountId:owner.toLowerCase(),collection,recordId:id,expectedRevision,payload:encrypted}),expectedRevision);
   },
   lock(){closed=true;key=null;getAccessToken=null;},
   async changes({after=0,limit=25}={}){

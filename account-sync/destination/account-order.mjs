@@ -21,8 +21,11 @@ async function verifyMetadata(imported,metadata){
  return projectAccountWorkspace(imported,metadata.descriptor);
 }
 export async function readAccountWithOrder(client){
- const {imported,metadata}=splitAccountOrder(await readImportedSnapshot(client));
- return {imported,metadata,projection:metadata?await verifyMetadata(imported,metadata):null};
+ const rows=await readImportedSnapshot(client,{includeDraft:true});
+ const draft=rows.find(row=>row.collection==="settings"&&row.id==="account:workspace-draft:v1")??null;
+ const {imported,metadata}=splitAccountOrder(rows.filter(row=>row!==draft));
+ if(draft&&!metadata)throw Error("Draft requires verified account order");
+ return {imported,metadata,draft,projection:metadata?await verifyMetadata(imported,metadata):null};
 }
 export async function saveVerifiedOrder({client,imported,preview}){
  const descriptor=createOrderDescriptor(preview);
