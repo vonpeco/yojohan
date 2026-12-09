@@ -20,7 +20,7 @@ function cleanWorkspace(value){
  const clean=Object.fromEntries(fields.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
  rejectSecrets(clean);return clean;
 }
-export function remoteSourceReaders({api,syncCode,slug,request=fetch,onPlannerState=()=>{}}){
+export function remoteSourceReaders({api,syncCode,slug,request=fetch,onPlannerState=()=>{},archiveAbsentPlanner=false}){
  const base=new URL(api);
  if(base.protocol!=="https:"||base.username||base.password||base.search||base.hash)throw Error("Invalid configured API");
  const owner=parseSyncCode(syncCode);
@@ -31,15 +31,16 @@ export function remoteSourceReaders({api,syncCode,slug,request=fetch,onPlannerSt
   if(!response.ok)throw Error("Remote source unavailable");
   return response.json();
  }
- async function workspace(credentials,onState=()=>{}){
+ async function workspace(credentials,onState=()=>{},allowAbsent=false){
   const data=await get("/api/workspace",{id:credentials.id});
-  if(data.version===0&&data.record===null){onState("not-created");throw Error("Missing remote snapshot");}
+  if(data.version===0&&data.record===null){onState("not-created");if(allowAbsent)return {version:0,record:null,state:"confirmed-absent"};throw Error("Missing remote snapshot");}
   if(!Number.isSafeInteger(data.version)||data.version<1||data.record?.version!==data.version)throw Error("Missing or invalid remote snapshot");
   onState("record-found");
   return {version:data.version,payload:await decryptWorkspace(data.record,credentials.secret)};
  }
- async function selections(credentials,format,onState){
-  const data=await workspace(await credentials(syncCode),onState);
+ async function selections(credentials,format,onState,allowAbsent=false){
+  const data=await workspace(await credentials(syncCode),onState,allowAbsent);
+  if(data.state==="confirmed-absent")return output(data,0);
   if(data.payload?.format!==format||data.payload.version!==1||!object(data.payload.selections)||Object.keys(data.payload).some(k=>!["format","version","selections"].includes(k)))throw Error("Unknown remote selections format");
   rejectSecrets(data.payload);
   return output(data,Object.keys(data.payload.selections).length);
@@ -51,7 +52,7 @@ export function remoteSourceReaders({api,syncCode,slug,request=fetch,onPlannerSt
   return output({version:data.version,payload:clean},count);
  }],
  ["stacksCloud",()=>selections(stacksCredentials,"yojohan-interest-stacks")],
- ["plannerCloud",()=>selections(plannerCredentials,"yojohan-seasonal-planner",onPlannerState)],
+ ["plannerCloud",()=>selections(plannerCredentials,"yojohan-seasonal-planner",onPlannerState,archiveAbsentPlanner===true)],
  ["publications",async()=>{
   const stackSlug="stacks-"+(await hashWorkspaceSnapshot("yojohan:stacks:publication:v1:"+slug)).slice(0,32);
   const entries=[];
