@@ -24,3 +24,29 @@ test("wrong origin and absent checkpoint database never cause reads or creation"
  await assert.rejects(inspectOwnerBrowser({location:{origin:"https://other.invalid",pathname:"/yojohan/"}}),/Wrong owner site/);
  await assert.rejects(readExistingCheckpoints({databases:async()=>[],open:()=>assert.fail("must not create database")}),/No verified/);
 });
+
+test("media reference preflight reuses captured workspace, publication and checkpoint snapshots",async()=>{
+ const post={id:"fixture-post",media:{kind:"image",url:"https://example.invalid/image.png"}};
+ const payload={...workspace,feedPosts:[post]};
+ const record={version:1,...await encryptWorkspace(payload,secret)};
+ let calls=0;
+ const indexedDB={databases:async()=>[{name:"vonpeco-backup-history",version:1}],open(){
+  const result={close(){},transaction(name,mode){
+   assert.equal(name,"checkpoints");assert.equal(mode,"readonly");
+   const tx={objectStore(){return {getAll(){const request={result:[]};queueMicrotask(()=>tx.oncomplete());return request;}};}};
+   return tx;
+  }};
+  const request={result};queueMicrotask(()=>request.onsuccess());return request;
+ }};
+ const report=await inspectOwnerBrowser({location:{origin:"https://vonpeco.github.io",pathname:"/yojohan/"},storage:{getItem:k=>k==="awc2027-vonpeco-workspace-v1"?JSON.stringify({...payload,syncCode}):null},indexedDB,slug:"vonpeco-challenges",request:async(u,opts)=>{
+  calls++;assert.equal(opts.method,"GET");
+  if(u.pathname==="/api/publication")return Response.json({publication:{challenges:[],...(u.searchParams.get("slug").startsWith("stacks-")?{}:{feedPosts:[post]})},updatedAt:"2026-12-08"});
+  if(u.searchParams.get("id")===id)return Response.json({version:1,record});
+  return new Response(null,{status:404});
+ }});
+ assert.equal(calls,10);
+ assert.equal(report.sources.find(r=>r.source==="mediaReferences").state,"stable");
+ assert.equal(report.sources.find(r=>r.source==="mediaReferences").recordCount,1);
+ assert.ok(report.unavailableSources.includes("mediaArchive"));
+ assert.ok(!JSON.stringify(report).includes(post.media.url));
+});

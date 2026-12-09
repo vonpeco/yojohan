@@ -4,6 +4,7 @@ import {parseSyncCode} from "../../src/cloudSync.js";
 import {localSourceReaders} from "./local-backup-readers.mjs";
 import {remoteSourceReaders} from "./remote-backup-readers.mjs";
 import {inspectLegacySources} from "./legacy-preflight.mjs";
+import {inventoryFeedMedia} from "./media-backup.mjs";
 const origin="https://vonpeco.github.io",api="https://vonpeco-challenges-sync.madcapsoru.workers.dev",key="awc2027-vonpeco-workspace-v1";
 export async function readExistingCheckpoints(indexedDB){
  if(typeof indexedDB?.databases!=="function")throw Error("Cannot verify checkpoint database exists");
@@ -36,7 +37,21 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,reque
  const report=await inspectLegacySources(()=>{
   const now=readOwner();
   if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
-  return new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest})]);
+  const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest})]);
+  // Each pass captures once; media references use the exact same bytes as its source inventory.
+  const cache=new Map();
+  const load=source=>{if(!cache.has(source))cache.set(source,Promise.resolve().then(()=>sources.get(source)()));return cache.get(source);};
+  const readers=new Map([...sources.keys()].map(source=>[source,()=>load(source)]));
+  readers.set("mediaReferences",async()=>{
+   const [local,remote,publications,recovery]=await Promise.all(["workspaceLocal","workspaceCloud","publications","localRecovery"].map(async source=>{
+    const data=await load(source);
+    if(data.complete!==true)throw Error("Source incomplete");
+    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(data.bytes));
+   }));
+   const refs=inventoryFeedMedia({workspaceId:owner.id,local,remote,publications,recovery});
+   return {complete:true,recordCount:refs.hosted.length+refs.external.length,bytes:new TextEncoder().encode(JSON.stringify(refs))};
+  });
+  return readers;
  });
  const now=readOwner();
  if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
