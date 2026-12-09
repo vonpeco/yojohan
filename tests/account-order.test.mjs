@@ -166,3 +166,25 @@ test("criterion assignment edits reject reuse, preserve historical results and r
  const restored=await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[],expectedRevision:2});
  assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.criteriaPacks[0].criteria[0],{...c,notes:"Edited"});assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveCriterionManualValidationDraft} from "../account-sync/destination/account-draft.mjs";
+test("manual confirmation protects historical and automatic results and locks assignments until reopened",async()=>{
+ const f=fixture();f.imported[0].payload.status="active";f.rows[0].payload.status="active";
+ const c={id:"c",notes:"Original",status:"not_started",assignedAnimeIds:[],candidateAnimeIds:[33,43],validationMode:"manual",validationResult:null};
+ const done={id:"done",notes:"Historical",status:"completed",assignedAnimeIds:[99],validationMode:"manual",validationResult:{status:"passed",manualConfirmed:true}};
+ const automatic={id:"auto",notes:"Automatic",status:"in_progress",assignedAnimeIds:[77],validationMode:"automatic",validationResult:null};
+ const pack={collection:"criteriaPacks",id:"p",payload:{id:"p",challengeId:"a",criteria:[c,done,automatic]}};
+ f.imported.push(pack);f.rows.push({...structuredClone(pack),sequence:3,revision:1,deletedAt:null});
+ const group=f.preview.groups.find(g=>g.collection==="criteriaPacks");group.rows=[pack];group.count=1;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ for(const id of ["c","done","auto"])await assert.rejects(saveCriterionManualValidationDraft({client:f.client,packId:"p",id,confirmed:true,expectedRevision:0}),/protected/);
+ await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[33],expectedRevision:0});
+ const confirmed=await saveCriterionManualValidationDraft({client:f.client,packId:"p",id:"c",confirmed:true,expectedRevision:1});
+ const items=confirmed.projection.workspace.criteriaPacks[0].criteria;
+ assert.equal(confirmed.revision,2);assert.equal(items[0].status,"completed");assert.equal(items[0].validationResult.manualConfirmed,true);assert.deepEqual(items[0].assignedAnimeIds,[33]);assert.deepEqual(items[1],done);assert.deepEqual(items[2],automatic);
+ assert.equal((await saveCriterionManualValidationDraft({client:f.client,packId:"p",id:"c",confirmed:false,expectedRevision:1})).conflict,true);
+ await assert.rejects(saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[43],expectedRevision:2}),/protected/);
+ const reopened=await saveCriterionManualValidationDraft({client:f.client,packId:"p",id:"c",confirmed:false,expectedRevision:2});
+ assert.equal(reopened.revision,3);assert.equal(reopened.projection.workspace.criteriaPacks[0].criteria[0].status,"in_progress");assert.equal(reopened.projection.workspace.criteriaPacks[0].criteria[0].validationResult,null);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
