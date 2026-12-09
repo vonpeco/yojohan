@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {handleDestination} from "../account-sync/destination/worker-candidate.mjs";
+import {handleDestination,dashboardEnvironment} from "../account-sync/destination/worker-candidate.mjs";
 const owner="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",ui="https://vonpeco.github.io",origin="https://yojohan-account.madcapsoru.workers.dev",instance="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
 function fixture(){
  let marker=true,key=false,mutations=0;
@@ -52,4 +52,9 @@ assert db.execute('SELECT count(*) FROM account_record_history').fetchone()[0]==
 assert db.execute('SELECT count(*) FROM account_change_journal').fetchone()[0]==2
 `;
  const r=spawnSync("python3",["-c",script,schema],{encoding:"utf8"});assert.equal(r.status,0,r.stderr);
+});
+
+test("dashboard needs only dedicated database and authentication variables; cannot enable writes by environment",()=>{
+ const db={};const e=dashboardEnvironment({ACCOUNT_DB:db,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:owner,ACCOUNT_IMPORT_ENABLED:"true",ACCOUNT_RECORDS_ENABLED:"true",ACCOUNT_KEY_ENROLLMENT_ENABLED:"true"});
+ assert.equal(e.ACCOUNT_DB,db);assert.equal(e.ACCOUNT_ENV,"destination");assert.equal(e.ACCOUNT_WORKER_ORIGIN,origin);assert.equal(e.ACCOUNT_UI_ORIGIN,ui);assert.equal(e.ACCOUNT_DESTINATION_INSTANCE_ID,instance);assert.equal(e.ACCOUNT_IMPORT_ENABLED,"false");assert.equal(e.ACCOUNT_RECORDS_ENABLED,"false");assert.equal(e.ACCOUNT_KEY_ENROLLMENT_ENABLED,"false");
 });
