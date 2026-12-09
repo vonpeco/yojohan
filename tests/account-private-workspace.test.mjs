@@ -153,3 +153,20 @@ test("manual confirmation UI only allows eligible criteria and reopening new con
  assert.equal(reopen.textContent,"Reabrir validación privada");await reopen.onclick();
  assert.deepEqual(calls[1],{packId:"pack",id:"c",confirmed:false,expectedRevision:3});dispose();
 });
+
+test("mixed rule controls identify snapshot data and submit explicit manual confirmation",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.challenges=[row("a",{name:"AWC",status:"active"})];
+ const c={id:"c",title:"Mixed",notes:"",status:"in_progress",validationMode:"mixed",assignedAnimeIds:[33],automaticRule:{combinator:"AND",conditions:[{field:"animeYear",operator:"equals",value:1998}]}};
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",challengeId:"a",criteria:[c,{...c,id:"done",status:"completed"}]})];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveRuleValidation:async input=>{calls.push(input);const next=structuredClone(p);if(input.evaluate){next.sections.criteriaPacks[0].payload.criteria[0].status="completed";next.sections.criteriaPacks[0].payload.criteria[0].validationResult={status:"passed",message:"Verified"};next.privateRuleValidations=[{packId:"pack",id:"c",manualConfirmed:input.manualConfirmed}];}return {ok:true,revision:2+calls.length,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ const [eligible,historical]=root.children[3].children[1].children;
+ assert.equal(historical.children.some(c=>c.className==="account-draft-controls"),false);
+ const controls=eligible.children.at(-1),[source,label,save]=controls.children;
+ assert.ok(source.textContent.includes("no actualizados en vivo"));label.children[0].checked=true;await save.onclick();
+ assert.deepEqual(calls,[{packId:"pack",id:"c",evaluate:true,manualConfirmed:true,expectedRevision:2}]);
+ const reopened=root.children[3].children[1].children[0].children.at(-1).children.find(c=>c.textContent==="Reabrir comprobación privada");
+ await reopened.onclick();assert.deepEqual(calls[1],{packId:"pack",id:"c",evaluate:false,manualConfirmed:false,expectedRevision:3});dispose();
+});

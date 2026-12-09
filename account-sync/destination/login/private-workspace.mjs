@@ -1,4 +1,4 @@
-import {canEditCriterionAssignments,canConfirmManualCriterion} from "../account-draft.mjs";
+import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "../account-draft.mjs";
 // In-memory, read-only account UI. No legacy storage, network calls, or mutations.
 export function animeLabel(item){
  const title=typeof item?.title==="string"?item.title.trim():"";
@@ -175,6 +175,30 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
       };controls.append(input,save,status);li.append(controls);
      }
      const challenge=projection.sections.challenges.find(r=>r.id===p.challengeId)?.payload;
+     const ruleCheck=projection.privateRuleValidations?.find(v=>v.packId===pack.id&&v.id===c.id);
+     if(editor?.saveRuleValidation&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&(ruleCheck||canEvaluateCriterionRule(c,challenge))){
+      const controls=element("div",undefined,"account-draft-controls"),save=element("button","Comprobar con datos importados"),status=element("small","");
+      controls.append(element("small","Datos MAL de la copia importada, no actualizados en vivo."));
+      if(ruleCheck&&c.validationResult)controls.append(element("p",c.validationResult.message??c.validationResult.status));
+      const manual=element("input");manual.type="checkbox";manual.checked=ruleCheck?.manualConfirmed===true;manual.setAttribute("aria-label","Confirmación manual de "+label(c,c.id));
+      if(c.validationMode==="mixed"){const l=element("label","Confirmo la parte manual de esta consigna.");l.append(manual);controls.append(l);}
+      const reopen=element("button","Reabrir comprobación privada");
+      save.type=reopen.type="button";status.setAttribute("role","status");save.disabled=reopen.disabled=manual.disabled=blocked;dynamicHandlers.push(save,reopen);
+      const submit=async evaluate=>{
+       if(disposed||saving||blocked)return;
+       saving=true;save.disabled=reopen.disabled=manual.disabled=true;status.textContent="Verificando y guardando…";for(const b of buttons.values())b.disabled=true;
+       try{
+        const result=await editor.saveRuleValidation({packId:pack.id,id:c.id,evaluate,manualConfirmed:evaluate&&c.validationMode==="mixed"&&manual.checked===true,expectedRevision:revision});
+        if(disposed)return;
+        if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Volvé a Leer espacio desde mi cuenta.";return;}
+        if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+        projection=result.projection;revision=result.revision;
+        note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
+       }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+       finally{saving=false;if(!disposed){save.disabled=reopen.disabled=manual.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+      };
+      save.onclick=()=>submit(true);reopen.onclick=()=>submit(false);controls.append(save);if(ruleCheck)controls.append(reopen);controls.append(status);li.append(controls);
+     }
      const confirmedHere=projection.privateManualConfirmations?.some(v=>v.packId===pack.id&&v.id===c.id)===true;
      if(editor?.saveManualValidation&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&(confirmedHere||canConfirmManualCriterion(c,challenge))){
       const controls=element("div",undefined,"account-draft-controls"),save=element("button",confirmedHere?"Reabrir validación privada":"Confirmar validación manual"),status=element("small","");
