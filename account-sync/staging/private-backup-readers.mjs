@@ -14,17 +14,17 @@ const fields={
 const keys={askQuestions:["id"],askSettings:["slug"],feedLikes:["slug","post_id","visitor"],feedComments:["id"],feedCommentSettings:["slug","post_id"]};
 const enc=new TextEncoder();
 function exact(value,names){return value!==null&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...names].sort().join(",");}
-function validate(body){
+export function validatePrivateInteractionSnapshot(body,expectedSlug){
+ if(typeof expectedSlug!=="string"||!/^[a-z0-9-]{3,48}$/.test(expectedSlug))throw Error("Expected publication slug required");
  if(!exact(body,["format","version","snapshot"])||body.format!=="yojohan-private-interactions"||body.version!==1||!exact(body.snapshot,sources))throw Error("Invalid private export");
- let slug;
+ const slug=expectedSlug;
  const output=new Map();
  for(const source of sources){
   const item=body.snapshot[source];
   if(!exact(item,["complete","recordCount","rows"])||item.complete!==true||!Number.isSafeInteger(item.recordCount)||item.recordCount<0||item.recordCount>2000||!Array.isArray(item.rows)||item.rows.length!==item.recordCount)throw Error("Incomplete private export");
   const seen=new Set();
   for(const row of item.rows){
-   if(!exact(row,fields[source])||typeof row.slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(row.slug)||slug!==undefined&&slug!==row.slug)throw Error("Invalid private row");
-   slug=row.slug;
+   if(!exact(row,fields[source])||typeof row.slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(row.slug)||slug!==row.slug)throw Error("Invalid private row");
    for(const field of fields[source]){
     if(field==="accepting"){if(row[field]!==0&&row[field]!==1)throw Error("Invalid setting");}
     else if(["answer","answered_at"].includes(field)){if(row[field]!==null&&typeof row[field]!=="string")throw Error("Invalid optional field");}
@@ -39,10 +39,10 @@ function validate(body){
  }
  return output;
 }
-export function privateInteractionReaders({origin,owner,syncCode,getAccessToken,request=fetch}){
+export function privateInteractionReaders({origin,owner,syncCode,slug,getAccessToken,request=fetch}){
  if(typeof origin!=="string"||!(origin==="https://yojohan-auth-staging.vercel.app"||/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin))||typeof getAccessToken!=="function")throw Error("Invalid staging export configuration");
  const legacy=typeof syncCode==="string"?parseSyncCode(syncCode):null;
- if(!legacy||typeof owner!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner))throw Error("Invalid account context");
+ if(typeof slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(slug)||!legacy||typeof owner!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(owner))throw Error("Invalid account context");
  async function post(path,body){
   const token=await getAccessToken();
   if(typeof token!=="string"||token.length>8192||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))throw Error("Session unavailable");
@@ -54,7 +54,7 @@ export function privateInteractionReaders({origin,owner,syncCode,getAccessToken,
   const challenge=await post("/api/export/challenge",{workspaceId:legacy.id});
   if(!exact(challenge,["workspaceId","nonce","expiresAt"])||challenge.workspaceId!==legacy.id||!Number.isSafeInteger(challenge.expiresAt)||challenge.expiresAt<Date.now()||challenge.expiresAt>Date.now()+120000)throw Error("Invalid export challenge");
   const proof=await signExportChallenge(syncCode,owner,challenge);
-  return validate(await post("/api/export/interactions",{challenge,proof}));
+  return validatePrivateInteractionSnapshot(await post("/api/export/interactions",{challenge,proof}),slug);
  }
  let snapshot;
  return new Map(sources.map(source=>[source,async()=>{
