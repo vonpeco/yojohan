@@ -1,0 +1,44 @@
+// Intended for a reviewed owner-only UI on the existing site origin.
+// No invocation on import. No browser storage writes, production mutation, or data upload.
+import {parseSyncCode} from "../../src/cloudSync.js";
+import {localSourceReaders} from "./local-backup-readers.mjs";
+import {remoteSourceReaders} from "./remote-backup-readers.mjs";
+import {inspectLegacySources} from "./legacy-preflight.mjs";
+const origin="https://vonpeco.github.io",api="https://vonpeco-challenges-sync.madcapsoru.workers.dev",key="awc2027-vonpeco-workspace-v1";
+export async function readExistingCheckpoints(indexedDB){
+ if(typeof indexedDB?.databases!=="function")throw Error("Cannot verify checkpoint database exists");
+ if(!(await indexedDB.databases()).some(x=>x.name==="vonpeco-backup-history"&&x.version===1))throw Error("No verified checkpoint database");
+ const db=await new Promise((resolve,reject)=>{
+  const request=indexedDB.open("vonpeco-backup-history",1);
+  request.onupgradeneeded=()=>{request.transaction.abort();reject(Error("Checkpoint schema changed"));};
+  request.onerror=()=>reject(Error("Cannot read checkpoints"));
+  request.onblocked=()=>reject(Error("Checkpoint database blocked"));
+  request.onsuccess=()=>resolve(request.result);
+ });
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction("checkpoints","readonly"),request=tx.objectStore("checkpoints").getAll();
+  tx.oncomplete=()=>resolve(request.result.reverse());
+  tx.onabort=tx.onerror=()=>reject(Error("Cannot read checkpoints"));
+ });}finally{db.close();}
+}
+export async function inspectOwnerBrowser({location,storage,indexedDB,slug,request=fetch}){
+ if(location?.origin!==origin||!location.pathname?.startsWith("/yojohan/"))throw Error("Wrong owner site");
+ if(typeof slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(slug))throw Error("Explicit publication slug required");
+ const readOwner=()=>parseSyncCode(JSON.parse(storage.getItem(key)??"null")?.syncCode??"");
+ const owner=readOwner();
+ if(!owner)throw Error("Legacy workspace not available in this browser");
+ const syncCode=owner.id+"."+owner.secret;
+ const readOnlyRequest=(url,options)=>{
+  const u=new URL(url);
+  if(u.origin!==api||!["/api/workspace","/api/publication"].includes(u.pathname)||options?.method!=="GET"||options?.body!=null)throw Error("Non-read request blocked");
+  return request(u,{method:"GET",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)});
+ };
+ const report=await inspectLegacySources(()=>{
+  const now=readOwner();
+  if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
+  return new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest})]);
+ });
+ const now=readOwner();
+ if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
+ return report;
+}
