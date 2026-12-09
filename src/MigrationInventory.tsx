@@ -32,7 +32,7 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
   <div className="migration-totals"><div><b>{report.stableSources}/16</b><span>Lecturas coincidentes</span></div><div><b>{report.unavailableSources.length}</b><span>No disponibles</span></div><div><b>{report.changedSources.length}</b><span>Con cambios</span></div></div>
   <p className="migration-warning">El respaldo completo todavía no está verificado. Las coincidencias no prueban que todas las fuentes estén completas ni que el respaldo sea atómico.</p>
   <ul className="migration-sources">{report.sources.map(row=><li key={row.source}><span>{names[row.source]??row.source}</span><span className={"migration-state "+row.state}>{row.state==="stable"?"Coincidente · "+row.recordCount+" registros":row.state==="changed"?"Cambió durante la consulta":"No disponible"}</span></li>)}</ul>
-  <p>Las interacciones privadas y el inventario completo de archivos multimedia requieren una conexión de exportación adicional. No se interpretan como colecciones vacías.</p></section>}
+  {report.plannerCloudState==="not-created"&&<p className="migration-warning">Seasonal Planner: el servidor confirmó que no existe todavía una copia cifrada en esta cuenta. Se preservarán las selecciones locales.</p>}{report.plannerCloudState==="record-found"&&report.sources.some(r=>r.source==="plannerCloud"&&r.state!=="stable")&&<p className="migration-warning">Seasonal Planner: existe un registro remoto, pero no se pudo verificar una lectura estable. No se sobrescribirá.</p>}<p>Las interacciones privadas y el inventario completo de archivos multimedia requieren una conexión de exportación adicional. No se interpretan como colecciones vacías.</p></section>}
   </>}
  </main>;
 }
