@@ -18,7 +18,7 @@ async function hash(x){
 function id(x){if(typeof x!=="string"||!x.trim()||x.length>200)throw Error("Unsupported legacy identity");return x;}
 async function planMigration({manifest,artifacts},scoped){
  const verification=await verifyArtifacts(manifest,artifacts);
- if(scoped?verification.invalid.length||verification.unexpected.length||JSON.stringify(verification.missing)!=='["mediaArchive"]':!verification.artifactsVerified)throw Error("Verified backup required");
+ if(scoped?verification.invalid.length||verification.unexpected.length||JSON.stringify(verification.missing)!=='["mediaArchive"]':!verification.artifactsVerified)throw Error(scoped?"Verified backup required":"Complete verified backup required");
  const parsed=new Map(requiredSources.filter(s=>!scoped||s!=="mediaArchive").map(s=>[s,JSON.parse(dec.decode(artifacts.get(s)))]));
  const candidates=new Map(),coverage=new Map();
  async function add(collection,recordId,value,source){
