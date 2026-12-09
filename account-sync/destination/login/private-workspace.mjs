@@ -152,7 +152,30 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
    const items=list();
    for(const r of projection.sections.challenges){
     const li=row(items,typeof r.payload.name==="string"?r.payload.name:label(r.payload,r.id),[r.payload.year,r.payload.status].filter(Boolean).join(" · "));
-    if(!editor||typeof r.payload.name!=="string")continue;
+    if(editor?.saveOrder){
+     const ids=projection.sections.challenges.map(c=>c.id),index=ids.indexOf(r.id);
+     const orderControls=element("div",undefined,"account-draft-controls"),up=element("button","Subir"),down=element("button","Bajar"),orderStatus=element("small","");
+     up.type=down.type="button";up.setAttribute("aria-label","Subir "+label(r.payload,r.id));down.setAttribute("aria-label","Bajar "+label(r.payload,r.id));orderStatus.setAttribute("role","status");
+     up.disabled=blocked||index===0;down.disabled=blocked||index===ids.length-1;dynamicHandlers.push(up,down);
+     const move=async delta=>{
+      if(disposed||saving||blocked||index+delta<0||index+delta>=ids.length)return;
+      const next=[...ids];[next[index],next[index+delta]]=[next[index+delta],next[index]];
+      saving=true;up.disabled=down.disabled=true;orderStatus.textContent="Verificando y guardando…";
+      for(const b of buttons.values())b.disabled=true;
+      try{
+       const result=await editor.saveOrder({ids:next,expectedRevision:revision});
+       if(disposed)return;
+       if(result?.conflict){blocked=true;orderStatus.textContent="Hay una versión más reciente. Volvé a Leer espacio desde mi cuenta antes de reintentar.";return;}
+       if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+       projection=result.projection;revision=result.revision;
+       note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+       saving=false;select("challenges");
+      }catch{if(!disposed){blocked=true;orderStatus.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+      finally{saving=false;if(!disposed){up.disabled=blocked||index===0;down.disabled=blocked||index===ids.length-1;for(const b of buttons.values())b.disabled=false;}}
+     };
+     up.onclick=()=>move(-1);down.onclick=()=>move(1);orderControls.append(up,down,orderStatus);li.append(orderControls);
+    }
+    if(!editor?.save||typeof r.payload.name!=="string")continue;
     const controls=element("div",undefined,"account-draft-controls"),input=element("input"),save=element("button","Guardar nombre"),status=element("small","");
     input.value=r.payload.name;input.maxLength=200;input.setAttribute("aria-label","Nombre de "+r.payload.name);input.setAttribute("autocomplete","off");save.type="button";status.setAttribute("role","status");
     save.disabled=blocked;input.disabled=blocked;
