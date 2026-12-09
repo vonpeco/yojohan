@@ -23,7 +23,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Install dependencies
         run: npm install
       - name: Run tests
@@ -35,6 +35,10 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
         run: npm run build
+      - name: Build isolated account login
+        run: |
+          npm ci --prefix account-sync/destination/login
+          npx vite build account-sync/destination/login --base /yojohan/account/ --outDir ../../../dist/account
       - name: Prepare SPA fallback
         run: cp dist/index.html dist/404.html
       - name: Upload Pages artifact

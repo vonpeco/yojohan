@@ -14,11 +14,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Install dependencies
         run: npm install
       - name: Build application
         run: npm run build
+      - name: Build isolated account login
+        run: |
+          npm ci --prefix account-sync/destination/login
+          npx vite build account-sync/destination/login --base /yojohan/account/ --outDir ../../../dist/account
       - name: Check Worker and service worker syntax
         run: node --check worker.js && node --check public/sw.js
       - name: Validate D1 migration SQL
