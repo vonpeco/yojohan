@@ -127,3 +127,21 @@ test("challenge reorder preserves identities, edits, and original snapshot",asyn
  assert.equal(restored.revision,3);assert.equal(Object.hasOwn(restored.payload,"challengeOrder"),false);
  assert.deepEqual(restored.projection.workspace.challenges,[{id:"b",name:"B"},{id:"a",name:"Renamed A"}]);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveCriterionNotesDraft} from "../account-sync/destination/account-draft.mjs";
+test("criterion notes are pack-scoped and preserve assignments, validation and original data",async()=>{
+ const f=fixture(),criterion={id:"c",title:"Rule",notes:"Original",assignedAnimeIds:[33],candidateAnimeIds:[43],status:"completed",sourceText:"Original rule",validationResult:{status:"passed"}};
+ const pack={collection:"criteriaPacks",id:"p",payload:{id:"p",challengeId:"a",criteria:[criterion]}},other={collection:"criteriaPacks",id:"other",payload:{id:"other",challengeId:"b",criteria:[{...criterion,notes:"Other"}]}};
+ f.imported.push(pack,other);f.rows.push(...[pack,other].map((r,i)=>({...structuredClone(r),sequence:i+3,revision:1,deletedAt:null})));
+ const group=f.preview.groups.find(g=>g.collection==="criteriaPacks");group.rows=[pack,other];group.count=2;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Renamed",expectedRevision:0});
+ const saved=await saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"Updated",expectedRevision:1});
+ assert.equal(saved.revision,2);assert.deepEqual(saved.projection.workspace.criteriaPacks[0].criteria[0],{...criterion,notes:"Updated"});assert.equal(saved.projection.workspace.criteriaPacks[1].criteria[0].notes,"Other");assert.equal(saved.projection.workspace.challenges.find(c=>c.id==="a").name,"Renamed");
+ assert.equal((await saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"Stale",expectedRevision:1})).conflict,true);
+ await assert.rejects(saveCriterionNotesDraft({client:f.client,packId:"unknown",id:"c",notes:"X",expectedRevision:2}),/Unknown/);
+ await assert.rejects(saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"x".repeat(5001),expectedRevision:2}),/Invalid/);
+ const restored=await saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"Original",expectedRevision:2});
+ assert.deepEqual(restored.payload.criterionNotes,[]);assert.deepEqual(restored.projection.workspace.criteriaPacks[0].criteria[0],criterion);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
