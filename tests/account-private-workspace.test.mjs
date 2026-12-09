@@ -72,3 +72,25 @@ test("planner stale save blocks retries and preserves chosen status",async()=>{
  const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
  input.value="skipping";await save.onclick();assert.equal(input.value,"skipping");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
 });
+
+test("Ask Peco draft editor never exposes a publish action and only edits pending questions",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ p.sections.askPeco[0].payload.status="pending";
+ p.sections.askPeco.push(row("done",{question:"Answered",status:"answered",answer:"Yes"}));
+ p.privateAskReplies={q:"Saved draft"};
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveAsk:async input=>{calls.push(input);const next=structuredClone(p);next.privateAskReplies.q=input.text;return {ok:true,revision:3,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Ask Peco")).onclick();
+ const [pending,answered]=root.children[3].children[0].children;
+ assert.equal(answered.children.some(c=>c.className==="account-draft-controls"),false);
+ const controls=pending.children.at(-1),[,input,save]=controls.children;
+ assert.equal(input.value,"Saved draft");assert.equal(save.textContent,"Guardar borrador privado");
+ input.value="Updated reply";await save.onclick();
+ assert.deepEqual(calls,[{id:"q",text:"Updated reply",expectedRevision:2}]);assert.equal(p.sections.askPeco[0].payload.status,"pending");assert.ok(root.textContent.includes("Borrador privado v3"));dispose();
+});
+test("Ask reply conflict preserves unsaved text and prevents retry",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];p.sections.askPeco[0].payload.status="pending";
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:1,saveAsk:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Ask Peco")).onclick();
+ const [,input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
+ input.value="Unsaved";await save.onclick();assert.equal(input.value,"Unsaved");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
+});
