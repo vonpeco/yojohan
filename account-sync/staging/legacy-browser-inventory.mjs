@@ -3,7 +3,8 @@
 import {parseSyncCode} from "../../src/cloudSync.js";
 import {localSourceReaders} from "./local-backup-readers.mjs";
 import {remoteSourceReaders} from "./remote-backup-readers.mjs";
-import {inspectLegacySources} from "./legacy-preflight.mjs";
+import {captureStableLegacySources} from "./legacy-preflight.mjs";
+import {sealScopedBackup,openScopedBackup} from "./scoped-backup.mjs";
 import {inventoryFeedMedia} from "./media-backup.mjs";
 import {legacyPrivateReaders} from "./legacy-private-readers.mjs";
 const origin="https://vonpeco.github.io",api="https://vonpeco-challenges-sync.madcapsoru.workers.dev",key="awc2027-vonpeco-workspace-v1";
@@ -23,7 +24,7 @@ export async function readExistingCheckpoints(indexedDB){
   tx.onabort=tx.onerror=()=>reject(Error("Cannot read checkpoints"));
  });}finally{db.close();}
 }
-export async function inspectOwnerBrowser({location,storage,indexedDB,slug,includePrivate=false,request=fetch}){
+async function captureOwnerBrowser({location,storage,indexedDB,slug,includePrivate=false,scopedBackup=false,request=fetch}){
  if(location?.origin!==origin||!location.pathname?.startsWith("/yojohan/"))throw Error("Wrong owner site");
  if(typeof slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(slug))throw Error("Explicit publication slug required");
  const readOwner=()=>parseSyncCode(JSON.parse(storage.getItem(key)??"null")?.syncCode??"");
@@ -36,11 +37,11 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,inclu
   return request(u,{method:"GET",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)});
  };
  const plannerStates=[];
- const report=await inspectLegacySources(()=>{
+ const captured=await captureStableLegacySources(()=>{
   const pass=plannerStates.push("unconfirmed")-1;
   const now=readOwner();
   if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
-  const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest,onPlannerState:state=>{plannerStates[pass]=state;}})]);
+  const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest,archiveAbsentPlanner:scopedBackup,onPlannerState:state=>{plannerStates[pass]=state;}})]);
   if(includePrivate===true){
    const privateRequest=(url,opts)=>{
     const u=new URL(url);
@@ -66,5 +67,13 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,inclu
  });
  const now=readOwner();
  if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
- return {...report,plannerCloudState:plannerStates.length===2&&plannerStates.every(s=>s==="not-created")?"not-created":plannerStates.length===2&&plannerStates.every(s=>s==="record-found")?"record-found":"unconfirmed"};
+ const report={...captured.report,plannerCloudState:plannerStates.length===2&&plannerStates.every(s=>s==="not-created")?"not-created":plannerStates.length===2&&plannerStates.every(s=>s==="record-found")?"record-found":"unconfirmed"};
+ if(!scopedBackup)return report;
+ if(report.stableSources!==15||JSON.stringify(report.unavailableSources)!=='["mediaArchive"]'||report.changedSources.length)throw Error("In-scope sources incomplete or changed");
+ const sealed=await sealScopedBackup(captured);
+ await openScopedBackup(sealed.recoveryCode,JSON.parse(JSON.stringify(sealed.archive)));
+ return sealed;
 }
+export function inspectOwnerBrowser(options){return captureOwnerBrowser({...options,scopedBackup:false});}
+export function prepareOwnerScopedBackup(options){return captureOwnerBrowser({...options,includePrivate:true,scopedBackup:true});}
+export {openScopedBackup};
