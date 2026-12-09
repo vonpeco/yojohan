@@ -16,6 +16,10 @@ const validAnimeIds=ids=>Array.isArray(ids)&&ids.length<=500&&new Set(ids).size=
 export function canEditCriterionAssignments(c){
  return !!c&&c.retired!==true&&["not_started","in_progress"].includes(c.status)&&c.validationResult==null&&validAnimeIds(c.assignedAnimeIds)&&(c.candidateAnimeIds===undefined||validAnimeIds(c.candidateAnimeIds));
 }
+export function canConfirmManualCriterion(c,challenge){
+ return challenge?.status==="active"&&canEditCriterionAssignments(c)&&c.validationMode==="manual"&&c.assignedAnimeIds.length>0;
+}
+const validTimestamp=t=>typeof t==="string"&&Number.isFinite(Date.parse(t))&&new Date(t).toISOString()===t;
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
 const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
@@ -27,7 +31,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -104,6 +108,16 @@ export function projectDraft(state){
    }
   }
  }
+ const validations=Object.hasOwn(payload,"criterionManualValidations")?payload.criterionManualValidations:[];
+ if(!Array.isArray(validations))throw Error("Invalid manual validations");
+ const validationSeen=new Set();
+ for(const edit of validations){
+  if(!exact(edit,["packId","id","ids","checkedAt"])||typeof edit.packId!=="string"||typeof edit.id!=="string"||!validAnimeIds(edit.ids)||!validTimestamp(edit.checkedAt))throw Error("Invalid manual validation");
+  const key=JSON.stringify([edit.packId,edit.id]),target=findCriterion(projection,edit.packId,edit.id),pack=projection.sections.criteriaPacks.find(r=>r.id===edit.packId)?.payload;
+  if(!canConfirmManualCriterion(target,byId.get(pack?.challengeId)?.payload)||validationSeen.has(key)||!sameOrder(edit.ids,target.assignedAnimeIds))throw Error("Unsupported manual validation");
+  validationSeen.add(key);target.validationResult={ruleId:edit.id,status:"passed",manualConfirmed:true,message:"Validación manual confirmada por el usuario.",checkedAt:edit.checkedAt};target.status="completed";
+ }
+ projection.privateManualConfirmations=validations.map(({packId,id})=>({packId,id}));
  projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
@@ -250,6 +264,27 @@ export async function saveCriterionAssignmentsDraft({client,packId,id,ids,expect
  const next={...current.payload,criterionAssignments:edits};
  try{projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});}
  catch(error){if(error.message==="Duplicate anime assignment")return {ok:false,invalid:true};throw error;}
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveCriterionManualValidationDraft({client,packId,id,confirmed,expectedRevision}){
+ if(typeof packId!=="string"||typeof id!=="string"||typeof confirmed!=="boolean"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid manual request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const pack=current.projection.sections.criteriaPacks.find(r=>r.id===packId)?.payload,challenge=current.projection.sections.challenges.find(r=>r.id===pack?.challengeId)?.payload;
+ const target=findCriterion(current.projection,packId,id);
+ const previous=current.payload.criterionManualValidations??[],existing=previous.find(r=>r.packId===packId&&r.id===id);
+ if(challenge?.status!=="active"||!target||(!existing&&!canConfirmManualCriterion(target,challenge)))throw Error("Unknown or protected criterion");
+ if(confirmed===!!existing)return {ok:true,unchanged:true,...current};
+ const edits=previous.filter(r=>r.packId!==packId||r.id!==id);
+ if(confirmed)edits.push({packId,id,ids:[...target.assignedAnimeIds],checkedAt:new Date().toISOString()});
+ const next={...current.payload,criterionManualValidations:edits};
+ projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");

@@ -136,3 +136,20 @@ test("assignment editor sends MAL IDs, rejects duplicates and leaves validated c
  input.value="99";await save.onclick();assert.ok(status.textContent.includes("otra consigna"));assert.equal(save.disabled,false);
  input.value="33, 43";await save.onclick();assert.deepEqual(calls,[{packId:"pack",id:"c",ids:[99],expectedRevision:2},{packId:"pack",id:"c",ids:[33,43],expectedRevision:2}]);assert.ok(root.textContent.includes("MAL #33"));assert.ok(root.textContent.includes("Borrador privado v3"));dispose();
 });
+
+test("manual confirmation UI only allows eligible criteria and reopening new confirmations",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.challenges=[row("a",{name:"AWC",status:"active"})];
+ const c={id:"c",title:"Manual",notes:"",status:"in_progress",validationMode:"manual",assignedAnimeIds:[33]};
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",challengeId:"a",criteria:[c,{...c,id:"auto",title:"Automatic",validationMode:"automatic"},{...c,id:"done",title:"Historical",status:"completed"}]})];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveManualValidation:async input=>{calls.push(input);const next=structuredClone(p);if(input.confirmed){next.sections.criteriaPacks[0].payload.criteria[0].status="completed";next.privateManualConfirmations=[{packId:"pack",id:"c"}];}return {ok:true,revision:2+calls.length,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ const [eligible,automatic,historical]=root.children[3].children[1].children;
+ assert.equal(automatic.children.some(c=>c.className==="account-draft-controls"),false);assert.equal(historical.children.some(c=>c.className==="account-draft-controls"),false);
+ const [,save]=eligible.children.at(-1).children;assert.equal(save.textContent,"Confirmar validación manual");await save.onclick();
+ assert.deepEqual(calls,[{packId:"pack",id:"c",confirmed:true,expectedRevision:2}]);
+ const [,reopen]=root.children[3].children[1].children[0].children.at(-1).children;
+ assert.equal(reopen.textContent,"Reabrir validación privada");await reopen.onclick();
+ assert.deepEqual(calls[1],{packId:"pack",id:"c",confirmed:false,expectedRevision:3});dispose();
+});
