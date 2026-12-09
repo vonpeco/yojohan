@@ -34,10 +34,12 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,reque
   if(u.origin!==api||!["/api/workspace","/api/publication"].includes(u.pathname)||options?.method!=="GET"||options?.body!=null)throw Error("Non-read request blocked");
   return request(u,{method:"GET",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)});
  };
+ const plannerStates=[];
  const report=await inspectLegacySources(()=>{
+  const pass=plannerStates.push("unconfirmed")-1;
   const now=readOwner();
   if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
-  const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest})]);
+  const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest,onPlannerState:state=>{plannerStates[pass]=state;}})]);
   // Each pass captures once; media references use the exact same bytes as its source inventory.
   const cache=new Map();
   const load=source=>{if(!cache.has(source))cache.set(source,Promise.resolve().then(()=>sources.get(source)()));return cache.get(source);};
@@ -55,5 +57,5 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,reque
  });
  const now=readOwner();
  if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
- return report;
+ return {...report,plannerCloudState:plannerStates.length===2&&plannerStates.every(s=>s==="not-created")?"not-created":plannerStates.length===2&&plannerStates.every(s=>s==="record-found")?"record-found":"unconfirmed"};
 }
