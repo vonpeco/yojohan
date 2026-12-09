@@ -113,3 +113,17 @@ test("Ask Peco reply drafts stay private and do not change imported question sta
  const restored=await saveAskReplyDraft({client:f.client,id:"q",text:"",expectedRevision:2});
  assert.equal(restored.revision,3);assert.deepEqual(restored.payload.askReplies,[]);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveChallengeOrderDraft} from "../account-sync/destination/account-draft.mjs";
+test("challenge reorder preserves identities, edits, and original snapshot",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Renamed A",expectedRevision:0});
+ const saved=await saveChallengeOrderDraft({client:f.client,ids:["a","b"],expectedRevision:1});
+ assert.equal(saved.revision,2);assert.deepEqual(saved.projection.workspace.challenges,[{id:"a",name:"Renamed A"},{id:"b",name:"B"}]);
+ assert.equal((await saveChallengeOrderDraft({client:f.client,ids:["b","a"],expectedRevision:1})).conflict,true);
+ for(const ids of [["a"],["a","a"],["a","unknown"]])await assert.rejects(saveChallengeOrderDraft({client:f.client,ids,expectedRevision:2}),/Invalid challenge order/);
+ const restored=await saveChallengeOrderDraft({client:f.client,ids:["b","a"],expectedRevision:2});
+ assert.equal(restored.revision,3);assert.equal(Object.hasOwn(restored.payload,"challengeOrder"),false);
+ assert.deepEqual(restored.projection.workspace.challenges,[{id:"b",name:"B"},{id:"a",name:"Renamed A"}]);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
