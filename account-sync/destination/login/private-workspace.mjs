@@ -1,3 +1,4 @@
+import {canEditCriterionAssignments} from "../account-draft.mjs";
 // In-memory, read-only account UI. No legacy storage, network calls, or mutations.
 export function animeLabel(item){
  const title=typeof item?.title==="string"?item.title.trim():"";
@@ -152,6 +153,27 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
      if(!c||typeof c.id!=="string")continue;
      const li=row(items,label(c,c.id),[c.status,Array.isArray(c.assignedAnimeIds)?c.assignedAnimeIds.map(id=>"MAL #"+id).join(", "):"",c.retired===true?"Retirada":""].filter(Boolean).join(" · "));
      if(typeof c.notes==="string"&&c.notes)li.append(element("p",c.notes));
+     if(editor?.saveAssignments&&canEditCriterionAssignments(c)&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&typeof p.challengeId==="string"&&p.challengeId){
+      const controls=element("div",undefined,"account-draft-controls"),input=element("input"),save=element("button","Guardar animes asignados"),status=element("small","");
+      input.value=c.assignedAnimeIds.join(", ");input.setAttribute("aria-label","IDs MAL asignados a "+label(c,c.id));input.setAttribute("autocomplete","off");input.setAttribute("placeholder","IDs MAL separados por comas");save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);
+      controls.append(element("small","IDs MAL separados por comas. Solo consignas sin validación."));
+      save.onclick=async()=>{
+       if(disposed||saving||blocked)return;
+       const tokens=input.value.trim()?input.value.trim().split(/[,\s]+/):[],ids=tokens.map(Number);
+       if(tokens.some(t=>!/^\d+$/.test(t))||ids.length>500||ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length){status.textContent="Revisá los IDs MAL: deben ser números positivos sin repetir.";return;}
+       saving=true;save.disabled=input.disabled=true;status.textContent="Verificando y guardando…";for(const b of buttons.values())b.disabled=true;
+       try{
+        const result=await editor.saveAssignments({packId:pack.id,id:c.id,ids,expectedRevision:revision});
+        if(disposed)return;
+        if(result?.invalid){status.textContent="Un anime ya está asignado a otra consigna de este Challenge.";return;}
+        if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá los IDs y volvé a Leer espacio desde mi cuenta.";return;}
+        if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+        projection=result.projection;revision=result.revision;
+        note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
+       }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+       finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+      };controls.append(input,save,status);li.append(controls);
+     }
      if(!editor?.saveCriterionNotes||typeof c.notes!=="string"||c.retired===true||p.criteria.filter(item=>item?.id===c.id).length!==1)continue;
      const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar notas"),status=element("small","");
      input.value=c.notes;input.maxLength=5000;input.rows=3;input.setAttribute("aria-label","Notas de "+label(c,c.id));save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);

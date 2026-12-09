@@ -122,3 +122,17 @@ test("criterion note editor preserves displayed assignment and status and sends 
  const [input,save]=root.children[3].children[1].children[0].children.at(-1).children;input.value="New note";await save.onclick();
  assert.deepEqual(calls,[{packId:"pack",id:"c",notes:"New note",expectedRevision:2}]);assert.ok(root.textContent.includes("New note"));assert.ok(root.textContent.includes("MAL #33"));dispose();
 });
+
+test("assignment editor sends MAL IDs, rejects duplicates and leaves validated criteria protected",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",challengeId:"a",criteria:[{id:"c",title:"Rule",notes:"",status:"not_started",assignedAnimeIds:[]},{id:"done",title:"Done",notes:"",status:"completed",assignedAnimeIds:[99],validationResult:{status:"passed"}}]})];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveAssignments:async input=>{calls.push(input);if(input.ids.includes(99))return {ok:false,invalid:true};const next=structuredClone(p);Object.assign(next.sections.criteriaPacks[0].payload.criteria[0],{assignedAnimeIds:input.ids,status:"in_progress"});return {ok:true,revision:3,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ const [pending,done]=root.children[3].children[1].children;
+ assert.equal(done.children.some(c=>c.className==="account-draft-controls"),false);
+ const [,input,save,status]=pending.children.at(-1).children;
+ input.value="33,33";await save.onclick();assert.equal(calls.length,0);
+ input.value="99";await save.onclick();assert.ok(status.textContent.includes("otra consigna"));assert.equal(save.disabled,false);
+ input.value="33, 43";await save.onclick();assert.deepEqual(calls,[{packId:"pack",id:"c",ids:[99],expectedRevision:2},{packId:"pack",id:"c",ids:[33,43],expectedRevision:2}]);assert.ok(root.textContent.includes("MAL #33"));assert.ok(root.textContent.includes("Borrador privado v3"));dispose();
+});

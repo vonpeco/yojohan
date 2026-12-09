@@ -145,3 +145,24 @@ test("criterion notes are pack-scoped and preserve assignments, validation and o
  const restored=await saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"Original",expectedRevision:2});
  assert.deepEqual(restored.payload.criterionNotes,[]);assert.deepEqual(restored.projection.workspace.criteriaPacks[0].criteria[0],criterion);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveCriterionAssignmentsDraft} from "../account-sync/destination/account-draft.mjs";
+test("criterion assignment edits reject reuse, preserve historical results and restore original candidates",async()=>{
+ const f=fixture(),c={id:"c",notes:"Original",status:"not_started",assignedAnimeIds:[],candidateAnimeIds:[33,43],validationResult:null},done={id:"done",notes:"Historical",status:"completed",assignedAnimeIds:[99],validationResult:{status:"passed"}};
+ const pack={collection:"criteriaPacks",id:"p",payload:{id:"p",challengeId:"a",criteria:[c]}},other={collection:"criteriaPacks",id:"other",payload:{id:"other",challengeId:"a",criteria:[done]}};
+ f.imported.push(pack,other);f.rows.push(...[pack,other].map((r,i)=>({...structuredClone(r),sequence:i+3,revision:1,deletedAt:null})));
+ const group=f.preview.groups.find(g=>g.collection==="criteriaPacks");group.rows=[pack,other];group.count=2;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveCriterionNotesDraft({client:f.client,packId:"p",id:"c",notes:"Edited",expectedRevision:0});
+ assert.deepEqual(await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[99],expectedRevision:1}),{ok:false,invalid:true});
+ assert.equal(revision,1);
+ await assert.rejects(saveCriterionAssignmentsDraft({client:f.client,packId:"other",id:"done",ids:[],expectedRevision:1}),/protected/);
+ await assert.rejects(saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[33,33],expectedRevision:1}),/Invalid/);
+ const saved=await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[33],expectedRevision:1});
+ assert.equal(saved.revision,2);assert.deepEqual(saved.projection.workspace.criteriaPacks[0].criteria[0],{...c,notes:"Edited",assignedAnimeIds:[33],candidateAnimeIds:[43],status:"in_progress"});
+ assert.deepEqual(saved.projection.workspace.criteriaPacks[1].criteria[0],done);
+ assert.equal((await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[],expectedRevision:1})).conflict,true);
+ const restored=await saveCriterionAssignmentsDraft({client:f.client,packId:"p",id:"c",ids:[],expectedRevision:2});
+ assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.criteriaPacks[0].criteria[0],{...c,notes:"Edited"});assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
