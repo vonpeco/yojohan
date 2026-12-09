@@ -12,12 +12,13 @@ const names:Record<string,string>={
 type Report=Awaited<ReturnType<typeof inspectOwnerBrowser>>;
 export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}){
  const [slug,setSlug]=useState("vonpeco-challenges");
+ const [includePrivate,setIncludePrivate]=useState(false);
  const [busy,setBusy]=useState(false),[report,setReport]=useState<Report|null>(null),[error,setError]=useState("");
  const inFlight=useRef(false);
  async function inspect(){
   if(inFlight.current||!hasWorkspace||!/^[a-z0-9-]{3,48}$/.test(slug))return;
   inFlight.current=true;setBusy(true);setError("");setReport(null);
-  try{setReport(await inspectOwnerBrowser({location:window.location,storage:window.localStorage,indexedDB:window.indexedDB,slug}));}
+  try{setReport(await inspectOwnerBrowser({location:window.location,storage:window.localStorage,indexedDB:window.indexedDB,slug,includePrivate}));}
   catch{setError("No se pudo completar la consulta. Verificá que estés en el navegador de tu espacio yojohan. No se modificaron los datos desde este panel.");}
   finally{inFlight.current=false;setBusy(false);}
  }
@@ -26,6 +27,7 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
   {!hasWorkspace?<section className="migration-panel"><h2>Espacio local no disponible</h2><p>Abrí esta pantalla en el navegador donde ya tenés configurada la sincronización cifrada. No ingreses ni compartas tu código de sincronización.</p></section>:<>
   <section className="migration-panel"><h2>Consultar fuentes</h2><p>Se comparan dos lecturas de los datos disponibles. No se importa, publica ni sincroniza ningún registro. No se descargan archivos todavía.</p>
   <label htmlFor="inventory-slug">Identificador de publicación</label><input id="inventory-slug" value={slug} maxLength={48} disabled={busy} onChange={e=>{setSlug(e.target.value);setReport(null);setError("");}}/>
+  <label><input type="checkbox" checked={includePrivate} disabled={busy} onChange={e=>{setIncludePrivate(e.target.checked);setReport(null);}}/> Incluir interacciones privadas (solo lectura)</label>
   <button type="button" className="primary" disabled={busy||!/^[a-z0-9-]{3,48}$/.test(slug)} onClick={()=>void inspect()}>{busy?"Consultando fuentes…":"Consultar inventario"}</button>
   <p role="status" aria-live="polite">{busy?"Comparando dos lecturas. No cierres esta pestaña.":error}</p></section>
   {report&&<section className="migration-panel" aria-label="Resultado del inventario"><h2>Resultado del inventario</h2>

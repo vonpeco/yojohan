@@ -5,6 +5,7 @@ import {localSourceReaders} from "./local-backup-readers.mjs";
 import {remoteSourceReaders} from "./remote-backup-readers.mjs";
 import {inspectLegacySources} from "./legacy-preflight.mjs";
 import {inventoryFeedMedia} from "./media-backup.mjs";
+import {legacyPrivateReaders} from "./legacy-private-readers.mjs";
 const origin="https://vonpeco.github.io",api="https://vonpeco-challenges-sync.madcapsoru.workers.dev",key="awc2027-vonpeco-workspace-v1";
 export async function readExistingCheckpoints(indexedDB){
  if(typeof indexedDB?.databases!=="function")throw Error("Cannot verify checkpoint database exists");
@@ -22,7 +23,7 @@ export async function readExistingCheckpoints(indexedDB){
   tx.onabort=tx.onerror=()=>reject(Error("Cannot read checkpoints"));
  });}finally{db.close();}
 }
-export async function inspectOwnerBrowser({location,storage,indexedDB,slug,request=fetch}){
+export async function inspectOwnerBrowser({location,storage,indexedDB,slug,includePrivate=false,request=fetch}){
  if(location?.origin!==origin||!location.pathname?.startsWith("/yojohan/"))throw Error("Wrong owner site");
  if(typeof slug!=="string"||!/^[a-z0-9-]{3,48}$/.test(slug))throw Error("Explicit publication slug required");
  const readOwner=()=>parseSyncCode(JSON.parse(storage.getItem(key)??"null")?.syncCode??"");
@@ -40,6 +41,14 @@ export async function inspectOwnerBrowser({location,storage,indexedDB,slug,reque
   const now=readOwner();
   if(now?.id!==owner.id||now.secret!==owner.secret)throw Error("Workspace changed");
   const sources=new Map([...localSourceReaders({storage,workspaceId:owner.id,readCheckpoints:()=>readExistingCheckpoints(indexedDB)}),...remoteSourceReaders({api,syncCode,slug,request:readOnlyRequest,onPlannerState:state=>{plannerStates[pass]=state;}})]);
+  if(includePrivate===true){
+   const privateRequest=(url,opts)=>{
+    const u=new URL(url);
+    if(u.href!==api+"/api/backup/interactions"||opts?.method!=="POST"||typeof opts.body!=="string")throw Error("Invalid private read");
+    return request(u,opts);
+   };
+   for(const [source,read] of legacyPrivateReaders({syncCode,slug,request:privateRequest}))sources.set(source,read);
+  }
   // Each pass captures once; media references use the exact same bytes as its source inventory.
   const cache=new Map();
   const load=source=>{if(!cache.has(source))cache.set(source,Promise.resolve().then(()=>sources.get(source)()));return cache.get(source);};
