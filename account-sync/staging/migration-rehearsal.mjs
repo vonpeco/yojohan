@@ -63,7 +63,8 @@ export async function rehearseMigration({manifest,artifacts}){
  }
  for(const [local,remote,collection] of [["stacksLocal","stacksCloud","stacks"],["plannerLocal","plannerCloud","seasonalPlanner"]]){
   const l=parsed.get(local),r=parsed.get(remote);
-  if(!Array.isArray(l?.snapshots)||!l.snapshots.length||!object(r?.payload?.selections))throw Error("Unsupported local/cloud selections");
+  const absent=remote==="plannerCloud"&&object(r)&&Object.keys(r).sort().join(",")==="record,state,version"&&r.version===0&&r.record===null&&r.state==="confirmed-absent"&&manifest.sources.find(s=>s.source===remote).recordCount===0;
+  if(!Array.isArray(l?.snapshots)||!l.snapshots.length||(!absent&&!object(r?.payload?.selections)))throw Error("Unsupported local/cloud selections");
   const scopes=new Set();
   for(const entry of l.snapshots){
    if(!["workspace","unscoped","unscopedPrivate"].includes(entry.scope)||scopes.has(entry.scope))throw Error("Unknown or duplicate selection scope");
@@ -73,8 +74,8 @@ export async function rehearseMigration({manifest,artifacts}){
     for(const row of v){if(!object(row))throw Error("Invalid stack");await add(collection,row.id,{value:row},source);}
    }else await selectionMap(collection,entry.scope==="unscoped"&&collection==="seasonalPlanner"?v:v?.selections,source);
   }
-  await selectionMap(collection,r.payload.selections,remote);
-  coverage.set(local,{state:"mapped",baselinePreservedInBackup:true});coverage.set(remote,{state:"mapped"});
+  if(!absent)await selectionMap(collection,r.payload.selections,remote);
+  coverage.set(local,{state:"mapped",baselinePreservedInBackup:true});coverage.set(remote,absent?{state:"confirmedAbsent",noDeletionInferred:true}:{state:"mapped"});
  }
  // Preserve private interactions, including moderation state and compound keys.
  const countOf=source=>manifest.sources.find(s=>s.source===source).recordCount;
