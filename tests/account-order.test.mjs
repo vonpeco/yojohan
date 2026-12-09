@@ -43,3 +43,21 @@ test("draft rejects invalid edits and mismatched base digest without writing",as
  const state=await readAccountWithOrder(f.client);
  assert.throws(()=>projectDraft({...state,draft:{revision:1,payload:{format:"yojohan-account-draft",version:1,baseSha256:"wrong",challengeNames:[]}}}),/baseline/);
 });
+
+import {saveStackMetadataDraft} from "../account-sync/destination/account-draft.mjs";
+test("Stack metadata edits preserve item order, notes, publication flag and prior challenge changes",async()=>{
+ const f=fixture(),stack={collection:"stacks",id:"s",payload:{value:{id:"s",title:"Gundam",description:"Original",published:true,items:[{id:2,title:"Zeta",note:"First",completed:true},{id:1,title:"0079",note:"Second"}]}}};
+ f.imported.push(stack);f.rows.push({...structuredClone(stack),sequence:3,revision:1,deletedAt:null});
+ const group=f.preview.groups.find(g=>g.collection==="stacks");group.rows=[stack];group.count=1;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ const result=await saveStackMetadataDraft({client:f.client,id:"s",title:"New Gundam",description:"Updated",expectedRevision:1});
+ assert.equal(result.ok,true);assert.equal(result.revision,2);assert.deepEqual(result.projection.workspace.stacks[0],{...stack.payload.value,title:"New Gundam",description:"Updated"});assert.equal(result.projection.workspace.challenges.find(c=>c.id==="a").name,"Changed A");
+ const stale=await saveStackMetadataDraft({client:f.client,id:"s",title:"Stale",description:"",expectedRevision:1});assert.equal(stale.conflict,true);
+ await saveChallengeNameDraft({client:f.client,id:"b",name:"Changed B",expectedRevision:2});
+ const state=await readAccountWithOrder(f.client);assert.deepEqual(state.imported,f.imported);assert.equal(projectDraft(state).projection.workspace.stacks[0].title,"New Gundam");
+ const restored=await saveStackMetadataDraft({client:f.client,id:"s",title:"Gundam",description:"Original",expectedRevision:3});assert.equal(restored.revision,4);assert.deepEqual(restored.projection.workspace.stacks[0],stack.payload.value);assert.equal(restored.payload.stackMetadata.length,0);
+ await assert.rejects(saveStackMetadataDraft({client:f.client,id:"s",title:"",description:"",expectedRevision:4}),/Invalid/);
+ assert.equal(revision,4);
+});
