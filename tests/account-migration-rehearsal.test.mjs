@@ -95,7 +95,7 @@ test("scoped verified rehearsal preserves local and cloud variants, excludes onl
  const input=await fixture({plannerCloud:{version:0,record:null,state:"confirmed-absent"}});
  input.artifacts.delete("mediaArchive");
  input.manifest=await buildManifest(input.manifest.sources.filter(s=>s.source!=="mediaArchive"));
- await assert.rejects(rehearseMigration(input),/Verified backup required/);
+ await assert.rejects(rehearseMigration(input),/Complete verified backup required/);
  const plan=await rehearseScopedMigration(input);
  assert.equal(plan.conflicts,2);
  assert.deepEqual(plan.excluded,["mediaArchive"]);
