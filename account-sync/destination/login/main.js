@@ -18,7 +18,7 @@ async function start(){
   const owner=data.session.user.id;
   if(activeOwner===owner&&closePanel)return;
   clearPanel();show("Verificando acceso…");
-  try{await checkDestination(auth);if(current===generation){show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
+  try{const capabilities=await checkDestination(auth,fetch,{capabilities:true});if(current===generation){show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,draftEditsEnabled:capabilities.draftEditsEnabled,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
   catch(e){if(current===generation)show(e instanceof Error?e.message:"No se pudo comprobar el acceso.");}
  }
  login.onclick=async()=>{login.disabled=true;try{const {error}=await auth.signInWithOAuth({provider:"google",options:{redirectTo}});if(error)throw error;}catch{show("No se pudo iniciar el acceso con Google.");login.disabled=false;}};

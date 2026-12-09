@@ -9,15 +9,17 @@ export function workspaceTabs(projection){
  if(projection?.readOnly!==true)throw Error("Read-only projection required");
  return tabs.map(([id,title])=>({id,title,count:id==="seasonalPlanner"?Object.keys(projection.workspace.seasonalPlanner).length:id==="other"?null:projection.sections[id].length}));
 }
-export function mountPrivateWorkspace(root,projection){
+export function mountPrivateWorkspace(root,projection,{editor=null}={}){
  const doc=root.ownerDocument;
  const element=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const row=(list,title,detail)=>{const li=element("li",undefined,"account-workspace-row");li.append(element("strong",title));if(detail)li.append(element("small",detail));list.append(li);return li;};
  const list=()=>element("ol",undefined,"account-workspace-list");
  const nav=element("nav",undefined,"account-workspace-nav"),body=element("div",undefined,"account-workspace-body");
  nav.setAttribute("aria-label","Secciones privadas");
- const buttons=new Map();
+ const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
  function select(id){
+  if(disposed||saving)return;
+  for(const b of dynamicHandlers.splice(0))b.onclick=null;
   body.replaceChildren();
   for(const [key,button] of buttons)button.setAttribute("aria-pressed",String(key===id));
   if(id==="stacks"){
@@ -38,6 +40,35 @@ export function mountPrivateWorkspace(root,projection){
     const rows=projection.sections[kind];if(!rows.length)continue;body.append(element("h4",title+" ("+rows.length+")"));const items=list();for(const r of rows)row(items,label(r.payload,r.id),r.payload.at??"");body.append(items);
    }
    body.append(element("p","Fechas: "+Object.keys(projection.workspace.dateOverrides).length));
+  }else if(id==="challenges"){
+   const items=list();
+   for(const r of projection.sections.challenges){
+    const li=row(items,typeof r.payload.name==="string"?r.payload.name:label(r.payload,r.id),[r.payload.year,r.payload.status].filter(Boolean).join(" · "));
+    if(!editor||typeof r.payload.name!=="string")continue;
+    const controls=element("div",undefined,"account-draft-controls"),input=element("input"),save=element("button","Guardar nombre"),status=element("small","");
+    input.value=r.payload.name;input.maxLength=200;input.setAttribute("aria-label","Nombre de "+r.payload.name);input.setAttribute("autocomplete","off");save.type="button";status.setAttribute("role","status");
+    save.disabled=blocked;input.disabled=blocked;
+    dynamicHandlers.push(save);
+    save.onclick=async()=>{
+     if(disposed||saving||blocked)return;
+     const name=input.value.trim();
+     if(!name||name.length>200){status.textContent="Escribí un nombre de hasta 200 caracteres.";return;}
+     saving=true;save.disabled=true;input.disabled=true;status.textContent="Verificando y guardando…";
+     for(const b of buttons.values())b.disabled=true;
+     try{
+      const result=await editor.save({id:r.id,name,expectedRevision:revision});
+      if(disposed)return;
+      if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá tu texto y volvé a Leer espacio desde mi cuenta antes de reintentar.";return;}
+      if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+      projection=result.projection;revision=result.revision;
+      note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+      saving=false;select("challenges");
+     }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+     finally{saving=false;if(!disposed){save.disabled=blocked;input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+    };
+    controls.append(input,save,status);li.append(controls);
+   }
+   body.append(items);
   }else{
    const items=list();for(const r of projection.sections[id])row(items,label(r.payload,r.id),id==="challenges"?[r.payload.year,r.payload.status].filter(Boolean).join(" · "):id==="askPeco"?[r.payload.status,r.payload.answer].filter(Boolean).join(" · "):"");body.append(items);
   }
@@ -46,7 +77,7 @@ export function mountPrivateWorkspace(root,projection){
  for(const tab of workspaceTabs(projection)){
   const b=element("button",tab.title+(tab.count===null?"":" · "+tab.count));b.type="button";b.onclick=()=>select(tab.id);buttons.set(tab.id,b);nav.append(b);
  }
- root.replaceChildren(element("h3","Mi espacio privado"),element("p",projection.recordCount+" registros · Solo lectura","note"),nav,body);
+ root.replaceChildren(element("h3","Mi espacio privado"),note,nav,body);
  select("feedPosts");
- return ()=>{for(const b of buttons.values())b.onclick=null;root.replaceChildren();};
+ return ()=>{disposed=true;for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
 }

@@ -73,3 +73,5 @@ test("reserved draft action is opt-in, scoped, revision guarded and cannot edit 
  assert.equal((await f.call("/api/records",{...body,action:"save",recordId:"account:verified-order:v1",expectedRevision:1},enable)).status,403);
  assert.equal(f.mutations(),2);
 });
+
+test("verified session advertises draft editing only when explicitly enabled",async()=>{const f=fixture();assert.equal((await (await f.call("/api/session")).json()).draftEditsEnabled,false);assert.equal((await (await f.call("/api/session",null,{ACCOUNT_EDITS_ENABLED:"true"})).json()).draftEditsEnabled,true);});
