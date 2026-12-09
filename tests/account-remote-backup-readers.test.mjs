@@ -36,3 +36,11 @@ test("authenticated media read signs only the read action and rejects foreign re
  assert.deepEqual(result,new Uint8Array([137,80,78,71]));
  await assert.rejects(readRemoteImage({api,syncCode,reference:{...reference,mediaId:reference.mediaId.replace(owner.id,"c".repeat(32))},request:async()=>{throw Error("must not call");}}),/Invalid media/);
 });
+
+test("only explicitly absent Planner records can be archived as absence",async()=>{
+ const r=remoteSourceReaders({api,syncCode,slug,request:async()=>Response.json({version:0,record:null})});
+ const result=await r.get("plannerCloud")();assert.equal(result.recordCount,0);assert.deepEqual(JSON.parse(new TextDecoder().decode(result.bytes)),{version:0,record:null,state:"confirmed-absent"});
+ await assert.rejects(r.get("stacksCloud")(),/Missing/);
+ const invalid=remoteSourceReaders({api,syncCode,slug,request:async()=>Response.json({version:0})});
+ await assert.rejects(invalid.get("plannerCloud")(),/Missing/);
+});
