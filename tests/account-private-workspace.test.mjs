@@ -9,3 +9,21 @@ function rootFixture(){
 }
 test("nonblank anime labels and account section counts",()=>{assert.equal(animeLabel({id:1,title:" "}),"Anime MAL #1");assert.equal(animeLabel({id:2,title:"Zeta"}),"Zeta");assert.equal(animeLabel({}),"Título no disponible");assert.equal(workspaceTabs(projection()).find(t=>t.id==="stacks").count,1);assert.throws(()=>workspaceTabs({...projection(),readOnly:false}));});
 test("private view navigates without collapsed stack titles and clears handlers on disposal",()=>{const root=rootFixture(),dispose=mountPrivateWorkspace(root,projection()),nav=root.children[2],body=root.children[3];assert.ok(body.textContent.includes("<script>private</script>"));nav.children.find(b=>b.textContent.startsWith("Stacks")).onclick();assert.ok(body.textContent.includes("Zeta"));assert.ok(body.textContent.includes("Anime MAL #1"));assert.ok(body.textContent.indexOf("Zeta")<body.textContent.indexOf("Anime MAL #1"));dispose();assert.equal(root.children.length,0);assert.ok(nav.children.every(b=>b.onclick===null));});
+
+test("challenge editor requires explicit capability and sends the displayed revision",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ let dispose=mountPrivateWorkspace(root,p);
+ const select=()=>root.children[2].children.find(b=>b.textContent.startsWith("Challenges")).onclick();
+ select();assert.equal(root.children[3].children[0].children[0].children.length,1);dispose();
+ dispose=mountPrivateWorkspace(root,p,{editor:{revision:3,save:async input=>{calls.push(input);const next=structuredClone(p);next.sections.challenges[0].payload.name=input.name;return {ok:true,revision:4,projection:next};}}});
+ select();let controls=root.children[3].children[0].children[0].children.at(-1);
+ controls.children[0].value="AWC edit";await controls.children[1].onclick();
+ assert.deepEqual(calls,[{id:"c",name:"AWC edit",expectedRevision:3}]);assert.ok(root.textContent.includes("Borrador privado v4"));assert.ok(root.textContent.includes("AWC edit"));
+ dispose();assert.equal(root.children.length,0);
+});
+test("stale draft save blocks another attempt until reload and preserves entered text",async()=>{
+ const root=rootFixture(),calls=[];const dispose=mountPrivateWorkspace(root,projection(),{editor:{revision:2,save:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Challenges")).onclick();
+ const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
+ input.value="Local name";await save.onclick();assert.ok(status.textContent.includes("versión más reciente"));assert.equal(input.value,"Local name");assert.equal(save.disabled,true);await save.onclick();assert.equal(calls.length,1);dispose();assert.equal(save.onclick,null);
+});
