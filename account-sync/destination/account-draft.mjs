@@ -12,6 +12,10 @@ const findCriterion=(projection,packId,id)=>{
  const rows=packs[0].payload.criteria.filter(c=>c?.id===id);
  return rows.length===1&&typeof rows[0].notes==="string"&&rows[0].retired!==true?rows[0]:null;
 };
+const validAnimeIds=ids=>Array.isArray(ids)&&ids.length<=500&&new Set(ids).size===ids.length&&ids.every(id=>Number.isSafeInteger(id)&&id>0);
+export function canEditCriterionAssignments(c){
+ return !!c&&c.retired!==true&&["not_started","in_progress"].includes(c.status)&&c.validationResult==null&&validAnimeIds(c.assignedAnimeIds)&&(c.candidateAnimeIds===undefined||validAnimeIds(c.candidateAnimeIds));
+}
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
 const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
@@ -23,7 +27,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -77,6 +81,28 @@ export function projectDraft(state){
   const key=JSON.stringify([edit.packId,edit.id]),target=findCriterion(projection,edit.packId,edit.id);
   if(!target||noteSeen.has(key))throw Error("Invalid criterion note");
   noteSeen.add(key);target.notes=edit.notes;
+ }
+ const assignments=Object.hasOwn(payload,"criterionAssignments")?payload.criterionAssignments:[];
+ if(!Array.isArray(assignments))throw Error("Invalid criterion assignments");
+ const assignmentSeen=new Set(),edited=[];
+ for(const edit of assignments){
+  if(!exact(edit,["packId","id","ids"])||typeof edit.packId!=="string"||typeof edit.id!=="string"||!validAnimeIds(edit.ids))throw Error("Invalid criterion assignment");
+  const key=JSON.stringify([edit.packId,edit.id]),target=findCriterion(projection,edit.packId,edit.id),pack=projection.sections.criteriaPacks.find(r=>r.id===edit.packId)?.payload;
+  if(!canEditCriterionAssignments(target)||assignmentSeen.has(key)||typeof pack?.challengeId!=="string"||!pack.challengeId)throw Error("Unsupported criterion assignment");
+  assignmentSeen.add(key);target.assignedAnimeIds=[...edit.ids];target.status=edit.ids.length?"in_progress":"not_started";
+  if(target.candidateAnimeIds!==undefined)target.candidateAnimeIds=target.candidateAnimeIds.filter(id=>!edit.ids.includes(id));
+  edited.push({pack,target});
+ }
+ for(const {pack,target} of edited){
+  for(const {payload:other} of projection.sections.criteriaPacks){
+   if(other.challengeId!==pack.challengeId)continue;
+   if(!Array.isArray(other.criteria))throw Error("Unsupported challenge criteria");
+   for(const c of other.criteria){
+    if(c===target)continue;
+    if(!Array.isArray(c?.assignedAnimeIds))throw Error("Unsupported challenge assignments");
+    if(c.assignedAnimeIds.some(id=>target.assignedAnimeIds.includes(id)))throw Error("Duplicate anime assignment");
+   }
+  }
  }
  projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
@@ -204,6 +230,26 @@ export async function saveCriterionNotesDraft({client,packId,id,notes,expectedRe
  const edits=(current.payload.criterionNotes??[]).filter(r=>r.packId!==packId||r.id!==id);
  if(notes!==base.notes)edits.push({packId,id,notes});
  const next={...current.payload,criterionNotes:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveCriterionAssignmentsDraft({client,packId,id,ids,expectedRevision}){
+ if(typeof packId!=="string"||typeof id!=="string"||!validAnimeIds(ids)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid assignment request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const base=findCriterion(state.projection,packId,id),target=findCriterion(current.projection,packId,id);
+ if(!canEditCriterionAssignments(base)||!canEditCriterionAssignments(target))throw Error("Unknown or protected criterion");
+ if(sameOrder(ids,target.assignedAnimeIds))return {ok:true,unchanged:true,...current};
+ const edits=(current.payload.criterionAssignments??[]).filter(r=>r.packId!==packId||r.id!==id);
+ if(!sameOrder(ids,base.assignedAnimeIds))edits.push({packId,id,ids:[...ids]});
+ const next={...current.payload,criterionAssignments:edits};
+ try{projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});}
+ catch(error){if(error.message==="Duplicate anime assignment")return {ok:false,invalid:true};throw error;}
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
