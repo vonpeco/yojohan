@@ -34,7 +34,7 @@ test("only enrolled, explicitly enabled create-only imports can write",async()=>
 });
 test("fresh destination schema requires wrapped key and retains revision history",()=>{
  const schema=fileURLToPath(new URL("../account-sync/destination/schema.sql",import.meta.url));
- const script=`
+ const script=String.raw`
 import sqlite3,sys
 db=sqlite3.connect(':memory:')
 db.execute('PRAGMA foreign_keys=ON')
