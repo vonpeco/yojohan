@@ -29,6 +29,30 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
     if(p.description)card.append(element("p",p.description));
     const items=list();
     for(const item of p.items)row(items,animeLabel(item),[item.format,item.year,item.completed===true?"Visto":null,item.note].filter(Boolean).join(" · "));
+    if(editor?.saveStack&&typeof p.title==="string"&&typeof p.description==="string"){
+     const controls=element("div",undefined,"account-draft-controls"),title=element("input"),description=element("textarea"),save=element("button","Guardar Stack"),status=element("small","");
+     title.value=p.title;title.maxLength=200;title.setAttribute("aria-label","Título del Stack "+p.title);title.setAttribute("autocomplete","off");
+     description.value=p.description;description.maxLength=5000;description.setAttribute("aria-label","Descripción del Stack "+p.title);description.rows=3;
+     save.type="button";status.setAttribute("role","status");save.disabled=title.disabled=description.disabled=blocked;dynamicHandlers.push(save);
+     save.onclick=async()=>{
+      if(disposed||saving||blocked)return;
+      const name=title.value.trim(),detail=description.value;
+      if(!name||name.length>200||detail.length>5000){status.textContent="Revisá el título y la descripción.";return;}
+      saving=true;save.disabled=title.disabled=description.disabled=true;status.textContent="Verificando y guardando…";
+      for(const b of buttons.values())b.disabled=true;
+      try{
+       const result=await editor.saveStack({id:stackId,title:name,description:detail,expectedRevision:revision});
+       if(disposed)return;
+       if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá tus cambios y volvé a Leer espacio desde mi cuenta.";return;}
+       if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+       projection=result.projection;revision=result.revision;
+       note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+       saving=false;select("stacks");
+      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+      finally{saving=false;if(!disposed){save.disabled=title.disabled=description.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+     };
+     controls.append(title,description,save,status);card.append(controls);
+    }
     card.append(items);body.append(card);
    }
   }else if(id==="seasonalPlanner"){
