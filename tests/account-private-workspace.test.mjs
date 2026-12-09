@@ -94,3 +94,20 @@ test("Ask reply conflict preserves unsaved text and prevents retry",async()=>{
  const [,input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
  input.value="Unsaved";await save.onclick();assert.equal(input.value,"Unsaved");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
 });
+
+test("challenge reorder moves one item, respects boundaries and sends current revision",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];p.sections.challenges.push(row("d",{name:"AWC 2027"}));
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:4,saveOrder:async input=>{calls.push(input);const next=structuredClone(p);next.sections.challenges=input.ids.map(id=>p.sections.challenges.find(r=>r.id===id));return {ok:true,revision:5,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Challenges")).onclick();
+ const [first,second]=root.children[3].children[0].children;
+ const [up,down]=first.children.at(-1).children;assert.equal(up.disabled,true);assert.equal(second.children.at(-1).children[1].disabled,true);
+ await down.onclick();assert.deepEqual(calls,[{ids:["d","c"],expectedRevision:4}]);
+ const rows=root.children[3].children[0].children;assert.equal(rows[0].children[0].textContent,"AWC 2027");assert.equal(rows[1].children[0].textContent,"AWC 2026");dispose();
+});
+test("challenge reorder conflict prevents repeated saves",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];p.sections.challenges.push(row("d",{name:"AWC 2027"}));
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:1,saveOrder:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Challenges")).onclick();
+ const [,down,status]=root.children[3].children[0].children[0].children.at(-1).children;
+ await down.onclick();assert.equal(down.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await down.onclick();assert.equal(calls.length,1);dispose();
+});
