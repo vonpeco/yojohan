@@ -21,7 +21,7 @@ jobs:
             const sunday=new Date(monday);sunday.setUTCDate(sunday.getUTCDate()+6);
             const thursday=new Date(monday);thursday.setUTCDate(thursday.getUTCDate()+3);
             const year=thursday.getUTCFullYear(),week=Math.ceil(((Date.UTC(year,thursday.getUTCMonth(),thursday.getUTCDate())-Date.UTC(year,0,1))/86400000+1)/7);
-            const url='https://vonpeco-schedule.madcapsoru.workers.dev/api/schedule'+(offset?'?year='+year+'&week='+week:'');
+            const url='https://vonpeco-schedule.madcapsoru.workers.dev/api/schedule'+('?year='+year+'&week='+week);
             try{
               const response=await fetch(url);if(!response.ok)throw Error('HTTP '+response.status);
               const data=await response.json();
