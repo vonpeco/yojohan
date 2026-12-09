@@ -3,6 +3,8 @@
 import {readAccountWithOrder} from "./account-order.mjs";
 const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const validOrder=(ids,rows)=>Array.isArray(ids)&&ids.length===rows.length&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==="string"&&rows.some(r=>r.id===id));
+const sameOrder=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
 const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
@@ -14,7 +16,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -22,6 +24,10 @@ export function projectDraft(state){
   const target=byId.get(change.id).payload;
   if(typeof target.name!=="string")throw Error("Unsupported challenge");
   target.name=change.name;
+ }
+ if(Object.hasOwn(payload,"challengeOrder")){
+  if(!validOrder(payload.challengeOrder,projection.sections.challenges))throw Error("Invalid challenge order");
+  projection.sections.challenges=payload.challengeOrder.map(id=>byId.get(id));
  }
  const stackEdits=Object.hasOwn(payload,"stackMetadata")?payload.stackMetadata:[];
  if(!Array.isArray(stackEdits))throw Error("Invalid stack edits");
@@ -145,6 +151,24 @@ export async function saveAskReplyDraft({client,id,text,expectedRevision}){
  if(reply===(current.payload.askReplies??[]).find(r=>r.id===id)?.text||(!reply&&edits.length===(current.payload.askReplies??[]).length))return {ok:true,unchanged:true,...current};
  if(reply)edits.push({id,text:reply});
  const next={...current.payload,askReplies:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveChallengeOrderDraft({client,ids,expectedRevision}){
+ if(!Array.isArray(ids)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid order request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const base=state.projection.sections.challenges,rows=current.projection.sections.challenges;
+ if(!validOrder(ids,base))throw Error("Invalid challenge order");
+ if(sameOrder(ids,rows.map(r=>r.id)))return {ok:true,unchanged:true,...current};
+ const next={...current.payload};
+ if(sameOrder(ids,base.map(r=>r.id)))delete next.challengeOrder;
+ else next.challengeOrder=[...ids];
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
