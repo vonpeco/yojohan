@@ -188,3 +188,24 @@ test("manual confirmation protects historical and automatic results and locks as
  const reopened=await saveCriterionManualValidationDraft({client:f.client,packId:"p",id:"c",confirmed:false,expectedRevision:2});
  assert.equal(reopened.revision,3);assert.equal(reopened.projection.workspace.criteriaPacks[0].criteria[0].status,"in_progress");assert.equal(reopened.projection.workspace.criteriaPacks[0].criteria[0].validationResult,null);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveCriterionRuleValidationDraft} from "../account-sync/destination/account-draft.mjs";
+test("snapshot rule validation is reversible, distinguishes missing data and requires mixed confirmation",async()=>{
+ const f=fixture();f.imported[0].payload.status="active";f.rows[0].payload.status="active";
+ const rule={id:"rule",combinator:"AND",conditions:[{id:"year",field:"animeYear",operator:"equals",value:1998}]};
+ const c={id:"c",title:"1998",notes:"",status:"in_progress",assignedAnimeIds:[33],validationMode:"mixed",automaticRule:rule,validationResult:null};
+ const missing={...c,id:"missing",assignedAnimeIds:[43],validationMode:"automatic"};
+ const done={...c,id:"done",assignedAnimeIds:[99],status:"completed",validationResult:{status:"passed"}};
+ const pack={collection:"criteriaPacks",id:"p",payload:{id:"p",challengeId:"a",criteria:[c,missing,done]}},anime={collection:"externalEntries",id:"33",payload:{node:{id:33,title:"Example",start_date:"1998-01-01"}}};
+ f.imported.push(pack,anime);f.rows.push(...[pack,anime].map((r,i)=>({...structuredClone(r),sequence:i+3,revision:1,deletedAt:null})));
+ for(const r of [pack,anime]){const group=f.preview.groups.find(g=>g.collection===r.collection);group.rows=[r];group.count=1;}
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const save=(id,evaluate,manualConfirmed,expectedRevision)=>saveCriterionRuleValidationDraft({client:f.client,packId:"p",id,evaluate,manualConfirmed,expectedRevision});
+ await assert.rejects(save("done",true,true,0),/protected/);
+ const pending=await save("c",true,false,0);assert.equal(pending.projection.workspace.criteriaPacks[0].criteria[0].validationResult.status,"pending");
+ const passed=await save("c",true,true,1);assert.equal(passed.projection.workspace.criteriaPacks[0].criteria[0].status,"completed");
+ assert.equal((await save("c",false,false,1)).conflict,true);
+ const unknown=await save("missing",true,false,2);assert.equal(unknown.projection.workspace.criteriaPacks[0].criteria[1].validationResult.status,"pending");
+ const reopened=await save("c",false,false,3);assert.deepEqual(reopened.projection.workspace.criteriaPacks[0].criteria[0],c);assert.deepEqual(reopened.projection.workspace.criteriaPacks[0].criteria[2],done);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
