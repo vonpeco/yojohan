@@ -9,3 +9,5 @@ main:has(#account-order-view .account-workspace-nav){width:min(100%,760px)}
 @media(max-width:480px){body{padding:12px}section{padding:14px}.account-workspace-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .account-draft-controls{grid-column:2;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin-top:8px}.account-draft-controls input{min-width:0}.account-draft-controls button{font-size:.8rem;background:#b6a0ef;color:#20182f;padding:10px}.account-draft-controls small{grid-column:1/-1;white-space:normal}.account-draft-controls small:empty{display:none}@media(max-width:480px){.account-draft-controls{grid-template-columns:minmax(0,1fr)}}
+
+.account-stack .account-draft-controls{grid-template-columns:minmax(0,1fr)}.account-draft-controls textarea{width:100%;background:#15121f;color:inherit;border:1px solid #66557c;border-radius:8px;padding:10px;font:inherit;resize:vertical}
