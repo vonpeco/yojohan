@@ -1,4 +1,4 @@
-import {canEditCriterionAssignments} from "../account-draft.mjs";
+import {canEditCriterionAssignments,canConfirmManualCriterion} from "../account-draft.mjs";
 // In-memory, read-only account UI. No legacy storage, network calls, or mutations.
 export function animeLabel(item){
  const title=typeof item?.title==="string"?item.title.trim():"";
@@ -173,6 +173,26 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
        }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
        finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
       };controls.append(input,save,status);li.append(controls);
+     }
+     const challenge=projection.sections.challenges.find(r=>r.id===p.challengeId)?.payload;
+     const confirmedHere=projection.privateManualConfirmations?.some(v=>v.packId===pack.id&&v.id===c.id)===true;
+     if(editor?.saveManualValidation&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&(confirmedHere||canConfirmManualCriterion(c,challenge))){
+      const controls=element("div",undefined,"account-draft-controls"),save=element("button",confirmedHere?"Reabrir validación privada":"Confirmar validación manual"),status=element("small","");
+      controls.append(element("small",confirmedHere?"Confirmación privada guardada.":"Confirmá solo si comprobaste que se cumple la consigna."));
+      save.type="button";status.setAttribute("role","status");save.disabled=blocked;dynamicHandlers.push(save);
+      save.onclick=async()=>{
+       if(disposed||saving||blocked)return;
+       saving=true;save.disabled=true;status.textContent="Verificando y guardando…";for(const b of buttons.values())b.disabled=true;
+       try{
+        const result=await editor.saveManualValidation({packId:pack.id,id:c.id,confirmed:!confirmedHere,expectedRevision:revision});
+        if(disposed)return;
+        if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Volvé a Leer espacio desde mi cuenta.";return;}
+        if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+        projection=result.projection;revision=result.revision;
+        note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
+       }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+       finally{saving=false;if(!disposed){save.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+      };controls.append(save,status);li.append(controls);
      }
      if(!editor?.saveCriterionNotes||typeof c.notes!=="string"||c.retired===true||p.criteria.filter(item=>item?.id===c.id).length!==1)continue;
      const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar notas"),status=element("small","");
