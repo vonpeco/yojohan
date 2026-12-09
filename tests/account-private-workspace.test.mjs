@@ -170,3 +170,20 @@ test("mixed rule controls identify snapshot data and submit explicit manual conf
  const reopened=root.children[3].children[1].children[0].children.at(-1).children.find(c=>c.textContent==="Reabrir comprobación privada");
  await reopened.onclick();assert.deepEqual(calls[1],{packId:"pack",id:"c",evaluate:false,manualConfirmed:false,expectedRevision:3});dispose();
 });
+
+test("catalog search fills assignment draft without saving or loading remote covers automatically",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.workspace.externalEntries=[{node:{id:44,title:"Zeta",main_picture:{medium:"https://cdn.myanimelist.net/images/anime/1/2.jpg"}}}];
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",challengeId:"a",criteria:[{id:"c",title:"Rule",notes:"",status:"not_started",assignedAnimeIds:[]}]})];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveAssignments:async input=>{calls.push(input);const next=structuredClone(p);next.sections.criteriaPacks[0].payload.criteria[0].assignedAnimeIds=input.ids;return {ok:true,revision:3,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ const controls=root.children[3].children[1].children[0].children.at(-1);
+ const [,input,save,status,,query,find,results]=controls.children;
+ query.value="Zeta";find.onclick();
+ const result=results.children[0];assert.ok(result.textContent.includes("MAL #44"));assert.equal(result.children.some(c=>c.tag==="img"),false);
+ result.children.find(c=>c.textContent==="Agregar Zeta").onclick();
+ assert.equal(input.value,"44");assert.equal(calls.length,0);assert.ok(status.textContent.includes("Guardá"));
+ result.children.find(c=>c.textContent==="Ver portada").onclick();const img=result.children.find(c=>c.tag==="img");assert.equal(img.referrerPolicy,"no-referrer");
+ await save.onclick();assert.deepEqual(calls,[{packId:"pack",id:"c",ids:[44],expectedRevision:2}]);dispose();
+});
