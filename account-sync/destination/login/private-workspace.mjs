@@ -144,7 +144,35 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
    }
    body.append(items);
   }else if(id==="other"){
-   for(const [kind,title] of [["criteriaPacks","Consignas"],["activityLog","Actividad"],["profiles","Perfiles"],["commands","Comandos"],["externalEntries","Entradas externas"],["feedComments","Comentarios"],["publications","Publicaciones"],["categories","Categorías"],["missions","Misiones"],["ruleTemplates","Reglas"]]){
+   for(const pack of projection.sections.criteriaPacks??[]){
+    const p=pack.payload;if(!Array.isArray(p.criteria))continue;
+    body.append(element("h4",label(p,pack.id)+" · Consignas"));
+    const items=list();
+    for(const c of p.criteria){
+     if(!c||typeof c.id!=="string")continue;
+     const li=row(items,label(c,c.id),[c.status,Array.isArray(c.assignedAnimeIds)?c.assignedAnimeIds.map(id=>"MAL #"+id).join(", "):"",c.retired===true?"Retirada":""].filter(Boolean).join(" · "));
+     if(typeof c.notes==="string"&&c.notes)li.append(element("p",c.notes));
+     if(!editor?.saveCriterionNotes||typeof c.notes!=="string"||c.retired===true||p.criteria.filter(item=>item?.id===c.id).length!==1)continue;
+     const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar notas"),status=element("small","");
+     input.value=c.notes;input.maxLength=5000;input.rows=3;input.setAttribute("aria-label","Notas de "+label(c,c.id));save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);
+     save.onclick=async()=>{
+      if(disposed||saving||blocked)return;
+      const notes=input.value;if(notes.length>5000){status.textContent="Máximo 5000 caracteres.";return;}
+      saving=true;save.disabled=input.disabled=true;status.textContent="Verificando y guardando…";for(const b of buttons.values())b.disabled=true;
+      try{
+       const result=await editor.saveCriterionNotes({packId:pack.id,id:c.id,notes,expectedRevision:revision});
+       if(disposed)return;
+       if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá tus notas y volvé a Leer espacio desde mi cuenta.";return;}
+       if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+       projection=result.projection;revision=result.revision;
+       note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
+      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+      finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+     };controls.append(input,save,status);li.append(controls);
+    }
+    body.append(items);
+   }
+   for(const [kind,title] of [["activityLog","Actividad"],["profiles","Perfiles"],["commands","Comandos"],["externalEntries","Entradas externas"],["feedComments","Comentarios"],["publications","Publicaciones"],["categories","Categorías"],["missions","Misiones"],["ruleTemplates","Reglas"]]){
     const rows=projection.sections[kind];if(!rows.length)continue;body.append(element("h4",title+" ("+rows.length+")"));const items=list();for(const r of rows)row(items,label(r.payload,r.id),r.payload.at??"");body.append(items);
    }
    body.append(element("p","Fechas: "+Object.keys(projection.workspace.dateOverrides).length));

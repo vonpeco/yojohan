@@ -111,3 +111,14 @@ test("challenge reorder conflict prevents repeated saves",async()=>{
  const [,down,status]=root.children[3].children[0].children[0].children.at(-1).children;
  await down.onclick();assert.equal(down.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await down.onclick();assert.equal(calls.length,1);dispose();
 });
+
+test("criterion note editor preserves displayed assignment and status and sends pack identity",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",criteria:[{id:"c",title:"Rule",notes:"Original",status:"completed",assignedAnimeIds:[33]}]})];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveCriterionNotes:async input=>{calls.push(input);const next=structuredClone(p);next.sections.criteriaPacks[0].payload.criteria[0].notes=input.notes;return {ok:true,revision:3,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ assert.ok(root.textContent.includes("MAL #33"));assert.ok(root.textContent.includes("completed"));
+ const [input,save]=root.children[3].children[1].children[0].children.at(-1).children;input.value="New note";await save.onclick();
+ assert.deepEqual(calls,[{packId:"pack",id:"c",notes:"New note",expectedRevision:2}]);assert.ok(root.textContent.includes("New note"));assert.ok(root.textContent.includes("MAL #33"));dispose();
+});

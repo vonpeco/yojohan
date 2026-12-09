@@ -5,6 +5,13 @@ const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const validOrder=(ids,rows)=>Array.isArray(ids)&&ids.length===rows.length&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==="string"&&rows.some(r=>r.id===id));
 const sameOrder=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const validNotes=n=>typeof n==="string"&&n.length<=5000;
+const findCriterion=(projection,packId,id)=>{
+ const packs=projection.sections.criteriaPacks.filter(r=>r.id===packId);
+ if(packs.length!==1||!Array.isArray(packs[0].payload.criteria))return null;
+ const rows=packs[0].payload.criteria.filter(c=>c?.id===id);
+ return rows.length===1&&typeof rows[0].notes==="string"&&rows[0].retired!==true?rows[0]:null;
+};
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
 const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
@@ -16,7 +23,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -62,6 +69,16 @@ export function projectDraft(state){
   replySeen.add(reply.id);
  }
  projection.privateAskReplies=Object.fromEntries(replies.map(({id,text})=>[id,text]));
+ const notes=Object.hasOwn(payload,"criterionNotes")?payload.criterionNotes:[];
+ if(!Array.isArray(notes))throw Error("Invalid criterion notes");
+ const noteSeen=new Set();
+ for(const edit of notes){
+  if(!exact(edit,["packId","id","notes"])||typeof edit.packId!=="string"||typeof edit.id!=="string"||!validNotes(edit.notes))throw Error("Invalid criterion note");
+  const key=JSON.stringify([edit.packId,edit.id]),target=findCriterion(projection,edit.packId,edit.id);
+  if(!target||noteSeen.has(key))throw Error("Invalid criterion note");
+  noteSeen.add(key);target.notes=edit.notes;
+ }
+ projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
  projection.workspace.challenges=projection.sections.challenges.map(r=>r.payload);
@@ -169,6 +186,24 @@ export async function saveChallengeOrderDraft({client,ids,expectedRevision}){
  const next={...current.payload};
  if(sameOrder(ids,base.map(r=>r.id)))delete next.challengeOrder;
  else next.challengeOrder=[...ids];
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveCriterionNotesDraft({client,packId,id,notes,expectedRevision}){
+ if(typeof packId!=="string"||typeof id!=="string"||!validNotes(notes)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid criterion request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const base=findCriterion(state.projection,packId,id),target=findCriterion(current.projection,packId,id);
+ if(!base||!target)throw Error("Unknown or unsupported criterion");
+ if(notes===target.notes)return {ok:true,unchanged:true,...current};
+ const edits=(current.payload.criterionNotes??[]).filter(r=>r.packId!==packId||r.id!==id);
+ if(notes!==base.notes)edits.push({packId,id,notes});
+ const next={...current.payload,criterionNotes:edits};
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
