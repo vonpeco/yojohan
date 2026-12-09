@@ -112,6 +112,37 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
     controls.append(input,save,status);li.append(controls);
    }
    body.append(items);
+  }else if(id==="askPeco"){
+   const items=list();
+   for(const r of projection.sections.askPeco){
+    const p=r.payload,li=row(items,label(p,r.id),[p.status,p.answer].filter(Boolean).join(" · "));
+    if(p.status!=="pending"||typeof p.question!=="string"||!p.question.trim())continue;
+    const draft=projection.privateAskReplies?.[r.id]??"";
+    if(!editor?.saveAsk){if(draft)li.append(element("p","Borrador privado: "+draft));continue;}
+    const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar borrador privado"),status=element("small","");
+    input.value=draft;input.maxLength=4000;input.rows=4;input.setAttribute("aria-label","Borrador de respuesta privada "+r.id);
+    save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);
+    controls.append(element("small","No se publica ni cambia el estado de la pregunta."));
+    save.onclick=async()=>{
+     if(disposed||saving||blocked)return;
+     const text=input.value;
+     if(text.length>4000){status.textContent="Máximo 4000 caracteres.";return;}
+     saving=true;save.disabled=input.disabled=true;status.textContent="Verificando y guardando…";
+     for(const b of buttons.values())b.disabled=true;
+     try{
+      const result=await editor.saveAsk({id:r.id,text,expectedRevision:revision});
+      if(disposed)return;
+      if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá tu borrador y volvé a Leer espacio desde mi cuenta antes de reintentar.";return;}
+      if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+      projection=result.projection;revision=result.revision;
+      note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+      saving=false;select("askPeco");
+     }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+     finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+    };
+    controls.append(input,save,status);li.append(controls);
+   }
+   body.append(items);
   }else if(id==="other"){
    for(const [kind,title] of [["criteriaPacks","Consignas"],["activityLog","Actividad"],["profiles","Perfiles"],["commands","Comandos"],["externalEntries","Entradas externas"],["feedComments","Comentarios"],["publications","Publicaciones"],["categories","Categorías"],["missions","Misiones"],["ruleTemplates","Reglas"]]){
     const rows=projection.sections[kind];if(!rows.length)continue;body.append(element("h4",title+" ("+rows.length+")"));const items=list();for(const r of rows)row(items,label(r.payload,r.id),r.payload.at??"");body.append(items);
