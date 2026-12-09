@@ -77,3 +77,19 @@ async function captureOwnerBrowser({location,storage,indexedDB,slug,includePriva
 export function inspectOwnerBrowser(options){return captureOwnerBrowser({...options,scopedBackup:false});}
 export function prepareOwnerScopedBackup(options){return captureOwnerBrowser({...options,includePrivate:true,scopedBackup:true});}
 export {openScopedBackup};
+
+import {rehearseScopedMigration} from "./migration-rehearsal.mjs";
+// Only a counts/provenance summary leaves the local rehearsal. Raw variants remain in the encrypted backup.
+export async function previewOwnerMigration(recoveryCode,archive){
+ const opened=await openScopedBackup(recoveryCode,archive);
+ const plan=await rehearseScopedMigration(opened);
+ const groups=new Map();
+ for(const row of plan.records){
+  const g=groups.get(row.collection)??{collection:row.collection,records:0,conflicts:0,singleSource:0};
+  g.records++;
+  if(row.state==="conflict")g.conflicts++;
+  if(new Set(row.variants.flatMap(v=>v.sources)).size===1)g.singleSource++;
+  groups.set(row.collection,g);
+ }
+ return {records:plan.records.length,conflicts:plan.conflicts,groups:[...groups.values()],sources:plan.sources.map(s=>({source:s.source,state:s.state,recordCount:s.recordCount??null})),differences:plan.records.filter(r=>r.state==="conflict").map(r=>({collection:r.collection,recordId:r.recordId,variants:r.variants.map(v=>({sha256:v.sha256,sources:v.sources}))})),archiveOnly:plan.archiveOnly,excluded:plan.excluded,planSha256:plan.planSha256,readyForCutover:false};
+}

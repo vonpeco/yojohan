@@ -1,5 +1,5 @@
 import {useRef,useState} from "react";
-import {inspectOwnerBrowser,prepareOwnerScopedBackup,openScopedBackup,type ScopedArchive} from "../account-sync/staging/legacy-browser-inventory.mjs";
+import {inspectOwnerBrowser,prepareOwnerScopedBackup,openScopedBackup,previewOwnerMigration,type MigrationPreview,type ScopedArchive} from "../account-sync/staging/legacy-browser-inventory.mjs";
 import "./migration-inventory.css";
 
 const names:Record<string,string>={
@@ -21,6 +21,14 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
  const [verifyCode,setVerifyCode]=useState("");
  const [verifyFile,setVerifyFile]=useState<File|null>(null);
  const [backupMessage,setBackupMessage]=useState("");
+ const [preview,setPreview]=useState<MigrationPreview|null>(null);
+ async function simulate(){
+  if(inFlight.current||!verifyFile||!verifyCode.trim())return;
+  inFlight.current=true;setBusy(true);setPreview(null);setBackupMessage("");
+  try{if(verifyFile.size>64*1024*1024)throw Error("Archivo demasiado grande");setPreview(await previewOwnerMigration(verifyCode.trim(),JSON.parse(await verifyFile.text())));setBackupMessage("Simulación local terminada. No se importó ni modificó ningún dato.");}
+  catch(e){const message=e instanceof Error?e.message:"";const safe=/^(Unsupported (legacy identity|workspace shape|collection|record payload|array record|workspace map|local\/cloud selections|selections)|Duplicate source record identity|Invalid external anime identity|Unknown or duplicate selection scope|Invalid stack|Invalid browser preferences|Verified backup required)$/.test(message)?message:"No se pudo abrir o interpretar el respaldo";setBackupMessage("Simulación bloqueada: "+safe+". No se modificaron los datos.");}
+  finally{setVerifyCode("");setVerifyFile(null);inFlight.current=false;setBusy(false);}
+ }
  async function prepare(){
   if(inFlight.current||!hasWorkspace||!excludeMedia)return;
   inFlight.current=true;setBusy(true);setSealed(null);setConfirmation("");setBackupMessage("");
@@ -66,7 +74,8 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
   <label><input type="checkbox" checked={excludeMedia} disabled={busy||!!sealed} onChange={e=>setExcludeMedia(e.target.checked)}/> Acepto excluir los archivos multimedia originales.</label>
   <button type="button" disabled={busy||!excludeMedia||!!sealed} onClick={()=>void prepare()}>Preparar respaldo cifrado</button>
   {sealed&&<><p>Guardá esta clave de recuperación fuera de yojohan. No la compartas ni la pegues en un chat. No se guarda en el archivo.</p><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{sealed.recoveryCode}</code><label>Repetí la clave que guardaste<input type="password" autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label><button type="button" disabled={confirmation.trim()!==sealed.recoveryCode} onClick={download}>Descargar archivo cifrado</button><button type="button" onClick={()=>{setSealed(null);setConfirmation("");}}>Cancelar</button></>}
-  <h2>Verificar archivo descargado</h2><input type="file" accept=".json,application/json" disabled={busy} onChange={e=>setVerifyFile(e.target.files?.[0]??null)}/><label>Clave del respaldo<input type="password" autoComplete="off" disabled={busy} value={verifyCode} onChange={e=>setVerifyCode(e.target.value)}/></label><button type="button" disabled={busy||!verifyFile||!verifyCode.trim()} onClick={()=>void verify()}>Verificar sin restaurar</button><p role="status">{backupMessage}</p>
+  <h2>Verificar archivo descargado</h2><input type="file" accept=".json,application/json" disabled={busy} onChange={e=>setVerifyFile(e.target.files?.[0]??null)}/><label>Clave del respaldo<input type="password" autoComplete="off" disabled={busy} value={verifyCode} onChange={e=>setVerifyCode(e.target.value)}/></label><button type="button" disabled={busy||!verifyFile||!verifyCode.trim()} onClick={()=>void verify()}>Verificar sin restaurar</button><button type="button" disabled={busy||!verifyFile||!verifyCode.trim()} onClick={()=>void simulate()}>Simular migración</button><p role="status">{backupMessage}</p>
+  {preview&&<div aria-label="Resultado de simulación"><h2>Resultado de simulación</h2><div className="migration-totals"><div><b>{preview.records}</b><span>Registros candidatos</span></div><div><b>{preview.conflicts}</b><span>Diferencias sin resolver</span></div></div><p>Se conservan los registros exclusivos de cada fuente y todas las variantes. No se elige automáticamente una versión. Los originales multimedia siguen excluidos.</p><ul className="migration-sources">{preview.groups.map(g=><li key={g.collection}><span>{g.collection}</span><span>{g.records} registros · {g.conflicts} diferencias</span></li>)}</ul>{preview.differences.length>0&&<details><summary>Ver diferencias por origen</summary><ul className="migration-sources">{preview.differences.map(d=><li key={d.collection+":"+d.recordId}><span>{d.collection} · {d.recordId}</span><span>{d.variants.map(v=>v.sources.join(", ")).join(" / ")}</span></li>)}</ul></details>}<p>Conservado solo en respaldo: {preview.archiveOnly.map(s=>names[s]??s).join(", ")}.</p><p className="migration-warning">Migración todavía deshabilitada. No se ha comprobado la restauración en la cuenta nueva.</p></div>}
   </section>
   </>}
  </main>;
