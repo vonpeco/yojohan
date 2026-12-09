@@ -303,8 +303,8 @@ export async function handleDestination(request,env,fetcher=fetch){
  return json({userId:auth.userId,destination:instance},200,ui);
 }
 // Dashboard configuration: only the dedicated D1 binding and the two
-// authentication values are required. Writes remain disabled in this release.
+// authentication values are required. Only key enrollment and create-only import are enabled; normal editing remains blocked.
 export function dashboardEnvironment(env){
- return {...env,SUPABASE_URL:"https://lqkgpctqfhlsdkcpftci.supabase.co",ACCOUNT_ENV:"destination",ACCOUNT_DESTINATION_ENABLED:"true",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_UI_ORIGIN:ui,ACCOUNT_WORKER_ORIGIN:worker,ACCOUNT_DESTINATION_INSTANCE_ID:instance,ACCOUNT_KEY_ENROLLMENT_ENABLED:"false",ACCOUNT_RECORDS_ENABLED:"false",ACCOUNT_IMPORT_ENABLED:"false"};
+ return {...env,SUPABASE_URL:"https://lqkgpctqfhlsdkcpftci.supabase.co",ACCOUNT_ENV:"destination",ACCOUNT_DESTINATION_ENABLED:"true",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_UI_ORIGIN:ui,ACCOUNT_WORKER_ORIGIN:worker,ACCOUNT_DESTINATION_INSTANCE_ID:instance,ACCOUNT_KEY_ENROLLMENT_ENABLED:"true",ACCOUNT_RECORDS_ENABLED:"true",ACCOUNT_IMPORT_ENABLED:"true"};
 }
 export default {fetch(request,env){return handleDestination(request,dashboardEnvironment(env));}};
