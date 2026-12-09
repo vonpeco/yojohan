@@ -5,8 +5,8 @@ import {fileURLToPath} from "node:url";
 import {handleDestination,dashboardEnvironment} from "../account-sync/destination/worker-candidate.mjs";
 const owner="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",ui="https://vonpeco.github.io",origin="https://yojohan-account.madcapsoru.workers.dev",instance="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
 function fixture(){
- let marker=true,key=false,mutations=0;
- const db={prepare(sql){return {bind(...args){return {async first(){if(sql.includes("account_key_envelopes"))return key?{user_id:owner}:null;throw Error("Unexpected query");},async all(){if(sql.startsWith("INSERT INTO account_records")){mutations++;return {success:true,results:[{revision:1}]};}throw Error("Unexpected mutation");}};},async first(){if(sql.includes("account_destination_identity"))return marker?{instance_id:instance,purpose:"owner-account-destination-v1"}:null;throw Error("Unexpected query");}};}};
+ let marker=true,key=false,mutations=0,draftRevision=0;
+ const db={prepare(sql){return {bind(...args){return {async first(){if(sql.includes("account_key_envelopes"))return key?{user_id:owner}:null;throw Error("Unexpected query");},async all(){if(sql.startsWith("INSERT INTO account_records")){if(args[2]==="account:workspace-draft:v1"){if(draftRevision)return {success:true,results:[]};draftRevision=1;}mutations++;return {success:true,results:[{revision:1}]};}if(sql.startsWith("UPDATE account_records")&&args[3]==="account:workspace-draft:v1"){if(args[4]!==draftRevision)return {success:true,results:[]};mutations++;return {success:true,results:[{revision:++draftRevision}]};}throw Error("Unexpected mutation");}};},async first(){if(sql.includes("account_destination_identity"))return marker?{instance_id:instance,purpose:"owner-account-destination-v1"}:null;throw Error("Unexpected query");}};}};
  const env={ACCOUNT_ENV:"destination",ACCOUNT_DESTINATION_ENABLED:"true",ACCOUNT_AUTH_ENABLED:"true",ACCOUNT_UI_ORIGIN:ui,ACCOUNT_WORKER_ORIGIN:origin,ACCOUNT_DESTINATION_INSTANCE_ID:instance,ACCOUNT_DB:db,ACCOUNT_RECORDS_ENABLED:"true",ACCOUNT_KEY_ENROLLMENT_ENABLED:"true",ACCOUNT_IMPORT_ENABLED:"true",SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:owner};
  const fetcher=async()=>Response.json({id:owner,role:"authenticated",is_anonymous:false});
  const call=(path,body,overrides={},site=ui,token="Bearer a.b.c")=>handleDestination(new Request(origin+path,{method:body?"POST":"GET",headers:{Origin:site,Authorization:token,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})}),{...env,...overrides},fetcher);
@@ -57,4 +57,19 @@ assert db.execute('SELECT count(*) FROM account_change_journal').fetchone()[0]==
 test("dashboard needs only dedicated database and authentication variables; uses create-only import mode regardless of environment",()=>{
  const db={};const e=dashboardEnvironment({ACCOUNT_DB:db,SUPABASE_URL:"https://fixture.supabase.co",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",ACCOUNT_ALLOWED_SUBJECTS:owner,ACCOUNT_IMPORT_ENABLED:"true",ACCOUNT_RECORDS_ENABLED:"true",ACCOUNT_KEY_ENROLLMENT_ENABLED:"true"});
  assert.equal(e.ACCOUNT_DB,db);assert.equal(e.ACCOUNT_ENV,"destination");assert.equal(e.ACCOUNT_WORKER_ORIGIN,origin);assert.equal(e.ACCOUNT_UI_ORIGIN,ui);assert.equal(e.ACCOUNT_DESTINATION_INSTANCE_ID,instance);assert.equal(e.ACCOUNT_IMPORT_ENABLED,"true");assert.equal(e.ACCOUNT_RECORDS_ENABLED,"true");assert.equal(e.ACCOUNT_KEY_ENROLLMENT_ENABLED,"true");
+});
+
+test("reserved draft action is opt-in, scoped, revision guarded and cannot edit originals",async()=>{
+ const f=fixture();f.setKey();const enable={ACCOUNT_EDITS_ENABLED:"true"},body={action:"saveDraft",accountId:owner,collection:"settings",recordId:"account:workspace-draft:v1",expectedRevision:0,payload:{version:1,iv:"A".repeat(16),ciphertext:"A".repeat(24)}};
+ assert.equal((await f.call("/api/records",body)).status,403);
+ assert.equal((await f.call("/api/records",{...body,action:"save"},enable)).status,403);
+ assert.equal((await f.call("/api/records",{...body,collection:"challenges",recordId:"demo"},enable)).status,403);
+ assert.equal((await f.call("/api/records",{...body,accountId:other},enable)).status,403);
+ assert.equal(f.mutations(),0);
+ assert.equal((await f.call("/api/records",body,enable)).status,200);
+ assert.equal((await f.call("/api/records",body,enable)).status,409);
+ assert.equal((await f.call("/api/records",{...body,expectedRevision:1},enable)).status,200);
+ assert.equal((await f.call("/api/records",{...body,expectedRevision:1},enable)).status,409);
+ assert.equal((await f.call("/api/records",{...body,action:"save",recordId:"account:verified-order:v1",expectedRevision:1},enable)).status,403);
+ assert.equal(f.mutations(),2);
 });
