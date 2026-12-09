@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readImportedSnapshot,summarizeImportedSnapshot} from "../account-sync/destination/readonly-snapshot.mjs";
+const rows=Array.from({length:1076},(_,i)=>({sequence:i+1,collection:i<1000?"dateOverrides":"challenges",id:String(i),revision:1,deletedAt:null,payload:{value:i}}));
+function client(data=rows){return {async changes({after,limit}){const changes=data.filter(x=>x.sequence>after).slice(0,limit);const cursor=changes.at(-1)?.sequence??after;return {changes,cursor,hasMore:data.some(x=>x.sequence>cursor)};},save(){throw Error("No writes permitted");}};}
+test("read-only inspection scans all 1076 records and groups collections",async()=>{const progress=[];const result=await readImportedSnapshot(client(),{expectedCount:1076,onProgress:n=>progress.push(n)});assert.equal(result.length,1076);assert.equal(progress.length,44);assert.equal(progress.at(-1),1076);assert.deepEqual(summarizeImportedSnapshot(result),[{collection:"challenges",count:76},{collection:"dateOverrides",count:1000}]);assert.deepEqual(result[0].payload,{value:0});});
+test("rejects truncated totals, duplicates, tombstones and unexpected revisions",async()=>{await assert.rejects(readImportedSnapshot(client(rows.slice(0,-1)),{expectedCount:1076}),/total/);for(const patch of [{id:"0"},{revision:2},{deletedAt:"2026-12-09"},{collection:"unknown"},{payload:null}]){const data=[rows[0],{...rows[1],...patch}];await assert.rejects(readImportedSnapshot(client(data)));}});
+test("rejects invalid cursors and incomplete pages",async()=>{for(const page of [{changes:[rows[0]],cursor:0,hasMore:false},{changes:[],cursor:0,hasMore:true},{changes:[rows[0]],cursor:1,hasMore:true}])await assert.rejects(readImportedSnapshot({changes:async()=>page}));});
+test("propagates locked key and decryption failure",async()=>{await assert.rejects(readImportedSnapshot({changes:async()=>{throw Error("Account locked");}}),/locked/);});
