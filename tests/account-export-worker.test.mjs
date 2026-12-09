@@ -66,7 +66,7 @@ test("fixture export is disabled by default and rejects wrong origin, missing to
 test("private export flows into an encrypted sixteen-source backup and restores once",async()=>{
  const {env,fetcher,exportCount}=await fixture();
  let calls=0;
- const privateReaders=privateInteractionReaders({origin,owner:alice,syncCode:code,getAccessToken:async()=>"alice.b.c",request:async(url,opts)=>{
+ const privateReaders=privateInteractionReaders({origin,owner:alice,syncCode:code,slug:"fixture",getAccessToken:async()=>"alice.b.c",request:async(url,opts)=>{
   calls++;
   return handleExportRequest(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,fetcher);
  }});
@@ -85,9 +85,15 @@ test("private export flows into an encrypted sixteen-source backup and restores 
 });
 test("denied private export blocks complete backup and never exports interactions",async()=>{
  const {env,fetcher,exportCount}=await fixture();
- const privateReaders=privateInteractionReaders({origin,owner:alice,syncCode:code,getAccessToken:async()=>"bob.b.c",request:async(url,opts)=>handleExportRequest(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,fetcher)});
+ const privateReaders=privateInteractionReaders({origin,owner:alice,syncCode:code,slug:"fixture",getAccessToken:async()=>"bob.b.c",request:async(url,opts)=>handleExportRequest(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,fetcher)});
  const readers=new Map(requiredSources.map(s=>[s,async()=>({complete:true,recordCount:0,bytes:new TextEncoder().encode("[]")})]));
  for(const [s,read] of privateReaders)readers.set(s,read);
  const result=await createEncryptedBackup(alice,readers);
  assert.equal(result.ok,false);assert.equal(result.missing.length,5);assert.equal(exportCount(),0);
+});
+
+test("private readers reject a valid export for a different publication",async()=>{
+ const {env,fetcher}=await fixture();
+ const readers=privateInteractionReaders({origin,owner:alice,syncCode:code,slug:"different-profile",getAccessToken:async()=>"alice.b.c",request:async(url,opts)=>handleExportRequest(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env,fetcher)});
+ await assert.rejects(readers.get("askQuestions")(),/Invalid private row/);
 });
