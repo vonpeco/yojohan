@@ -27,3 +27,12 @@ test("stale draft save blocks another attempt until reload and preserves entered
  const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
  input.value="Local name";await save.onclick();assert.ok(status.textContent.includes("versión más reciente"));assert.equal(input.value,"Local name");assert.equal(save.disabled,true);await save.onclick();assert.equal(calls.length,1);dispose();assert.equal(save.onclick,null);
 });
+
+test("Stack editor sends only metadata with the current revision and leaves anime list visible",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];p.sections.stacks[0].payload.description="Original";
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveStack:async input=>{calls.push(input);const next=structuredClone(p);Object.assign(next.sections.stacks[0].payload,{title:input.title,description:input.description});return {ok:true,revision:3,projection:next};}}});
+ root.children[2].children.find(b=>b.textContent.startsWith("Stacks")).onclick();
+ const card=root.children[3].children[0],controls=card.children.find(e=>e.children.some(c=>c.tag==="textarea"));
+ const [title,description,save]=controls.children;title.value="Edited";description.value="New description";await save.onclick();
+ assert.deepEqual(calls,[{id:"s",title:"Edited",description:"New description",expectedRevision:2}]);assert.ok(root.textContent.includes("Zeta"));assert.ok(root.textContent.includes("Edited"));assert.ok(root.textContent.includes("Borrador privado v3"));dispose();
+});
