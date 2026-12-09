@@ -36,3 +36,11 @@ test("authenticated media read signs only the read action and rejects foreign re
  assert.deepEqual(result,new Uint8Array([137,80,78,71]));
  await assert.rejects(readRemoteImage({api,syncCode,reference:{...reference,mediaId:reference.mediaId.replace(owner.id,"c".repeat(32))},request:async()=>{throw Error("must not call");}}),/Invalid media/);
 });
+
+test("planner diagnostic distinguishes verified version zero from unknown errors",async()=>{
+ const states=[];
+ const absent=remoteSourceReaders({api,syncCode,slug,onPlannerState:s=>states.push(s),request:async()=>Response.json({version:0,record:null})});
+ await assert.rejects(absent.get("plannerCloud")(),/Missing/);assert.deepEqual(states,["not-created"]);
+ const unavailable=remoteSourceReaders({api,syncCode,slug,onPlannerState:s=>states.push(s),request:async()=>new Response(null,{status:503})});
+ await assert.rejects(unavailable.get("plannerCloud")(),/unavailable/);assert.deepEqual(states,["not-created"]);
+});
