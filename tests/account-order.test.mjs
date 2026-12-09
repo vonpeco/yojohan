@@ -97,3 +97,19 @@ test("planner choice changes preserve season, anime metadata and other drafts",a
  const restored=await saveSeasonalChoiceDraft({client:f.client,id,choice:"planning",expectedRevision:2});
  assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.seasonalPlanner[id],entry);assert.deepEqual(restored.payload.seasonalChoices,[]);
 });
+
+import {saveAskReplyDraft} from "../account-sync/destination/account-draft.mjs";
+test("Ask Peco reply drafts stay private and do not change imported question status or answer",async()=>{
+ const f=fixture(),q={collection:"askPeco",id:"q",payload:{id:"q",question:"Question",status:"pending",answer:null}},a={collection:"askPeco",id:"done",payload:{id:"done",question:"Answered?",status:"answered",answer:"Yes"}};
+ f.imported.push(q,a);f.rows.push(...[q,a].map((r,i)=>({...structuredClone(r),sequence:i+3,revision:1,deletedAt:null})));
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ const saved=await saveAskReplyDraft({client:f.client,id:"q",text:"Private reply",expectedRevision:1});
+ assert.equal(saved.revision,2);assert.equal(saved.projection.privateAskReplies.q,"Private reply");assert.deepEqual(saved.projection.sections.askPeco.find(r=>r.id==="q").payload,q.payload);assert.equal(saved.projection.workspace.challenges.find(c=>c.id==="a").name,"Changed A");
+ assert.equal((await saveAskReplyDraft({client:f.client,id:"q",text:"Stale",expectedRevision:1})).conflict,true);
+ await assert.rejects(saveAskReplyDraft({client:f.client,id:"done",text:"Change",expectedRevision:2}),/non-pending/);
+ await assert.rejects(saveAskReplyDraft({client:f.client,id:"q",text:"x".repeat(4001),expectedRevision:2}),/Invalid/);
+ const restored=await saveAskReplyDraft({client:f.client,id:"q",text:"",expectedRevision:2});
+ assert.equal(restored.revision,3);assert.deepEqual(restored.payload.askReplies,[]);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});

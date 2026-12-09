@@ -4,6 +4,8 @@ import {readAccountWithOrder} from "./account-order.mjs";
 const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
+const validReply=text=>typeof text==="string"&&text.length<=4000;
+const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
 const validChoice=c=>["planning","considering","skipping"].includes(c);
 const supportedChoice=(id,v)=>typeof id==="string"&&v&&validChoice(v.choice)&&Number.isSafeInteger(v.anime?.id)&&v.anime.id>0&&Number.isInteger(v.year)&&v.year>=1960&&v.year<=2100&&["winter","spring","summer","fall"].includes(v.season)&&id===v.year+"-"+v.season+"-"+v.anime.id;
 const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
@@ -12,7 +14,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -46,6 +48,14 @@ export function projectDraft(state){
   if(!exact(change,["id","choice"])||!Object.hasOwn(planner,change.id)||choiceSeen.has(change.id)||!validChoice(change.choice)||!supportedChoice(change.id,planner[change.id]))throw Error("Invalid seasonal edit");
   choiceSeen.add(change.id);planner[change.id].choice=change.choice;
  }
+ const replies=Object.hasOwn(payload,"askReplies")?payload.askReplies:[];
+ if(!Array.isArray(replies))throw Error("Invalid reply drafts");
+ const questions=new Map(projection.sections.askPeco.map(r=>[r.id,r.payload])),replySeen=new Set();
+ for(const reply of replies){
+  if(!exact(reply,["id","text"])||!pendingQuestion(questions.get(reply.id))||replySeen.has(reply.id)||!validReply(reply.text)||!reply.text.trim())throw Error("Invalid reply draft");
+  replySeen.add(reply.id);
+ }
+ projection.privateAskReplies=Object.fromEntries(replies.map(({id,text})=>[id,text]));
  projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
  projection.workspace.challenges=projection.sections.challenges.map(r=>r.payload);
@@ -116,6 +126,25 @@ export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision
  const edits=(current.payload.seasonalChoices??[]).filter(r=>r.id!==id);
  if(choice!==base.choice)edits.push({id,choice});
  const next={...current.payload,seasonalChoices:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveAskReplyDraft({client,id,text,expectedRevision}){
+ if(!validReply(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid reply request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const target=current.projection.sections.askPeco.find(r=>r.id===id)?.payload;
+ if(!pendingQuestion(target))throw Error("Unknown or non-pending question");
+ const reply=text.trim()?text:"";
+ const edits=(current.payload.askReplies??[]).filter(r=>r.id!==id);
+ if(reply===(current.payload.askReplies??[]).find(r=>r.id===id)?.text||(!reply&&edits.length===(current.payload.askReplies??[]).length))return {ok:true,unchanged:true,...current};
+ if(reply)edits.push({id,text:reply});
+ const next={...current.payload,askReplies:edits};
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
