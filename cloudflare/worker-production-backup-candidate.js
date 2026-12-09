@@ -11,7 +11,7 @@ const specs=[
  ["feedCommentSettings","feed_comment_settings","r.slug,r.post_id,r.accepting","r.slug,r.post_id"]
 ];
 const LIMIT=2000;
-async function readInteractionSnapshot(db,verifiedLegacyWorkspaceId){
+async function readInteractionSnapshot(db,verifiedLegacyWorkspaceId,expectedSlug){
  if(typeof verifiedLegacyWorkspaceId!=="string"||!/^[a-f0-9]{32}$/.test(verifiedLegacyWorkspaceId))throw Error("Verified legacy workspace required");
  if(!db||typeof db.batch!=="function")throw Error("Backup database unavailable");
  const id=verifiedLegacyWorkspaceId;
@@ -25,7 +25,7 @@ async function readInteractionSnapshot(db,verifiedLegacyWorkspaceId){
  const responses=await db.batch(statements);
  if(!Array.isArray(responses)||responses.length!==statements.length||responses.some(r=>r?.success!==true||!Array.isArray(r.results)))throw Error("Incomplete interaction snapshot");
  const publications=responses[0].results;
- if(publications.length!==1||typeof publications[0].slug!=="string")throw Error("Legacy publication not verified");
+ if(publications.length!==1||publications[0].slug!==expectedSlug)throw Error("Legacy publication not verified");
  const slug=publications[0].slug;
  const snapshot={};
  for(let i=0;i<specs.length;i++){
@@ -68,7 +68,7 @@ async function handleLegacyInteractionRead(request,env,{now=Date.now()}={}){
   const key=await crypto.subtle.importKey("raw",Uint8Array.from(owner.auth_key.match(/../g),x=>parseInt(x,16)),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
   const message=[0,b.updatedAt,"backup:interactions:"+b.workspaceId,JSON.stringify({slug:b.slug,action:"read"})].join("\n");
   if(!await crypto.subtle.verify("HMAC",key,Uint8Array.from(b.auth.match(/../g),x=>parseInt(x,16)),enc.encode(message)))return json({error:"Access denied"},403,true);
-  const snapshot=await readInteractionSnapshot(db,b.workspaceId);
+  const snapshot=await readInteractionSnapshot(db,b.workspaceId,b.slug);
   if(Object.values(snapshot).some(s=>s.rows.some(r=>r.slug!==b.slug)))return json({error:"Publication changed"},409,true);
   return json({format:"yojohan-private-interactions",version:1,snapshot},200,true);
  }catch{return json({error:"Export unavailable"},503,true);}
