@@ -55,6 +55,34 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
     }
     card.append(items);body.append(card);
    }
+  }else if(id==="feedPosts"){
+   const items=list();
+   for(const r of projection.sections.feedPosts){
+    const p=r.payload,li=row(items,label(p,r.id),typeof p.text==="string"&&label(p,r.id)!==p.text.trim()?p.text:"");
+    if(!editor?.saveFeed||typeof p.text!=="string"||!p.text.trim()||p.text.length>5000)continue;
+    const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar texto"),status=element("small","");
+    input.value=p.text;input.maxLength=5000;input.rows=3;input.setAttribute("aria-label","Texto de publicación "+r.id);
+    save.type="button";status.setAttribute("role","status");save.disabled=input.disabled=blocked;dynamicHandlers.push(save);
+    save.onclick=async()=>{
+     if(disposed||saving||blocked)return;
+     const text=input.value;
+     if(!text.trim()||text.length>5000){status.textContent="Escribí un texto de hasta 5000 caracteres.";return;}
+     saving=true;save.disabled=input.disabled=true;status.textContent="Verificando y guardando…";
+     for(const b of buttons.values())b.disabled=true;
+     try{
+      const result=await editor.saveFeed({id:r.id,text,expectedRevision:revision});
+      if(disposed)return;
+      if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá tu texto y volvé a Leer espacio desde mi cuenta antes de reintentar.";return;}
+      if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Save unavailable");
+      projection=result.projection;revision=result.revision;
+      note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+      saving=false;select("feedPosts");
+     }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
+     finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+    };
+    controls.append(input,save,status);li.append(controls);
+   }
+   body.append(items);
   }else if(id==="seasonalPlanner"){
    const items=list();
    for(const [key,v] of Object.entries(projection.workspace.seasonalPlanner))row(items,animeLabel(v?.anime),[v?.year,v?.season,v?.choice].filter(Boolean).join(" · ")||key);

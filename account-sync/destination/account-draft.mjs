@@ -4,12 +4,13 @@ import {readAccountWithOrder} from "./account-order.mjs";
 const format="yojohan-account-draft";
 const exact=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const validDescription=d=>typeof d==="string"&&d.length<=5000;
+const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
 const validName=n=>typeof n==="string"&&n===n.trim()&&n.length>0&&n.length<=200;
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!(exact(payload,["format","version","baseSha256","challengeNames"])||exact(payload,["format","version","baseSha256","challengeNames","stackMetadata"]))||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -27,6 +28,16 @@ export function projectDraft(state){
   if(typeof target.title!=="string"||typeof target.description!=="string"||!Array.isArray(target.items))throw Error("Unsupported stack");
   target.title=change.title;target.description=change.description;
  }
+ const feedEdits=payload.feedText??[];
+ if(!Array.isArray(feedEdits)||(Object.hasOwn(payload,"feedText")&&payload.feedText===null))throw Error("Invalid feed edits");
+ const posts=new Map(projection.sections.feedPosts.map(r=>[r.id,r.payload])),feedSeen=new Set();
+ for(const change of feedEdits){
+  if(!exact(change,["id","text"])||!posts.has(change.id)||feedSeen.has(change.id)||!validFeedText(change.text))throw Error("Invalid feed edit");
+  feedSeen.add(change.id);const target=posts.get(change.id);
+  if(typeof target.text!=="string"||!target.text.trim()||target.text.length>5000)throw Error("Unsupported post");
+  target.text=change.text;
+ }
+ projection.workspace.feedPosts=projection.sections.feedPosts.map(r=>r.payload);
  projection.workspace.stacks=projection.sections.stacks.map(r=>r.payload);
  projection.workspace.challenges=projection.sections.challenges.map(r=>r.payload);
  return {projection,revision:draft?.revision??0,payload:structuredClone(payload)};
@@ -59,6 +70,24 @@ export async function saveStackMetadataDraft({client,id,title,description,expect
  const edits=(current.payload.stackMetadata??[]).filter(r=>r.id!==id);
  if(title!==base.title||description!==base.description)edits.push({id,title,description});
  const next={...current.payload,stackMetadata:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function saveFeedTextDraft({client,id,text,expectedRevision}){
+ if(!validFeedText(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid feed request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const target=current.projection.sections.feedPosts.find(r=>r.id===id)?.payload,base=state.projection.sections.feedPosts.find(r=>r.id===id)?.payload;
+ if(typeof target?.text!=="string"||!validFeedText(base?.text))throw Error("Unknown or unsupported post");
+ if(text===target.text)return {ok:true,unchanged:true,...current};
+ const edits=(current.payload.feedText??[]).filter(r=>r.id!==id);
+ if(text!==base.text)edits.push({id,text});
+ const next={...current.payload,feedText:edits};
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");

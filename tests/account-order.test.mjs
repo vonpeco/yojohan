@@ -61,3 +61,21 @@ test("Stack metadata edits preserve item order, notes, publication flag and prio
  await assert.rejects(saveStackMetadataDraft({client:f.client,id:"s",title:"",description:"",expectedRevision:4}),/Invalid/);
  assert.equal(revision,4);
 });
+
+import {saveFeedTextDraft} from "../account-sync/destination/account-draft.mjs";
+test("feed text edits are reversible and preserve the original post and other sections",async()=>{
+ const f=fixture(),post={collection:"feedPosts",id:"p",payload:{id:"p",text:"Original",url:"https://example.org/post",media:[{url:"https://example.org/image"}],published:true,pinned:true}};
+ f.imported.push(post);f.rows.push({...structuredClone(post),sequence:3,revision:1,deletedAt:null});
+ const group=f.preview.groups.find(g=>g.collection==="feedPosts");group.rows=[post];group.count=1;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ const result=await saveFeedTextDraft({client:f.client,id:"p",text:"Edited",expectedRevision:1});
+ assert.equal(result.revision,2);assert.deepEqual(result.projection.workspace.feedPosts[0],{...post.payload,text:"Edited"});assert.equal(result.projection.workspace.challenges.find(c=>c.id==="a").name,"Changed A");
+ assert.equal((await saveFeedTextDraft({client:f.client,id:"p",text:"Stale",expectedRevision:1})).conflict,true);
+ await assert.rejects(saveFeedTextDraft({client:f.client,id:"p",text:" ",expectedRevision:2}),/Invalid/);
+ await assert.rejects(saveFeedTextDraft({client:f.client,id:"unknown",text:"New",expectedRevision:2}),/Unknown/);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+ const restored=await saveFeedTextDraft({client:f.client,id:"p",text:"Original",expectedRevision:2});
+ assert.equal(restored.revision,3);assert.deepEqual(restored.projection.workspace.feedPosts[0],post.payload);assert.deepEqual(restored.payload.feedText,[]);
+});

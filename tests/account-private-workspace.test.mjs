@@ -36,3 +36,18 @@ test("Stack editor sends only metadata with the current revision and leaves anim
  const [title,description,save]=controls.children;title.value="Edited";description.value="New description";await save.onclick();
  assert.deepEqual(calls,[{id:"s",title:"Edited",description:"New description",expectedRevision:2}]);assert.ok(root.textContent.includes("Zeta"));assert.ok(root.textContent.includes("Edited"));assert.ok(root.textContent.includes("Borrador privado v3"));dispose();
 });
+
+test("feed text editing requires capability and sends only text and revision",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ let dispose=mountPrivateWorkspace(root,p);
+ assert.equal(root.children[3].children[0].children[0].children.length,1);dispose();
+ dispose=mountPrivateWorkspace(root,p,{editor:{revision:4,saveFeed:async input=>{calls.push(input);const next=structuredClone(p);next.sections.feedPosts[0].payload.text=input.text;return {ok:true,revision:5,projection:next};}}});
+ const [input,save]=root.children[3].children[0].children[0].children.at(-1).children;
+ input.value="Updated text";await save.onclick();
+ assert.deepEqual(calls,[{id:"p",text:"Updated text",expectedRevision:4}]);assert.ok(root.textContent.includes("Updated text"));assert.ok(root.textContent.includes("Borrador privado v5"));dispose();
+});
+test("feed conflict preserves typed text and blocks repeated save",async()=>{
+ const root=rootFixture(),calls=[];const dispose=mountPrivateWorkspace(root,projection(),{editor:{revision:2,saveFeed:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ const [input,save,status]=root.children[3].children[0].children[0].children.at(-1).children;
+ input.value="Local edit";await save.onclick();assert.equal(input.value,"Local edit");assert.equal(save.disabled,true);assert.ok(status.textContent.includes("versión más reciente"));await save.onclick();assert.equal(calls.length,1);dispose();
+});
