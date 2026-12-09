@@ -1,0 +1,26 @@
+name: Account staging HTTP checks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/account-staging-http.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check deployed staging gate without credentials
+        run: |
+          set -euo pipefail
+          url=https://yojohan-auth-staging.vercel.app
+          status=$(curl -sS --max-time 15 -o /tmp/result.json -w '%{http_code}' "$url/api/session")
+          echo "Unauthenticated endpoint HTTP $status"
+          test "$status" = 401
+          node -e 'const a=require("/tmp/result.json");if(a.error!=="Access denied")process.exit(1)'
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://yojohan.net' "$url/api/session")
+          echo "Production origin HTTP $status"
+          test "$status" = 403
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer aaa.bbb.ccc' "$url/api/session")
+          echo "Invalid token HTTP $status"
+          test "$status" = 401
