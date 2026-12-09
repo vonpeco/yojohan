@@ -19,20 +19,36 @@ export function buildOrderedPreview({imported,plan,artifacts}){
  const source=stacks.find(s=>s.scope==="workspace")??stacks.find(s=>s.scope==="unscoped");
  if(!source||!object(cloudStacks))throw Error("Missing stack order");
  const groups=[],workspace={};
- function ordered(collection,localIds,remoteIds,unwrap=false){
+ const union=(...lists)=>[...new Set(lists.flat())];
+ function ordered(collection,localIds,remoteIds,unwrap=false,extraSources=[]){
   const byId=new Map(imported.filter(r=>r.collection===collection).map(r=>[r.id,r.payload]));
-  const complete=localIds.length===byId.size&&localIds.every(id=>byId.has(id));
+  const covers=order=>order.length===byId.size&&order.every(id=>byId.has(id));
+  const localComplete=covers(localIds);
   const cloudMatches=JSON.stringify(localIds)===JSON.stringify(remoteIds);
-  const rows=complete?localIds.map(id=>{const payload=byId.get(id);if(unwrap&&!object(payload.value))throw Error("Invalid stack payload");return {id,payload:structuredClone(unwrap?payload.value:payload)};}):[];
-  groups.push({collection,count:byId.size,complete,cloudMatches,rows});
+  const sourced=union(localIds,remoteIds,...extraSources);
+  if(sourced.some(id=>!byId.has(id)))throw Error("Order refers to unverified record");
+  let chosen=localIds,policy="local";
+  if(collection==="activityLog"){
+   // Legacy app prepends newly created activity. Chronological union preserves that behavior.
+   if(covers(sourced)&&sourced.every(id=>typeof byId.get(id).at==="string"&&Number.isFinite(Date.parse(byId.get(id).at)))){
+    chosen=[...sourced].sort((a,b)=>Date.parse(byId.get(b).at)-Date.parse(byId.get(a).at));policy="activity-chronological";
+   }else if(!localComplete){chosen=[];policy="unresolved";}
+  }else if(collection==="stacks"&&!localComplete){
+   // Keep the active workspace first, then remote and remaining verified scopes in their own order.
+   chosen=sourced;policy="stacks-local-first";
+  }
+  const complete=covers(chosen);
+  const rows=complete?chosen.map(id=>{const payload=byId.get(id);if(unwrap&&!object(payload.value))throw Error("Invalid stack payload");return {id,payload:structuredClone(unwrap?payload.value:payload)};}):[];
+  groups.push({collection,count:byId.size,complete,localComplete,cloudMatches,policy,rows});
   return rows.map(row=>row.payload);
  }
  for(const collection of arrays)workspace[collection]=ordered(collection,ids(collection,local[collection]??[]),ids(collection,remote[collection]??[]));
- const stackRows=ordered("stacks",selectionIds(source.value),Object.keys(cloudStacks),true);
+ const extraStackOrders=stacks.filter(s=>s!==source).map(s=>selectionIds(s.value));
+ const stackRows=ordered("stacks",selectionIds(source.value),Object.keys(cloudStacks),true,extraStackOrders);
  for(const collection of ["favorites","dateOverrides","seasonalPlanner"]) {
   const entries=imported.filter(r=>r.collection===collection).map(r=>{if(!Object.hasOwn(r.payload,"value"))throw Error("Invalid map payload");return [r.id,structuredClone(r.payload.value)];});
   workspace[collection]=Object.fromEntries(entries);
  }
  for(const row of imported.filter(r=>r.collection==="settings")){if(["activeChallengeId","activeProfileId"].includes(row.id))workspace[row.id]=structuredClone(row.payload.value);}
- return {groups,workspace,stacks:stackRows,localOrderComplete:groups.every(g=>g.complete),cloudOrderMatches:groups.every(g=>g.cloudMatches),readyForCutover:false};
+ return {groups,workspace,stacks:stackRows,localOrderComplete:groups.every(g=>g.localComplete),resolvedOrderComplete:groups.every(g=>g.complete),cloudOrderMatches:groups.every(g=>g.cloudMatches),readyForCutover:false};
 }
