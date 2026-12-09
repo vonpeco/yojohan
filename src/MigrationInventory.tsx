@@ -1,5 +1,5 @@
 import {useRef,useState} from "react";
-import {inspectOwnerBrowser} from "../account-sync/staging/legacy-browser-inventory.mjs";
+import {inspectOwnerBrowser,prepareOwnerScopedBackup,openScopedBackup,type ScopedArchive} from "../account-sync/staging/legacy-browser-inventory.mjs";
 import "./migration-inventory.css";
 
 const names:Record<string,string>={
@@ -15,6 +15,32 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
  const [includePrivate,setIncludePrivate]=useState(false);
  const [busy,setBusy]=useState(false),[report,setReport]=useState<Report|null>(null),[error,setError]=useState("");
  const inFlight=useRef(false);
+ const [excludeMedia,setExcludeMedia]=useState(false);
+ const [sealed,setSealed]=useState<{recoveryCode:string;archive:ScopedArchive}|null>(null);
+ const [confirmation,setConfirmation]=useState("");
+ const [verifyCode,setVerifyCode]=useState("");
+ const [verifyFile,setVerifyFile]=useState<File|null>(null);
+ const [backupMessage,setBackupMessage]=useState("");
+ async function prepare(){
+  if(inFlight.current||!hasWorkspace||!excludeMedia)return;
+  inFlight.current=true;setBusy(true);setSealed(null);setConfirmation("");setBackupMessage("");
+  try{setSealed(await prepareOwnerScopedBackup({location:window.location,storage:window.localStorage,indexedDB:window.indexedDB,slug}));setBackupMessage("Las 15 fuentes del alcance coincidieron y el archivo cifrado pudo abrirse en memoria.");}
+  catch{setBackupMessage("No se pudo preparar el respaldo: alguna fuente cambió o no está disponible. No se descargó ni modificó nada.");}
+  finally{inFlight.current=false;setBusy(false);}
+ }
+ function download(){
+  if(!sealed||confirmation.trim()!==sealed.recoveryCode)return;
+  const blob=new Blob([JSON.stringify(sealed.archive)],{type:"application/json"}),url=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=url;a.download="yojohan-respaldo-cifrado-"+sealed.archive.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  setSealed(null);setConfirmation("");setBackupMessage("Descarga iniciada. Verificá el archivo guardado con su clave de recuperación.");
+ }
+ async function verify(){
+  if(inFlight.current||!verifyFile||!verifyCode.trim())return;
+  inFlight.current=true;setBusy(true);setBackupMessage("");
+  try{if(verifyFile.size>64*1024*1024)throw Error("Archivo demasiado grande");await openScopedBackup(verifyCode.trim(),JSON.parse(await verifyFile.text()));setBackupMessage("Archivo verificado: las 15 fuentes del alcance se descifraron y coinciden con sus hashes. Originales multimedia excluidos. No se restauraron datos en la aplicación.");}
+  catch{setBackupMessage("No se pudo verificar el archivo. Comprobá la clave y el archivo seleccionado.");}
+  finally{setVerifyCode("");setVerifyFile(null);inFlight.current=false;setBusy(false);}
+ }
  async function inspect(){
   if(inFlight.current||!hasWorkspace||!/^[a-z0-9-]{3,48}$/.test(slug))return;
   inFlight.current=true;setBusy(true);setError("");setReport(null);
@@ -35,6 +61,13 @@ export default function MigrationInventory({hasWorkspace}:{hasWorkspace:boolean}
   <p className="migration-warning">El respaldo completo todavía no está verificado. Las coincidencias no prueban que todas las fuentes estén completas ni que el respaldo sea atómico.</p>
   <ul className="migration-sources">{report.sources.map(row=><li key={row.source}><span>{names[row.source]??row.source}</span><span className={"migration-state "+row.state}>{row.state==="stable"?"Coincidente · "+row.recordCount+" registros":row.state==="changed"?"Cambió durante la consulta":"No disponible"}</span></li>)}</ul>
   {report.plannerCloudState==="not-created"&&<p className="migration-warning">Seasonal Planner: el servidor confirmó que no existe todavía una copia cifrada en esta cuenta. Se preservarán las selecciones locales.</p>}{report.plannerCloudState==="record-found"&&report.sources.some(r=>r.source==="plannerCloud"&&r.state!=="stable")&&<p className="migration-warning">Seasonal Planner: existe un registro remoto, pero no se pudo verificar una lectura estable. No se sobrescribirá.</p>}<p>Las interacciones privadas y el inventario completo de archivos multimedia requieren una conexión de exportación adicional. No se interpretan como colecciones vacías.</p></section>}
+  <section className="migration-panel"><h2>Descargar respaldo cifrado</h2>
+  <p>Incluye las fuentes de datos y referencias de imágenes. No incluye originales de Cloudinary. No autoriza una migración.</p>
+  <label><input type="checkbox" checked={excludeMedia} disabled={busy||!!sealed} onChange={e=>setExcludeMedia(e.target.checked)}/> Acepto excluir los archivos multimedia originales.</label>
+  <button type="button" disabled={busy||!excludeMedia||!!sealed} onClick={()=>void prepare()}>Preparar respaldo cifrado</button>
+  {sealed&&<><p>Guardá esta clave de recuperación fuera de yojohan. No la compartas ni la pegues en un chat. No se guarda en el archivo.</p><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{sealed.recoveryCode}</code><label>Repetí la clave que guardaste<input type="password" autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label><button type="button" disabled={confirmation.trim()!==sealed.recoveryCode} onClick={download}>Descargar archivo cifrado</button><button type="button" onClick={()=>{setSealed(null);setConfirmation("");}}>Cancelar</button></>}
+  <h2>Verificar archivo descargado</h2><input type="file" accept=".json,application/json" disabled={busy} onChange={e=>setVerifyFile(e.target.files?.[0]??null)}/><label>Clave del respaldo<input type="password" autoComplete="off" disabled={busy} value={verifyCode} onChange={e=>setVerifyCode(e.target.value)}/></label><button type="button" disabled={busy||!verifyFile||!verifyCode.trim()} onClick={()=>void verify()}>Verificar sin restaurar</button><p role="status">{backupMessage}</p>
+  </section>
   </>}
  </main>;
 }
