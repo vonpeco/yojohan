@@ -79,3 +79,12 @@ test("legacy MAL node IDs merge across devices and never collapse duplicate reco
  await assert.rejects(rehearseMigration(await fixture({workspaceLocal:{...empty,externalEntries:[entry,entry]}})),/Duplicate/);
  await assert.rejects(rehearseMigration(await fixture({workspaceLocal:{...empty,externalEntries:[{node:{id:0}}]}})),/Invalid external anime/);
 });
+
+test("confirmed remote Planner absence preserves every local selection without implied deletion",async()=>{
+ const absence={version:0,record:null,state:"confirmed-absent"};
+ const plan=await rehearseMigration(await fixture({plannerCloud:absence,plannerLocal:{snapshots:[{scope:"workspace",value:{selections:{first:{watch:true},second:{watch:false}},baseline:{},version:0}}]}}));
+ assert.equal(plan.records.filter(r=>r.collection==="seasonalPlanner").length,2);
+ assert.equal(plan.sources.find(s=>s.source==="plannerCloud").state,"confirmedAbsent");
+ assert.equal(plan.readyForCutover,false);
+ await assert.rejects(rehearseMigration(await fixture({plannerCloud:{version:0,record:null}})),/Unsupported local\/cloud selections/);
+});
