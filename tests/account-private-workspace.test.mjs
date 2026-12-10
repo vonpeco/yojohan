@@ -273,3 +273,12 @@ test("Private editors start closed, retain typed text on collapse and save only 
  await save.onclick();assert.equal(calls.length,1);assert.equal(controls.hidden,false);assert.equal(input.value,"Unsaved private draft");assert.equal(save.disabled,true);
  dispose();assert.equal(toggle.onclick,null);
 });
+
+test("new Feed composer is capability gated and sends only text and revision",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:4,createFeed:async input=>{calls.push(input);const next=structuredClone(p);next.sections.feedPosts.unshift(row("new",{text:input.text,visibility:"private",draft:true}));return {ok:true,revision:5,projection:next};}}});
+ const composer=root.children[3].children.find(c=>c.className==="account-feed-composer");
+ const [toggle,controls]=composer.children;assert.equal(controls.hidden,true);toggle.onclick();
+ const [,input,save]=controls.children;input.value="New draft";await save.onclick();
+ assert.deepEqual(calls,[{text:"New draft",expectedRevision:4}]);assert.ok(root.textContent.includes("New draft"));assert.ok(root.textContent.includes("Borrador privado v5"));dispose();
+});
