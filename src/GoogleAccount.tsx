@@ -10,6 +10,21 @@ let clientPromise:Promise<SupabaseClient>|null=null;
 function getClient(){
  return clientPromise??=import("@supabase/supabase-js").then(({createClient})=>createClient(supabaseUrl,supabasePublishableKey,clientOptions(sessionStorage)));
 }
+export async function getVerifiedFeedSession(){
+ if(window.location.origin!==site||window.location.pathname!=="/yojohan/")throw Error("Account unavailable");
+ const client=await getClient();
+ const {data,error}=await client.auth.getSession();
+ if(error||!data.session)throw Error("Session unavailable");
+ const owner=data.session.user.id;
+ const {draftEditsEnabled}=await checkDestination(client.auth,fetch,{capabilities:true});
+ const getAccessToken=async()=>{
+  const {data,error}=await client.auth.getSession();
+  if(error||data.session?.user.id!==owner)throw Error("Session changed");
+  return data.session.access_token;
+ };
+ await getAccessToken();
+ return {owner,getAccessToken,draftEditsEnabled};
+}
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
  const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
