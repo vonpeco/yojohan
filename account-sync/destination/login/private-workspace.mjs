@@ -1,3 +1,4 @@
+import {classifyFeedMedia,mountFeedMedia} from "./feed-media-preview.mjs";
 import {findXPost,mountXFrame} from "./x-embed.mjs";
 import {buildAnimeCatalog,searchAnimeCatalog,safeAnimeCover} from "../anime-catalog.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../../src/rules.js";
@@ -94,7 +95,20 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     const heading=element("small",meta,"account-feed-meta");li.append(heading);
     if(typeof p.animeTitle==="string"&&p.animeTitle.trim())li.append(element("p",p.animeTitle+(Number.isSafeInteger(p.episode)&&p.episode>0?" · Episodio "+p.episode:""),"account-feed-anime"));
     if(Array.isArray(p.tags)&&p.tags.some(t=>typeof t==="string"&&t.trim()))li.append(element("small",p.tags.filter(t=>typeof t==="string"&&t.trim()).map(t=>"#"+t).join(" "),"account-feed-tags"));
-    if(p.media||(Array.isArray(p.gallery)&&p.gallery.length)||(Array.isArray(p.cloudGallery)&&p.cloudGallery.length))li.append(element("small","Multimedia importada · visualización pendiente","account-feed-media-note"));
+    const media=classifyFeedMedia(p);
+    if(media.protectedCount)li.append(element("small",media.protectedCount+" adjuntos protegidos · requieren recuperación autenticada","account-feed-media-note"));
+    if(media.unavailableCount)li.append(element("small",media.unavailableCount+" adjuntos sin vista previa segura","account-feed-media-note"));
+    if(media.available.length){
+     const group=element("div",undefined,"account-feed-media"),toggle=element("button","Mostrar multimedia ("+media.available.length+")"),frame=element("div",undefined,"account-feed-media-grid");toggle.type="button";toggle.setAttribute("aria-expanded","false");
+     let close=null;
+     toggle.onclick=()=>{
+      if(disposed||saving)return;
+      if(close){close();close=null;toggle.textContent="Mostrar multimedia ("+media.available.length+")";toggle.setAttribute("aria-expanded","false");return;}
+      close=mountFeedMedia(frame,media.available);toggle.textContent="Ocultar multimedia";toggle.setAttribute("aria-expanded","true");
+     };
+     mediaDisposers.push(()=>{close?.();close=null;});dynamicHandlers.push(toggle);
+     group.append(toggle,frame);li.append(group);
+    }
     const xPost=findXPost(p.text);
     if(xPost){
      const a=element("a","Abrir publicación en X","account-feed-link");a.href=xPost.url;a.target="_blank";a.rel="noopener noreferrer";li.append(a);
