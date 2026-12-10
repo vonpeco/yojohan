@@ -1,3 +1,4 @@
+import {findXPost,mountXFrame} from "./x-embed.mjs";
 import {buildAnimeCatalog,searchAnimeCatalog,safeAnimeCover} from "../anime-catalog.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../../src/rules.js";
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "../account-draft.mjs";
@@ -19,10 +20,11 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
  const list=()=>element("ol",undefined,"account-workspace-list");
  const nav=element("nav",undefined,"account-workspace-nav"),body=element("div",undefined,"account-workspace-body");
  nav.setAttribute("aria-label","Secciones privadas");
- const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
+ const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[],mediaDisposers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
  let selectedChallenge=null;
  function select(id){
   if(disposed||saving)return;
+  for(const dispose of mediaDisposers.splice(0))dispose();
   for(const b of dynamicHandlers.splice(0))b.onclick=null;
   body.replaceChildren();
   for(const [key,button] of buttons)button.setAttribute("aria-pressed",String(key===id));
@@ -79,9 +81,18 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     if(typeof p.animeTitle==="string"&&p.animeTitle.trim())li.append(element("p",p.animeTitle+(Number.isSafeInteger(p.episode)&&p.episode>0?" · Episodio "+p.episode:""),"account-feed-anime"));
     if(Array.isArray(p.tags)&&p.tags.some(t=>typeof t==="string"&&t.trim()))li.append(element("small",p.tags.filter(t=>typeof t==="string"&&t.trim()).map(t=>"#"+t).join(" "),"account-feed-tags"));
     if(p.media||(Array.isArray(p.gallery)&&p.gallery.length)||(Array.isArray(p.cloudGallery)&&p.cloudGallery.length))li.append(element("small","Multimedia importada · visualización pendiente","account-feed-media-note"));
-    if(typeof p.text==="string"){
-     const match=p.text.trim().match(/^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+(?:\?[^\s]*)?$/);
-     if(match){const a=element("a","Abrir publicación en X","account-feed-link");const u=new URL(match[0]);a.href="https://x.com"+u.pathname;a.target="_blank";a.rel="noopener noreferrer";li.append(a);}
+    const xPost=findXPost(p.text);
+    if(xPost){
+     const a=element("a","Abrir publicación en X","account-feed-link");a.href=xPost.url;a.target="_blank";a.rel="noopener noreferrer";li.append(a);
+     const group=element("div",undefined,"account-x-embed"),toggle=element("button","Mostrar publicación de X"),frame=element("div",undefined,"account-x-viewport");toggle.type="button";
+     let close=null;
+     toggle.onclick=()=>{
+      if(disposed||saving)return;
+      if(close){close();close=null;toggle.textContent="Mostrar publicación de X";return;}
+      close=mountXFrame(frame,xPost.id);toggle.textContent="Ocultar publicación de X";
+     };
+     mediaDisposers.push(()=>{close?.();close=null;});dynamicHandlers.push(toggle);
+     group.append(toggle,frame);li.append(group);
     }
     if(!editor?.saveFeed||typeof p.text!=="string"||!p.text.trim()||p.text.length>5000)continue;
     const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar texto"),status=element("small","");
@@ -144,10 +155,18 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     controls.append(input,save,status);li.append(controls);
    }
    body.append(items);
-  }else if(id==="askPeco"){
-   const items=list();
+   }else if(id==="askPeco"){
+   const items=list();items.className="account-workspace-list account-ask-list";
+   const filters=element("div",undefined,"account-ask-filters"),questionRows=[];
+   const states=[["all","Todas"],["pending","Pendientes"],["answered","Respondidas"],["archived","Archivadas"]];
+   let filter="all";const filterButtons=[];
+   for(const [value,title] of states){const b=element("button",title+(value==="all"?"":" · "+projection.sections.askPeco.filter(r=>r.payload.status===value).length));b.type="button";b.setAttribute("aria-pressed",String(value==="all"));filterButtons.push([value,b]);dynamicHandlers.push(b);filters.append(b);b.onclick=()=>{if(disposed||saving)return;filter=value;for(const [status,row] of questionRows)row.hidden=filter!=="all"&&filter!==status;for(const [id,button] of filterButtons)button.setAttribute("aria-pressed",String(id===filter));};}
    for(const r of projection.sections.askPeco){
-    const p=r.payload,li=row(items,label(p,r.id),[p.status,p.answer].filter(Boolean).join(" · "));
+    const p=r.payload,li=row(items,label(p,r.id),"");
+    li.className="account-workspace-row account-ask-card";questionRows.push([p.status,li]);
+    const date=typeof p.created_at==="string"&&Number.isFinite(Date.parse(p.created_at))?new Date(p.created_at).toLocaleDateString("es-AR"):"";
+    li.append(element("small",["Anónimo",date,({pending:"Pendiente",answered:"Respondida",archived:"Archivada"})[p.status]??p.status].filter(Boolean).join(" · "),"account-ask-meta"));
+    if(typeof p.answer==="string"&&p.answer.trim())li.append(element("p","Respuesta: "+p.answer,"account-ask-answer"));
     if(p.status!=="pending"||typeof p.question!=="string"||!p.question.trim())continue;
     const draft=projection.privateAskReplies?.[r.id]??"";
     if(!editor?.saveAsk){if(draft)li.append(element("p","Borrador privado: "+draft));continue;}
@@ -174,7 +193,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     };
     controls.append(input,save,status);li.append(controls);
    }
-   body.append(items);
+   body.append(items,filters);
   }else if(id==="other"){
    if(selectedChallenge!==null){
     const back=element("button","Volver a Challenges");back.type="button";dynamicHandlers.push(back);back.onclick=()=>{if(disposed||saving)return;selectedChallenge=null;select("challenges");};body.append(back);
@@ -410,5 +429,5 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
   root.replaceChildren(element("h3","Mi espacio privado"),note,nav,refreshControls,body);
  }else root.replaceChildren(element("h3","Mi espacio privado"),note,nav,body);
  select("feedPosts");
- return ()=>{disposed=true;refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
+ return ()=>{disposed=true;for(const dispose of mediaDisposers.splice(0))dispose();refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
 }

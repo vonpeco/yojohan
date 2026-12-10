@@ -250,3 +250,14 @@ test("Seasonal cards display imported format, episodes and opt-in allowlisted co
  const card=root.children[3].children[0].children[0],frame=card.children.find(c=>c.className==="account-seasonal-cover"),show=card.children.find(c=>c.textContent==="Ver portada");
  assert.ok(card.textContent.includes("TV · 12 episodios · Leftover"));assert.equal(frame.children.length,0);show.onclick();assert.equal(frame.children.length,1);assert.equal(frame.children[0].referrerPolicy,"no-referrer");assert.deepEqual(p,before);dispose();
 });
+
+test("Ask filters retain private drafts and hide other statuses without changing records",()=>{
+ const root=rootFixture(),p=projection();
+ p.sections.askPeco[0].payload.status="pending";p.sections.askPeco.push(row("answered",{status:"answered",question:"Question 2",answer:"Answer"}));
+ const before=structuredClone(p),dispose=mountPrivateWorkspace(root,p);
+ root.children[2].children.find(b=>b.textContent.startsWith("Ask Peco")).onclick();
+ const [items,filters]=root.children[3].children;
+ filters.children.find(b=>b.textContent.startsWith("Pendientes")).onclick();
+ assert.equal(items.children[0].hidden,false);assert.equal(items.children[1].hidden,true);
+ filters.children.find(b=>b.textContent==="Todas").onclick();assert.equal(items.children[1].hidden,false);assert.deepEqual(p,before);dispose();
+});
