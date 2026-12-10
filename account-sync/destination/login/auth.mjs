@@ -11,3 +11,9 @@ export async function checkDestination(auth,fetcher=fetch,{capabilities=false}={
  if(result.userId!==data.user.id||result.destination!==destination)throw Error("El destino no coincide.");
  return capabilities?{draftEditsEnabled:result.draftEditsEnabled===true}:true;
 }
+
+export const appReturnKey="yojohan-account-return-to-original-v1";
+export const supabaseUrl="https://lqkgpctqfhlsdkcpftci.supabase.co",supabasePublishableKey="sb_publishable_mB7Rm-Z9fcW-koizK2n-_w_ZANXFw-8";
+export function consumeAppReturn(storage){
+ try{const requested=storage.getItem(appReturnKey)==="1";storage.removeItem(appReturnKey);return requested;}catch{return false;}
+}
