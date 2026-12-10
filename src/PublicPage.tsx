@@ -111,6 +111,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const identity = <header className="public-identity">
     <div className="brand"><Brand /></div>
     <p lang="en">{BRAND_TAGLINE}</p>
+    {window.location.origin==="https://vonpeco.github.io"&&window.location.pathname==="/yojohan/"&&<a className="account-entry-link" href="/yojohan/account/">Mi cuenta</a>}
   </header>;
 
   if (loading) return <main className="public-shell">
