@@ -325,3 +325,5 @@
  .sidebar .nav svg{width:25px;height:25px}
  .sidebar .nav.active{border-color:var(--accent);box-shadow:none}
 }
+
+.account-entry-link{display:inline-flex;align-items:center;align-self:flex-start;color:#b6a0ef;font-size:.8rem;text-decoration:none;padding:4px 0}.account-entry-link:hover{text-decoration:underline}.account-entry-link:focus-visible{outline:2px solid #b6a0ef;outline-offset:3px}.public-identity .account-entry-link{margin-left:auto;white-space:nowrap}

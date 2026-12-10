@@ -1225,6 +1225,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
         <Brand />
       </a>
       <div className="side-label">ESPACIO DE TRABAJO</div>
+      {window.location.origin==="https://vonpeco.github.io"&&<a className="account-entry-link" href="/yojohan/account/">Mi cuenta</a>}
       <ResponsiveNavigation items={sections.map(({name,Icon})=>({id:name,Icon,label:name==="Seasonal"?"Seasonal Planner":name,primary:({"Anime Feed":1,Challenges:2,Schedule:3,"Ask Peco":4} as Partial<Record<Section,number>>)[name]}))} active={active} onSelect={setActive}/>
       <div className="profile"><div className="avatar">V</div><div><b>VonPeco</b><small>MyAnimeList</small></div><span className="online"/></div>
     </aside>
