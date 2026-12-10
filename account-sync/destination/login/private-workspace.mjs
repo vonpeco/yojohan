@@ -1,6 +1,7 @@
 import {buildAnimeCatalog,searchAnimeCatalog} from "../anime-catalog.mjs";
+import {evaluateAutomaticRule,evaluateMixedRule} from "../../../src/rules.js";
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "../account-draft.mjs";
-// In-memory, read-only account UI. No legacy storage, network calls, or mutations.
+// Private account UI. MAL refresh is explicit, in-memory, and read-only.
 export function animeLabel(item){
  const title=typeof item?.title==="string"?item.title.trim():"";
  return title||(Number.isSafeInteger(item?.id)&&item.id>0?"Anime MAL #"+item.id:"Título no disponible");
@@ -11,8 +12,8 @@ export function workspaceTabs(projection){
  if(projection?.readOnly!==true)throw Error("Read-only projection required");
  return tabs.map(([id,title])=>({id,title,count:id==="seasonalPlanner"?Object.keys(projection.workspace.seasonalPlanner).length:id==="other"?null:projection.sections[id].length}));
 }
-export function mountPrivateWorkspace(root,projection,{editor=null}={}){
- const doc=root.ownerDocument,catalog=buildAnimeCatalog(projection);
+export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=null}={}){
+ const doc=root.ownerDocument;let catalog=buildAnimeCatalog(projection),liveEntries=null,refreshController=null;
  const element=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const row=(list,title,detail)=>{const li=element("li",undefined,"account-workspace-row");li.append(element("strong",title));if(detail)li.append(element("small",detail));list.append(li);return li;};
  const list=()=>element("ol",undefined,"account-workspace-list");
@@ -182,7 +183,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
        for(const b of resultHandlers)b.onclick=null;
        resultHandlers=[];results.replaceChildren();
        const matches=searchAnimeCatalog(catalog,search.value);
-       if(!matches.length){results.append(element("small","Sin coincidencias en la copia importada. Podés introducir el ID MAL manualmente."));return;}
+       if(!matches.length){results.append(element("small","Sin coincidencias en el catálogo disponible. Podés introducir el ID MAL manualmente."));return;}
        for(const anime of matches){
         const result=element("div",undefined,"account-anime-result"),add=element("button","Agregar "+anime.title);
         add.type="button";add.disabled=blocked;add.setAttribute("aria-label","Agregar "+anime.title+" (MAL #"+anime.id+")");
@@ -202,7 +203,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
         };resultHandlers.push(add);dynamicHandlers.push(add);result.append(add);results.append(result);
        }
       };
-      if(catalog.length){controls.append(element("small","Buscar en los títulos importados"),search,find,results);}
+      if(catalog.length||loadCatalog){controls.append(element("small",loadCatalog?"Buscar en el catálogo importado o actualizado":"Buscar en los títulos importados"),search,find,results);}
       li.append(controls);
      }
      const challenge=projection.sections.challenges.find(r=>r.id===p.challengeId)?.payload;
@@ -228,7 +229,22 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
        }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
        finally{saving=false;if(!disposed){save.disabled=reopen.disabled=manual.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
       };
-      save.onclick=()=>submit(true);reopen.onclick=()=>submit(false);controls.append(save);if(ruleCheck)controls.append(reopen);controls.append(status);li.append(controls);
+      save.onclick=()=>submit(true);reopen.onclick=()=>submit(false);controls.append(save);if(ruleCheck)controls.append(reopen);controls.append(status);
+      if(loadCatalog){
+       const preview=element("button","Comprobar con MAL actualizado (vista previa)"),previewStatus=element("small","");
+       preview.type="button";previewStatus.setAttribute("role","status");dynamicHandlers.push(preview);
+       preview.onclick=()=>{
+        if(disposed||saving||blocked)return;
+        if(!liveEntries){previewStatus.textContent="Actualizá primero el catálogo MAL.";return;}
+        const rule={id:c.id,name:c.title,mode:c.validationMode,logic:c.automaticRule};
+        const entries=[...liveEntries,...(projection.workspace.externalEntries??[]).filter(entry=>!liveEntries.some(live=>live.node.id===entry.node?.id))];
+        const dates=projection.workspace.dateOverrides??{};
+        try{const r=c.validationMode==="mixed"?evaluateMixedRule(rule,c.assignedAnimeIds,{manualConfirmed:manual.checked===true},entries,dates):evaluateAutomaticRule(rule,c.assignedAnimeIds,entries,dates);
+         previewStatus.textContent="Vista previa sin guardar · "+r.status+" · "+r.message;
+        }catch{previewStatus.textContent="No se pudo comprobar esta regla.";}
+       };controls.append(preview,previewStatus);
+      }
+      li.append(controls);
      }
      const confirmedHere=projection.privateManualConfirmations?.some(v=>v.packId===pack.id&&v.id===c.id)===true;
      if(editor?.saveManualValidation&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&(confirmedHere||canConfirmManualCriterion(c,challenge))){
@@ -333,7 +349,25 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
  for(const tab of workspaceTabs(projection)){
   const b=element("button",tab.title+(tab.count===null?"":" · "+tab.count));b.type="button";b.onclick=()=>select(tab.id);buttons.set(tab.id,b);nav.append(b);
  }
- root.replaceChildren(element("h3","Mi espacio privado"),note,nav,body);
+ const refreshControls=element("div",undefined,"account-draft-controls");
+ const refresh=element("button","Actualizar catálogo MAL"),refreshStatus=element("small","Catálogo importado · actualización opcional");
+ refresh.type="button";refreshStatus.setAttribute("role","status");refreshControls.append(refresh,refreshStatus);
+ if(loadCatalog){
+  refresh.onclick=async()=>{
+   if(disposed||saving||refreshController)return;
+   const controller=new AbortController();refreshController=controller;refresh.disabled=true;refreshStatus.textContent="Consultando MAL en modo lectura…";
+   const timeout=setTimeout(()=>controller.abort(),45000);
+   try{
+    const entries=await loadCatalog({signal:controller.signal});
+    if(disposed||controller.signal.aborted)return;
+    const merged=buildAnimeCatalog(projection,entries);
+    liveEntries=entries;catalog=merged;
+    refreshStatus.textContent=entries.length+" animes de MAL · "+new Date().toLocaleString("es-AR")+" · solo esta sesión";
+   }catch{if(!disposed)refreshStatus.textContent="No se pudo actualizar MAL. Conservamos el catálogo disponible.";}
+   finally{clearTimeout(timeout);refreshController=null;if(!disposed){refresh.disabled=false;if(controller.signal.aborted)refreshStatus.textContent="Consulta cancelada o agotada. Conservamos el catálogo disponible.";}}
+  };
+  root.replaceChildren(element("h3","Mi espacio privado"),note,nav,refreshControls,body);
+ }else root.replaceChildren(element("h3","Mi espacio privado"),note,nav,body);
  select("feedPosts");
- return ()=>{disposed=true;for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
+ return ()=>{disposed=true;refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
 }
