@@ -46,3 +46,19 @@ main:has(#account-order-view .account-workspace-nav)>section:first-of-type a{fon
  #owner-panel .account-workspace-nav button{text-align:center;font-size:.73rem;padding:8px 3px;min-height:34px}
  #account-order-view>.account-draft-controls{grid-template-columns:minmax(0,1fr)}
 }
+
+.account-stack-card,.account-challenge-card{background:#1a1625;border:1px solid #443b54;border-radius:10px;padding:12px;margin:0 0 10px}
+.account-challenge-card{grid-template-columns:minmax(0,1fr);gap:6px}
+.account-challenge-card:before{display:none}
+.account-challenge-card>small,.account-challenge-card>.account-draft-controls{grid-column:1}
+.account-challenge-card>strong,.account-stack-card>h4{color:#d8c9ff;font-size:1rem}
+.account-challenge-progress{display:grid;gap:6px}
+.account-challenge-progress>small{grid-column:1}
+#owner-panel .account-challenge-progress button,#owner-panel .account-stack-card>button{background:#292238;color:#d8c9ff;border:1px solid #66557c;padding:8px;font-size:.8rem}
+.account-challenge-progress progress,.account-stack-card progress{display:block;width:100%;height:7px;border:0;accent-color:#b6a0ef;border-radius:5px;overflow:hidden}
+.account-cover-mosaic{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0}
+.account-cover-mosaic:empty{display:none}
+.account-cover-mosaic img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:4px}
+.account-stack-items .account-workspace-row{padding:8px 0}
+.account-stack-card>small{color:#c5bdce;font-size:.8rem}
+@media(min-width:681px){.account-workspace-body:has(>.account-stack-card){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.account-stack-card{min-width:0;margin:0}}

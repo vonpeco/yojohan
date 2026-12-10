@@ -209,3 +209,26 @@ test("MAL refresh is aborted when the workspace is disposed",async()=>{
  const dispose=mountPrivateWorkspace(root,p,{loadCatalog:({signal})=>new Promise((resolve,reject)=>{captured=signal;signal.addEventListener("abort",()=>reject(Error("aborted")));})});
  const pending=root.children[3].children[0].onclick();assert.equal(captured.aborted,false);dispose();await pending;assert.equal(captured.aborted,true);assert.equal(root.children.length,0);
 });
+
+test("Stack cards retain item order and disclose imported progress with opt-in safe covers",()=>{
+ const root=rootFixture(),p=projection();
+ Object.assign(p.sections.stacks[0].payload.items[0],{completed:true,image:"https://cdn.myanimelist.net/images/anime/1/2.jpg"});
+ Object.assign(p.sections.stacks[0].payload.items[1],{completed:false,image:"https://untrusted.example/images/anime/1.jpg"});
+ const before=structuredClone(p),dispose=mountPrivateWorkspace(root,p);
+ root.children[2].children.find(b=>b.textContent.startsWith("Stacks")).onclick();
+ const card=root.children[3].children[0],progress=card.children.find(c=>c.tag==="progress"),mosaic=card.children.find(c=>c.className==="account-cover-mosaic"),show=card.children.find(c=>c.textContent==="Ver portadas");
+ assert.equal(progress.value,1);assert.equal(progress.max,2);assert.equal(mosaic.children.length,0);
+ show.onclick();assert.equal(mosaic.children.length,1);assert.equal(mosaic.children[0].referrerPolicy,"no-referrer");assert.equal(mosaic.children[0].alt,"Zeta");
+ assert.ok(card.textContent.includes("1/2 vistos"));assert.deepEqual(p,before);dispose();
+});
+test("Challenge cards show only their own active criteria and open scoped detail",()=>{
+ const root=rootFixture(),p=projection();p.sections.challenges.push(row("d",{name:"Other challenge"}));
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.criteriaPacks=[row("p1",{title:"First pack",challengeId:"c",criteria:[{id:"one",title:"First criterion",status:"completed"},{id:"two",title:"Second criterion",status:"not_started"},{id:"old",title:"Retired",status:"completed",retired:true}]}),row("p2",{title:"Other pack",challengeId:"d",criteria:[{id:"three",title:"Other criterion",status:"completed"}]})];
+ const dispose=mountPrivateWorkspace(root,p);
+ root.children[2].children.find(b=>b.textContent.startsWith("Challenges")).onclick();
+ const card=root.children[3].children[0].children[0],detail=card.children.find(c=>c.className==="account-challenge-progress");
+ assert.equal(detail.children[1].max,2);assert.equal(detail.children[1].value,1);detail.children[2].onclick();
+ assert.ok(root.children[3].textContent.includes("First criterion"));assert.ok(!root.children[3].textContent.includes("Other criterion"));
+ root.children[3].children[0].onclick();assert.ok(root.children[3].textContent.includes("AWC 2026"));dispose();
+});

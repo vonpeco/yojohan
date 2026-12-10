@@ -1,4 +1,4 @@
-import {buildAnimeCatalog,searchAnimeCatalog} from "../anime-catalog.mjs";
+import {buildAnimeCatalog,searchAnimeCatalog,safeAnimeCover} from "../anime-catalog.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../../src/rules.js";
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "../account-draft.mjs";
 // Private account UI. MAL refresh is explicit, in-memory, and read-only.
@@ -20,6 +20,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
  const nav=element("nav",undefined,"account-workspace-nav"),body=element("div",undefined,"account-workspace-body");
  nav.setAttribute("aria-label","Secciones privadas");
  const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
+ let selectedChallenge=null;
  function select(id){
   if(disposed||saving)return;
   for(const b of dynamicHandlers.splice(0))b.onclick=null;
@@ -27,11 +28,20 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
   for(const [key,button] of buttons)button.setAttribute("aria-pressed",String(key===id));
   if(id==="stacks"){
    for(const {id:stackId,payload:p} of projection.sections.stacks){
-    const card=element("article",undefined,"account-stack");
+    const card=element("article",undefined,"account-stack account-stack-card");
     card.append(element("h4",label(p,stackId)),element("p",p.items.length+" animes","note"));
     if(p.description)card.append(element("p",p.description));
-    const items=list();
-    for(const item of p.items)row(items,animeLabel(item),[item.format,item.year,item.completed===true?"Visto":null,item.note].filter(Boolean).join(" · "));
+    const known=p.items.filter(a=>typeof a.completed==="boolean"),completed=known.filter(a=>a.completed).length;
+    if(p.items.length&&known.length===p.items.length){
+     const progress=element("progress");progress.max=p.items.length;progress.value=completed;progress.setAttribute("aria-label","Progreso importado de "+label(p,stackId));card.append(element("small",completed+"/"+p.items.length+" vistos · "+Math.round(completed/p.items.length*100)+"% (importado)"),progress);
+    }
+    const covers=p.items.slice(0,4).map(a=>({title:animeLabel(a),url:safeAnimeCover(a.image)||catalog.find(item=>item.id===a.id)?.image})).filter(a=>a.url);
+    if(covers.length){
+     const mosaic=element("div",undefined,"account-cover-mosaic"),show=element("button","Ver portadas");
+     show.type="button";dynamicHandlers.push(show);show.onclick=()=>{if(disposed||!show.onclick)return;for(const a of covers){const image=element("img");image.alt=a.title;image.referrerPolicy="no-referrer";image.loading="lazy";image.src=a.url;mosaic.append(image);}show.disabled=true;show.onclick=null;};card.append(show,mosaic);
+    }
+    const items=list();items.className="account-workspace-list account-stack-items";
+    for(const item of p.items)row(items,animeLabel(item),[item.format,item.year,item.completed===true?"Visto":item.completed===false?"Pendiente":null,item.note].filter(Boolean).join(" · "));
     if(editor?.saveStack&&typeof p.title==="string"&&typeof p.description==="string"){
      const controls=element("div",undefined,"account-draft-controls"),title=element("input"),description=element("textarea"),save=element("button","Guardar Stack"),status=element("small","");
      title.value=p.title;title.maxLength=200;title.setAttribute("aria-label","Título del Stack "+p.title);title.setAttribute("autocomplete","off");
@@ -147,7 +157,11 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
    }
    body.append(items);
   }else if(id==="other"){
+   if(selectedChallenge!==null){
+    const back=element("button","Volver a Challenges");back.type="button";dynamicHandlers.push(back);back.onclick=()=>{if(disposed||saving)return;selectedChallenge=null;select("challenges");};body.append(back);
+   }
    for(const pack of projection.sections.criteriaPacks??[]){
+    if(selectedChallenge!==null&&pack.payload.challengeId!==selectedChallenge)continue;
     const p=pack.payload;if(!Array.isArray(p.criteria))continue;
     body.append(element("h4",label(p,pack.id)+" · Consignas"));
     const items=list();
@@ -293,6 +307,14 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
    const items=list();
    for(const r of projection.sections.challenges){
     const li=row(items,typeof r.payload.name==="string"?r.payload.name:label(r.payload,r.id),[r.payload.year,r.payload.status].filter(Boolean).join(" · "));
+    li.className="account-workspace-row account-challenge-card";
+    const criteria=(projection.sections.criteriaPacks??[]).filter(pack=>pack.payload.challengeId===r.id).flatMap(pack=>Array.isArray(pack.payload.criteria)?pack.payload.criteria:[]).filter(c=>c&&c.retired!==true);
+    if(criteria.length){
+     const done=criteria.filter(c=>c.status==="completed").length,progress=element("progress"),open=element("button","Ver consignas");
+     progress.max=criteria.length;progress.value=done;progress.setAttribute("aria-label","Progreso de consignas de "+label(r.payload,r.id));
+     const detail=element("div",undefined,"account-challenge-progress");detail.append(element("small",done+"/"+criteria.length+" consignas completadas"),progress,open);li.append(detail);
+     open.type="button";dynamicHandlers.push(open);open.onclick=()=>{if(disposed||saving)return;selectedChallenge=r.id;select("other");};
+    }
     if(editor?.saveOrder){
      const ids=projection.sections.challenges.map(c=>c.id),index=ids.indexOf(r.id);
      const orderControls=element("div",undefined,"account-draft-controls"),up=element("button","Subir"),down=element("button","Bajar"),orderStatus=element("small","");
@@ -347,7 +369,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
   if(!body.children.length||!body.textContent.trim())body.append(element("p","No hay registros en esta sección."));
  }
  for(const tab of workspaceTabs(projection)){
-  const b=element("button",tab.title+(tab.count===null?"":" · "+tab.count));b.type="button";b.onclick=()=>select(tab.id);buttons.set(tab.id,b);nav.append(b);
+  const b=element("button",tab.title+(tab.count===null?"":" · "+tab.count));b.type="button";b.onclick=()=>{if(disposed||saving)return;selectedChallenge=null;select(tab.id);};buttons.set(tab.id,b);nav.append(b);
  }
  const refreshControls=element("div",undefined,"account-draft-controls");
  const refresh=element("button","Actualizar catálogo MAL"),refreshStatus=element("small","Catálogo importado · actualización opcional");
