@@ -15,10 +15,10 @@ test("locked adapter never attempts account requests or edits",async()=>{
  await assert.rejects(api.save({text:"draft",expectedRevision:0}),/Editing unavailable/);api.lock();
  await assert.rejects(api.unlock("code"),/locked/);await assert.rejects(api.save({text:"draft",expectedRevision:0}),/locked/);assert.equal(calls,0);
 });
-test("original page retains public timeline and gated private view uses same component without public API props",()=>{
+test("original page renders only the existing Feed while private adapter remains isolated for recovery",()=>{
  const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const page=read("src/PublicPage.tsx"),view=read("src/OriginalAccountFeed.tsx"),timeline=read("src/AnimeFeed.tsx");
- assert.ok(page.includes("account.verified&&!postId?OriginalAccountFeed:Fragment"));
+ assert.ok(!page.includes("OriginalAccountFeed"));assert.ok(!page.includes("FeedWrapper"));assert.equal((page.match(/<FeedTimeline /g)||[]).length,1);assert.ok(page.includes("(!account.enabled||account.verified)&&composer"));
  assert.ok(page.includes("<FeedTimeline streamlined likesApi={API} slug={slug}"));
  assert.ok(view.includes("<FeedTimeline streamlined privateAccount posts={snapshot.posts}"));
  assert.ok(!view.includes("likesApi="));assert.ok(!view.includes("localStorage"));
