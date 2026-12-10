@@ -1,3 +1,4 @@
+import {buildAnimeCatalog,searchAnimeCatalog} from "../anime-catalog.mjs";
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "../account-draft.mjs";
 // In-memory, read-only account UI. No legacy storage, network calls, or mutations.
 export function animeLabel(item){
@@ -11,7 +12,7 @@ export function workspaceTabs(projection){
  return tabs.map(([id,title])=>({id,title,count:id==="seasonalPlanner"?Object.keys(projection.workspace.seasonalPlanner).length:id==="other"?null:projection.sections[id].length}));
 }
 export function mountPrivateWorkspace(root,projection,{editor=null}={}){
- const doc=root.ownerDocument;
+ const doc=root.ownerDocument,catalog=buildAnimeCatalog(projection);
  const element=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const row=(list,title,detail)=>{const li=element("li",undefined,"account-workspace-row");li.append(element("strong",title));if(detail)li.append(element("small",detail));list.append(li);return li;};
  const list=()=>element("ol",undefined,"account-workspace-list");
@@ -172,7 +173,37 @@ export function mountPrivateWorkspace(root,projection,{editor=null}={}){
         note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
        }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
        finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
-      };controls.append(input,save,status);li.append(controls);
+      };controls.append(input,save,status);
+      const search=element("input"),find=element("button","Buscar anime"),results=element("div",undefined,"account-anime-results");
+      search.setAttribute("aria-label","Buscar anime para "+label(c,c.id));search.setAttribute("placeholder","Título, ID o enlace MAL");search.setAttribute("autocomplete","off");find.type="button";find.disabled=search.disabled=blocked;dynamicHandlers.push(find);
+      let resultHandlers=[];
+      find.onclick=()=>{
+       if(disposed||saving||blocked)return;
+       for(const b of resultHandlers)b.onclick=null;
+       resultHandlers=[];results.replaceChildren();
+       const matches=searchAnimeCatalog(catalog,search.value);
+       if(!matches.length){results.append(element("small","Sin coincidencias en la copia importada. Podés introducir el ID MAL manualmente."));return;}
+       for(const anime of matches){
+        const result=element("div",undefined,"account-anime-result"),add=element("button","Agregar "+anime.title);
+        add.type="button";add.disabled=blocked;add.setAttribute("aria-label","Agregar "+anime.title+" (MAL #"+anime.id+")");
+        result.append(element("strong",anime.title),element("small",["MAL #"+anime.id,anime.format,anime.year].filter(Boolean).join(" · ")));
+        if(anime.image){
+         const cover=element("button","Ver portada");cover.type="button";
+         cover.onclick=()=>{if(disposed||saving||blocked||!cover.onclick)return;const img=element("img");img.src=anime.image;img.alt="Portada de "+anime.title;img.width=56;img.height=80;img.loading="lazy";img.referrerPolicy="no-referrer";result.append(img);cover.disabled=true;cover.onclick=null;};resultHandlers.push(cover);dynamicHandlers.push(cover);result.append(cover);
+        }
+        add.onclick=()=>{
+         if(disposed||saving||blocked)return;
+         const tokens=input.value.trim()?input.value.trim().split(/[,\s]+/):[];
+         if(tokens.some(t=>!/^\d+$/.test(t)||!Number.isSafeInteger(Number(t))||Number(t)<=0)){status.textContent="Revisá primero los IDs MAL introducidos.";return;}
+         const ids=tokens.map(Number);
+         if(ids.includes(anime.id)){status.textContent="Este anime ya está en la selección.";return;}
+         if(ids.length>=500){status.textContent="Máximo 500 IDs.";return;}
+         input.value=[...ids,anime.id].join(", ");status.textContent="Anime añadido a la selección. Guardá para aplicar el cambio.";
+        };resultHandlers.push(add);dynamicHandlers.push(add);result.append(add);results.append(result);
+       }
+      };
+      if(catalog.length){controls.append(element("small","Buscar en los títulos importados"),search,find,results);}
+      li.append(controls);
      }
      const challenge=projection.sections.challenges.find(r=>r.id===p.challengeId)?.payload;
      const ruleCheck=projection.privateRuleValidations?.find(v=>v.packId===pack.id&&v.id===c.id);
