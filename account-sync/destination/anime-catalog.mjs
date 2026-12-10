@@ -3,7 +3,7 @@ export function safeAnimeCover(value){
  if(typeof value!=="string")return "";
  try{const u=new URL(value);return u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password&&!u.port&&u.pathname.startsWith("/images/anime/")&&!u.search&&!u.hash?u.href:"";}catch{return "";}
 }
-export function buildAnimeCatalog(projection){
+export function buildAnimeCatalog(projection,liveEntries=[]){
  const index=new Map();
  const add=(id,title,image,format,year,aliases=[])=>{
   if(!Number.isSafeInteger(id)||id<=0)return;
@@ -11,7 +11,7 @@ export function buildAnimeCatalog(projection){
   const titles=[...new Set([...(old?.aliases??[]),text,...aliases.filter(a=>typeof a==="string")].filter(Boolean))];
   index.set(id,{id,title:old?.title||text,image:old?.image||cover,format:old?.format||(typeof format==="string"?format:""),year:old?.year||(Number.isSafeInteger(year)&&year>0?year:null),aliases:titles});
  };
- for(const entry of projection?.workspace?.externalEntries??[]){
+ for(const entry of [...liveEntries,...(projection?.workspace?.externalEntries??[])]){
   const n=entry?.node;if(!n)continue;
   add(n.id,n.title,n.main_picture?.medium??n.main_picture?.large,n.media_type??n.type,n.start_season?.year??(typeof n.start_date==="string"?Number(n.start_date.slice(0,4)):null),[n.alternative_titles?.en,n.alternative_titles?.ja,...(Array.isArray(n.alternative_titles?.synonyms)?n.alternative_titles.synonyms:[])]);
  }
