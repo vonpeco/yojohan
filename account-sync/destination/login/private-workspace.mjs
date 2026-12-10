@@ -146,6 +146,29 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     controls.append(input,save,status);foldEditor(li,controls,"Editar publicación");
    }
    body.append(items);
+   if(editor?.createFeed){
+    const composer=element("div",undefined,"account-feed-composer"),controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar borrador privado"),status=element("small","");
+    input.maxLength=5000;input.rows=4;input.setAttribute("aria-label","Nueva publicación privada");input.placeholder="Qué estás viendo?";
+    save.type="button";save.disabled=input.disabled=blocked;status.setAttribute("role","status");dynamicHandlers.push(save);
+    save.onclick=async()=>{
+     if(disposed||saving||blocked)return;
+     const text=input.value;
+     if(!text.trim()||text.length>5000){status.textContent="Escribí un texto de hasta 5000 caracteres.";return;}
+     saving=true;save.disabled=input.disabled=true;status.textContent="Guardando borrador cifrado…";
+     for(const b of buttons.values())b.disabled=true;
+     try{
+      const result=await editor.createFeed({text,expectedRevision:revision});
+      if(disposed)return;
+      if(result?.conflict){blocked=true;status.textContent="Hay una versión más reciente. Copiá el texto y volvé a Leer espacio desde mi cuenta.";return;}
+      if(result?.ok!==true||result.projection?.readOnly!==true)throw Error("Unconfirmed save");
+      projection=result.projection;revision=result.revision;note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";
+      buttons.get("feedPosts").textContent="Feed · "+projection.sections.feedPosts.length;
+      saving=false;select("feedPosts");
+     }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Conservá tu texto y volvé a Leer espacio desde mi cuenta antes de reintentar.";}}
+     finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
+    };
+    controls.append(element("small","Solo para vos. No se publica en el Feed público."),input,save,status);foldEditor(composer,controls,"Nueva publicación");body.append(composer);
+   }
   }else if(id==="seasonalPlanner"){
    const items=list();items.className="account-workspace-list account-seasonal-grid";
    const choices={planning:"Plan to Watch",considering:"Considering",skipping:"Not Interested"};
