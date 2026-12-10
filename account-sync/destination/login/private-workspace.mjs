@@ -1,3 +1,4 @@
+import {protectedAttachments,readProtectedAttachment} from "./protected-media.mjs";
 import {classifyFeedMedia,mountFeedMedia} from "./feed-media-preview.mjs";
 import {findXPost,mountXFrame} from "./x-embed.mjs";
 import {buildAnimeCatalog,searchAnimeCatalog,safeAnimeCover} from "../anime-catalog.mjs";
@@ -96,7 +97,32 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     if(typeof p.animeTitle==="string"&&p.animeTitle.trim())li.append(element("p",p.animeTitle+(Number.isSafeInteger(p.episode)&&p.episode>0?" · Episodio "+p.episode:""),"account-feed-anime"));
     if(Array.isArray(p.tags)&&p.tags.some(t=>typeof t==="string"&&t.trim()))li.append(element("small",p.tags.filter(t=>typeof t==="string"&&t.trim()).map(t=>"#"+t).join(" "),"account-feed-tags"));
     const media=classifyFeedMedia(p);
-    if(media.protectedCount)li.append(element("small",media.protectedCount+" adjuntos protegidos · requieren recuperación autenticada","account-feed-media-note"));
+    if(media.protectedCount){
+     const attachments=protectedAttachments(p),group=element("div",undefined,"account-feed-media"),toggle=element("button","Recuperar imágenes protegidas"),frame=element("div",undefined,"account-feed-media-grid"),status=element("small",media.protectedCount+" adjuntos protegidos · lectura desde el navegador original","account-feed-media-note");
+     status.setAttribute("role","status");toggle.type="button";toggle.disabled=!attachments.length;toggle.setAttribute("aria-expanded","false");
+     let controller=null,urls=[],opened=false;
+     const clear=()=>{controller?.abort();controller=null;for(const url of urls)URL.revokeObjectURL(url);urls=[];frame.replaceChildren();opened=false;};
+     toggle.onclick=async()=>{
+      if(disposed||saving)return;
+      if(opened){clear();toggle.textContent="Recuperar imágenes protegidas";toggle.setAttribute("aria-expanded","false");status.textContent="Imágenes ocultas";return;}
+      opened=true;const current=new AbortController();controller=current;
+      toggle.textContent="Ocultar imágenes protegidas";toggle.setAttribute("aria-expanded","true");status.textContent="Leyendo adjuntos protegidos…";
+      const timeout=setTimeout(()=>current.abort(),45000);let loaded=0;
+      try{
+       for(const image of attachments){
+        if(current.signal.aborted||controller!==current)break;
+        try{
+         const blob=await readProtectedAttachment(image,{location:doc.defaultView.location,storage:doc.defaultView.localStorage,signal:current.signal});
+         if(disposed||controller!==current||current.signal.aborted)break;
+         const url=URL.createObjectURL(blob);urls.push(url);
+         const card=element("div",undefined,"account-media-item"),img=element("img");img.alt="Imagen protegida";img.src=url;card.append(img);frame.append(card);loaded++;
+        }catch{if(current.signal.aborted)break;}
+       }
+       if(!disposed&&controller===current)status.textContent=loaded+" de "+media.protectedCount+" adjuntos recuperados en esta sesión"+(loaded<media.protectedCount?" · faltan archivos o acceso al espacio anterior":"");
+      }finally{clearTimeout(timeout);}
+     };
+     mediaDisposers.push(clear);dynamicHandlers.push(toggle);group.append(toggle,status,frame);li.append(group);
+    }
     if(media.unavailableCount)li.append(element("small",media.unavailableCount+" adjuntos sin vista previa segura","account-feed-media-note"));
     if(media.available.length){
      const group=element("div",undefined,"account-feed-media"),toggle=element("button","Mostrar multimedia ("+media.available.length+")"),frame=element("div",undefined,"account-feed-media-grid");toggle.type="button";toggle.setAttribute("aria-expanded","false");
