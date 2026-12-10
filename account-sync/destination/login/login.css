@@ -85,3 +85,19 @@ main:has(#account-order-view .account-workspace-nav)>section:first-of-type a{fon
 #owner-panel .account-seasonal-cover-toggle{background:#292238;color:#d8c9ff;border:1px solid #66557c;padding:6px;font-size:.75rem}
 @media(max-width:900px){.account-seasonal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:350px){.account-seasonal-grid{grid-template-columns:minmax(0,1fr)}}
+
+.account-x-embed{order:5;min-width:0;max-width:412.5px}
+.account-x-viewport{overflow:hidden;max-width:100%;border-radius:10px}
+.account-x-viewport:empty{display:none}
+.account-x-viewport iframe{border:0;display:block;transform-origin:top left;max-width:none}
+#owner-panel .account-x-embed>button{background:#292238;border:1px solid #66557c;color:#d8c9ff;font-size:.8rem;padding:8px}
+.account-workspace-body:has(>.account-ask-filters){display:flex;flex-direction:column;gap:10px}
+.account-ask-filters{order:-1;display:flex;gap:5px;flex-wrap:wrap}
+#owner-panel .account-ask-filters button{width:auto;background:#292238;color:#d8c9ff;font-size:.75rem;padding:8px 10px;margin:0}
+#owner-panel .account-ask-filters button[aria-pressed=true]{background:#b6a0ef;color:#20182f}
+.account-ask-card{display:flex;flex-direction:column;gap:8px;padding:12px 0}
+.account-ask-card:before{display:none}
+.account-ask-card>.account-ask-meta{order:-1;color:#b6a0ef}
+.account-ask-card>strong{font-size:.95rem;white-space:pre-wrap}
+.account-ask-card>.account-ask-answer{border-left:2px solid #66557c;padding-left:12px;margin:0;white-space:pre-wrap;font-size:.9rem}
+.account-ask-card>.account-draft-controls{grid-template-columns:minmax(0,1fr)}
