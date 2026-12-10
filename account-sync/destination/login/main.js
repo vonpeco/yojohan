@@ -1,11 +1,11 @@
 import {mountOwnerPanel} from "./owner-panel.js";
 import {createClient} from "@supabase/supabase-js";
-import {site,redirectTo,clientOptions,checkDestination} from "./auth.mjs";
+import {site,redirectTo,clientOptions,checkDestination,consumeAppReturn,supabaseUrl,supabasePublishableKey} from "./auth.mjs";
 const status=document.querySelector("#status"),login=document.querySelector("#login"),logout=document.querySelector("#logout");
 const show=s=>{status.textContent=s;};
 async function start(){
  if(location.origin!==site||location.pathname!=="/yojohan/account/")throw Error("Abrí la dirección oficial de acceso.");
- const {auth}=createClient("https://lqkgpctqfhlsdkcpftci.supabase.co","sb_publishable_mB7Rm-Z9fcW-koizK2n-_w_ZANXFw-8",clientOptions(sessionStorage));
+ const {auth}=createClient(supabaseUrl,supabasePublishableKey,clientOptions(sessionStorage));
  let generation=0,activeOwner=null,closePanel=null;
  function clearPanel(){closePanel?.();closePanel=null;activeOwner=null;}
  async function render(){
@@ -18,7 +18,7 @@ async function start(){
   const owner=data.session.user.id;
   if(activeOwner===owner&&closePanel)return;
   clearPanel();show("Verificando acceso…");
-  try{const capabilities=await checkDestination(auth,fetch,{capabilities:true});if(current===generation){show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,draftEditsEnabled:capabilities.draftEditsEnabled,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
+  try{const capabilities=await checkDestination(auth,fetch,{capabilities:true});if(current===generation){if(consumeAppReturn(sessionStorage)){location.replace(site+"/yojohan/");return;}show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,draftEditsEnabled:capabilities.draftEditsEnabled,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
   catch(e){if(current===generation)show(e instanceof Error?e.message:"No se pudo comprobar el acceso.");}
  }
  login.onclick=async()=>{login.disabled=true;try{const {error}=await auth.signInWithOAuth({provider:"google",options:{redirectTo}});if(error)throw error;}catch{show("No se pudo iniciar el acceso con Google.");login.disabled=false;}};

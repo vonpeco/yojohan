@@ -408,3 +408,9 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 @media(max-width:900px){.public-profile-block{display:none}}
 
 .public-shell .feed-journal .feed-anime-context,.public-shell .feed-journal .feed-anime-context span{font-size:16px}
+
+/* Only the original header receives a small account control. */
+.account-inline-access{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.public-identity .account-inline-access .account-entry-link{width:auto;min-height:32px;padding:5px 10px;border:1px solid var(--yo-border);border-radius:6px;background:transparent;color:var(--yo-violet-light);font:500 12px var(--yo-body);cursor:pointer}
+.account-inline-access small{font-size:11px;color:var(--yo-muted)}
+@media(max-width:620px){.public-identity .account-inline-access .account-entry-link{font-size:11px;padding:4px 8px}}

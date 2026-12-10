@@ -4,3 +4,19 @@ test("destination identity verified against both Google and the dedicated Worker
 test("rejects foreign owner, wrong destination, missing session and unauthenticated requests",async()=>{for(const body of [{userId:"other",destination},{userId:"owner",destination:"staging"}])await assert.rejects(checkDestination(auth,async()=>Response.json(body)),/destino/);await assert.rejects(checkDestination(auth,async()=>new Response(null,{status:403})),/403/);await assert.rejects(checkDestination({...auth,getSession:async()=>({data:{session:null}})}),/sesión/);assert.equal(clientOptions({}).auth.storageKey,"yojohan-account-destination-v1");});
 
 test("old or disabled Worker never exposes draft editing; explicit true required",async()=>{for(const value of [undefined,false,"true",true]){const r=await checkDestination(auth,async()=>Response.json({userId:"owner",destination,draftEditsEnabled:value}),{capabilities:true});assert.equal(r.draftEditsEnabled,value===true);}});
+
+import {appReturnKey,consumeAppReturn} from "../account-sync/destination/login/auth.mjs";
+import {readFileSync} from "node:fs";
+test("return to original interface flag is single use and accepts no arbitrary redirect",()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k),removeItem:k=>data.delete(k)};
+ data.set(appReturnKey,"https://evil.test");assert.equal(consumeAppReturn(storage),false);assert.equal(data.has(appReturnKey),false);
+ data.set(appReturnKey,"1");assert.equal(consumeAppReturn(storage),true);assert.equal(consumeAppReturn(storage),false);
+});
+test("the existing public UI is preserved and composer requires verified account on official root",()=>{
+ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+ const page=read("src/PublicPage.tsx"),main=read("account-sync/destination/login/main.js");
+ assert.ok(page.includes("<GoogleAccountButton />"));assert.ok(page.includes("(!account.enabled||account.verified)&&composer"));
+ assert.ok(page.includes("<ResponsiveNavigation"));assert.ok(page.includes("<FeedTimeline"));
+ assert.ok(main.includes('if(consumeAppReturn(sessionStorage)){location.replace(site+"/yojohan/");return;}'));
+ assert.ok(main.indexOf("await checkDestination")<main.indexOf("if(consumeAppReturn"));
+});
