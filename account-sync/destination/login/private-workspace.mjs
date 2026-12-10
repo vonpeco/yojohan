@@ -22,6 +22,20 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
  nav.setAttribute("aria-label","Secciones privadas");
  const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[],mediaDisposers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
  let selectedChallenge=null;
+ let editPanelSerial=0;
+ function foldEditor(parent,controls,title){
+  const toggle=element("button",title,"account-edit-toggle");
+  const panelId="account-edit-panel-"+(++editPanelSerial);
+  controls.setAttribute("id",panelId);controls.hidden=true;
+  toggle.type="button";toggle.setAttribute("aria-controls",panelId);toggle.setAttribute("aria-expanded","false");
+  toggle.onclick=()=>{
+   if(disposed||saving)return;
+   controls.hidden=!controls.hidden;
+   toggle.textContent=controls.hidden?title:"Ocultar · "+title;
+   toggle.setAttribute("aria-expanded",String(!controls.hidden));
+  };
+  dynamicHandlers.push(toggle);parent.append(toggle,controls);
+ }
  function select(id){
   if(disposed||saving)return;
   for(const dispose of mediaDisposers.splice(0))dispose();
@@ -66,7 +80,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
       }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
       finally{saving=false;if(!disposed){save.disabled=title.disabled=description.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
      };
-     controls.append(title,description,save,status);card.append(controls);
+     controls.append(title,description,save,status);foldEditor(card,controls,"Editar Stack");
     }
     card.append(items);body.append(card);
    }
@@ -115,7 +129,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
      finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
     };
-    controls.append(input,save,status);li.append(controls);
+    controls.append(input,save,status);foldEditor(li,controls,"Editar publicación");
    }
    body.append(items);
   }else if(id==="seasonalPlanner"){
@@ -152,7 +166,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
      finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
     };
-    controls.append(input,save,status);li.append(controls);
+    controls.append(input,save,status);foldEditor(li,controls,"Cambiar selección");
    }
    body.append(items);
    }else if(id==="askPeco"){
@@ -191,7 +205,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
      finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
     };
-    controls.append(input,save,status);li.append(controls);
+    controls.append(input,save,status);foldEditor(li,controls,"Editar borrador de respuesta");
    }
    body.append(items,filters);
   }else if(id==="other"){
@@ -256,7 +270,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
        }
       };
       if(catalog.length||loadCatalog){controls.append(element("small",loadCatalog?"Buscar en el catálogo importado o actualizado":"Buscar en los títulos importados"),search,find,results);}
-      li.append(controls);
+      foldEditor(li,controls,"Asignar animes");
      }
      const challenge=projection.sections.challenges.find(r=>r.id===p.challengeId)?.payload;
      const ruleCheck=projection.privateRuleValidations?.find(v=>v.packId===pack.id&&v.id===c.id);
@@ -296,7 +310,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
         }catch{previewStatus.textContent="No se pudo comprobar esta regla.";}
        };controls.append(preview,previewStatus);
       }
-      li.append(controls);
+      foldEditor(li,controls,"Comprobar consigna");
      }
      const confirmedHere=projection.privateManualConfirmations?.some(v=>v.packId===pack.id&&v.id===c.id)===true;
      if(editor?.saveManualValidation&&typeof c.notes==="string"&&p.criteria.filter(item=>item?.id===c.id).length===1&&(confirmedHere||canConfirmManualCriterion(c,challenge))){
@@ -315,7 +329,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
         note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
        }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
        finally{saving=false;if(!disposed){save.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
-      };controls.append(save,status);li.append(controls);
+      };controls.append(save,status);foldEditor(li,controls,"Validación manual");
      }
      if(!editor?.saveCriterionNotes||typeof c.notes!=="string"||c.retired===true||p.criteria.filter(item=>item?.id===c.id).length!==1)continue;
      const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar notas"),status=element("small","");
@@ -333,7 +347,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
        note.textContent=projection.recordCount+" registros originales · Borrador privado v"+revision+" · Guardado verificado";saving=false;select("other");
       }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
       finally{saving=false;if(!disposed){save.disabled=input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
-     };controls.append(input,save,status);li.append(controls);
+     };controls.append(input,save,status);foldEditor(li,controls,"Editar notas");
     }
     body.append(items);
    }
@@ -374,7 +388,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
       }catch{if(!disposed){blocked=true;orderStatus.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
       finally{saving=false;if(!disposed){up.disabled=blocked||index===0;down.disabled=blocked||index===ids.length-1;for(const b of buttons.values())b.disabled=false;}}
      };
-     up.onclick=()=>move(-1);down.onclick=()=>move(1);orderControls.append(up,down,orderStatus);li.append(orderControls);
+     up.onclick=()=>move(-1);down.onclick=()=>move(1);orderControls.append(up,down,orderStatus);foldEditor(li,orderControls,"Cambiar orden");
     }
     if(!editor?.save||typeof r.payload.name!=="string")continue;
     const controls=element("div",undefined,"account-draft-controls"),input=element("input"),save=element("button","Guardar nombre"),status=element("small","");
@@ -398,7 +412,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
      }catch{if(!disposed){blocked=true;status.textContent="No se pudo confirmar el guardado. Volvé a Leer espacio desde mi cuenta para verificarlo antes de reintentar.";}}
      finally{saving=false;if(!disposed){save.disabled=blocked;input.disabled=blocked;for(const b of buttons.values())b.disabled=false;}}
     };
-    controls.append(input,save,status);li.append(controls);
+    controls.append(input,save,status);foldEditor(li,controls,"Cambiar nombre");
    }
    body.append(items);
   }else{

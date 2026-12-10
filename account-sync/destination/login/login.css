@@ -101,3 +101,13 @@ main:has(#account-order-view .account-workspace-nav)>section:first-of-type a{fon
 .account-ask-card>strong{font-size:.95rem;white-space:pre-wrap}
 .account-ask-card>.account-ask-answer{border-left:2px solid #66557c;padding-left:12px;margin:0;white-space:pre-wrap;font-size:.9rem}
 .account-ask-card>.account-draft-controls{grid-template-columns:minmax(0,1fr)}
+
+/* Keep the private timeline and cards readable; edit only on demand. */
+#owner-panel .account-draft-controls[hidden],#owner-panel .account-ask-card[hidden]{display:none!important}
+#owner-panel .account-edit-toggle{width:fit-content;max-width:100%;min-height:32px;padding:5px 10px;margin:4px 0;background:transparent;border:1px solid #51445f;border-radius:6px;color:#c6b5ec;font-size:.78rem;font-weight:500;text-align:left}
+#owner-panel .account-edit-toggle[aria-expanded=true]{background:#292238;border-color:#8872b5}
+#owner-panel .account-edit-toggle:focus-visible{outline:2px solid #b6a0ef;outline-offset:2px}
+.account-feed-post>.account-edit-toggle{order:6}
+.account-feed-post>.account-draft-controls{order:6}
+.account-workspace-row>.account-edit-toggle{grid-column:1/-1}
+.account-challenge-card>.account-edit-toggle,.account-seasonal-card>.account-edit-toggle{align-self:start}
