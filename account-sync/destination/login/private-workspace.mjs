@@ -14,7 +14,7 @@ export function workspaceTabs(projection){
  if(projection?.readOnly!==true)throw Error("Read-only projection required");
  return tabs.map(([id,title])=>({id,title,count:id==="seasonalPlanner"?Object.keys(projection.workspace.seasonalPlanner).length:id==="other"?null:projection.sections[id].length}));
 }
-export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=null}={}){
+export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=null,profile=null}={}){
  const doc=root.ownerDocument;let catalog=buildAnimeCatalog(projection),liveEntries=null,refreshController=null;
  const element=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const row=(list,title,detail)=>{const li=element("li",undefined,"account-workspace-row");li.append(element("strong",title));if(detail)li.append(element("small",detail));list.append(li);return li;};
@@ -23,6 +23,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
  nav.setAttribute("aria-label","Secciones privadas");
  const buttons=new Map();let disposed=false,saving=false,revision=editor?.revision??0,blocked=false;const dynamicHandlers=[],mediaDisposers=[];const note=element("p",projection.recordCount+" registros · "+(editor?"Edición piloto privada":"Solo lectura"),"note");
  let selectedChallenge=null;
+ const heading=element("h3","Feed","account-section-title");
  let editPanelSerial=0;
  function foldEditor(parent,controls,title){
   const toggle=element("button",title,"account-edit-toggle");
@@ -42,6 +43,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
   for(const dispose of mediaDisposers.splice(0))dispose();
   for(const b of dynamicHandlers.splice(0))b.onclick=null;
   body.replaceChildren();
+  heading.textContent=tabs.find(([key])=>key===id)?.[1]??"Más";
   for(const [key,button] of buttons)button.setAttribute("aria-pressed",String(key===id));
   if(id==="stacks"){
    for(const {id:stackId,payload:p} of projection.sections.stacks){
@@ -477,8 +479,9 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
    }catch{if(!disposed)refreshStatus.textContent="No se pudo actualizar MAL. Conservamos el catálogo disponible.";}
    finally{clearTimeout(timeout);refreshController=null;if(!disposed){refresh.disabled=false;if(controller.signal.aborted)refreshStatus.textContent="Consulta cancelada o agotada. Conservamos el catálogo disponible.";}}
   };
-  root.replaceChildren(element("h3","Mi espacio privado"),note,nav,refreshControls,body);
- }else root.replaceChildren(element("h3","Mi espacio privado"),note,nav,body);
+  root.replaceChildren(profile?heading:element("h3","Mi espacio privado"),note,nav,refreshControls,body);
+ }else root.replaceChildren(profile?heading:element("h3","Mi espacio privado"),note,nav,body);
+ if(profile){root.append(profile);root.classList.add("account-public-layout");}
  select("feedPosts");
- return ()=>{disposed=true;for(const dispose of mediaDisposers.splice(0))dispose();refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;root.replaceChildren();};
+ return ()=>{disposed=true;for(const dispose of mediaDisposers.splice(0))dispose();refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;if(profile)root.classList.remove("account-public-layout");root.replaceChildren();};
 }
