@@ -40,13 +40,14 @@ const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
 const validChoice=c=>["planning","considering","skipping"].includes(c);
 const supportedChoice=(id,v)=>typeof id==="string"&&v&&validChoice(v.choice)&&Number.isSafeInteger(v.anime?.id)&&v.anime.id>0&&Number.isInteger(v.year)&&v.year>=1960&&v.year<=2100&&["winter","spring","summer","fall"].includes(v.season)&&id===v.year+"-"+v.season+"-"+v.anime.id;
+const validPrivatePostId=id=>typeof id==="string"&&/^private-feed:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
 const validName=n=>typeof n==="string"&&n===n.trim()&&n.length>0&&n.length<=200;
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -77,6 +78,14 @@ export function projectDraft(state){
   if(typeof target.text!=="string"||!target.text.trim()||target.text.length>5000)throw Error("Unsupported post");
   target.text=change.text;
  }
+ const newPosts=Object.hasOwn(payload,"newFeedDrafts")?payload.newFeedDrafts:[];
+ if(!Array.isArray(newPosts)||newPosts.length>100)throw Error("Invalid new feed drafts");
+ const newIds=new Set();
+ for(const p of newPosts){
+  if(!exact(p,["id","text","createdAt"])||!validPrivatePostId(p.id)||posts.has(p.id)||newIds.has(p.id)||!validFeedText(p.text)||!validTimestamp(p.createdAt))throw Error("Invalid private feed draft");
+  newIds.add(p.id);
+ }
+ projection.sections.feedPosts=[...newPosts.slice().reverse().map(p=>({id:p.id,payload:{...p,visibility:"private",draft:true,spoiler:false}})),...projection.sections.feedPosts];
  const choices=Object.hasOwn(payload,"seasonalChoices")?payload.seasonalChoices:[];
  if(!Array.isArray(choices))throw Error("Invalid seasonal edits");
  const choiceSeen=new Set(),planner=projection.workspace.seasonalPlanner;
@@ -192,6 +201,11 @@ export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const target=current.projection.sections.feedPosts.find(r=>r.id===id)?.payload,base=state.projection.sections.feedPosts.find(r=>r.id===id)?.payload;
+ if(!base&&current.payload.newFeedDrafts?.some(p=>p.id===id)){
+  if(text===target?.text)return {ok:true,unchanged:true,...current};
+  const next={...current.payload,newFeedDrafts:current.payload.newFeedDrafts.map(p=>p.id===id?{...p,text}:p)};
+  return commitNewFeedDraft(client,current,next,expectedRevision);
+ }
  if(typeof target?.text!=="string"||!validFeedText(base?.text))throw Error("Unknown or unsupported post");
  if(text===target.text)return {ok:true,unchanged:true,...current};
  const edits=(current.payload.feedText??[]).filter(r=>r.id!==id);
@@ -205,6 +219,25 @@ export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  return {ok:true,...after};
 }
 
+async function commitNewFeedDraft(client,current,next,expectedRevision){
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+export async function createFeedTextDraft({client,text,expectedRevision}){
+ if(!validFeedText(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid private feed request");
+ const current=projectDraft(await readAccountWithOrder(client));
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const drafts=current.payload.newFeedDrafts??[];
+ if(drafts.length>=100)throw Error("Private draft limit");
+ const id="private-feed:"+globalThis.crypto.randomUUID();
+ if(current.projection.sections.feedPosts.some(p=>p.id===id))throw Error("Duplicate private post");
+ const next={...current.payload,newFeedDrafts:[...drafts,{id,text,createdAt:new Date().toISOString()}]};
+ return commitNewFeedDraft(client,current,next,expectedRevision);
+}
 export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision}){
  if(!validChoice(choice)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid seasonal request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
