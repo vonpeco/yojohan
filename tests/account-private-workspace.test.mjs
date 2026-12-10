@@ -40,7 +40,7 @@ test("Stack editor sends only metadata with the current revision and leaves anim
 test("feed text editing requires capability and sends only text and revision",async()=>{
  const root=rootFixture(),p=projection(),calls=[];
  let dispose=mountPrivateWorkspace(root,p);
- assert.equal(root.children[3].children[0].children[0].children.length,1);dispose();
+ assert.equal(root.children[3].children[0].children[0].children.some(c=>c.className==="account-draft-controls"),false);dispose();
  dispose=mountPrivateWorkspace(root,p,{editor:{revision:4,saveFeed:async input=>{calls.push(input);const next=structuredClone(p);next.sections.feedPosts[0].payload.text=input.text;return {ok:true,revision:5,projection:next};}}});
  const [input,save]=root.children[3].children[0].children[0].children.at(-1).children;
  input.value="Updated text";await save.onclick();
@@ -231,4 +231,22 @@ test("Challenge cards show only their own active criteria and open scoped detail
  assert.equal(detail.children[1].max,2);assert.equal(detail.children[1].value,1);detail.children[2].onclick();
  assert.ok(root.children[3].textContent.includes("First criterion"));assert.ok(!root.children[3].textContent.includes("Other criterion"));
  root.children[3].children[0].onclick();assert.ok(root.children[3].textContent.includes("AWC 2026"));dispose();
+});
+
+test("Feed cards preserve imported text and metadata and do not embed external media automatically",()=>{
+ const root=rootFixture(),p=projection();
+ Object.assign(p.sections.feedPosts[0].payload,{text:"https://x.com/example/status/123?s=20",animeTitle:"Example anime",episode:4,pinned:true,draft:true,visibility:"private",createdAt:"2026-01-01T12:00:00Z",tags:["anime"],gallery:["https://untrusted.example/image.jpg"]});
+ const before=structuredClone(p),dispose=mountPrivateWorkspace(root,p);
+ const item=root.children[3].children[0].children[0],link=item.children.find(c=>c.tag==="a");
+ assert.ok(item.textContent.includes("Publicación fijada"));assert.ok(item.textContent.includes("Borrador"));assert.ok(item.textContent.includes("Example anime · Episodio 4"));assert.ok(item.textContent.includes("#anime"));
+ assert.equal(link.href,"https://x.com/example/status/123");assert.equal(link.rel,"noopener noreferrer");assert.equal(item.children.some(c=>["iframe","img","video","script"].includes(c.tag)),false);
+ assert.deepEqual(p,before);dispose();
+});
+test("Seasonal cards display imported format, episodes and opt-in allowlisted cover",()=>{
+ const root=rootFixture(),p=projection(),a=p.workspace.seasonalPlanner["2027-winter-3"].anime;
+ Object.assign(a,{type:"TV",episodes:12,continuing:true,cover:"https://cdn.myanimelist.net/images/anime/1/2.jpg"});
+ const before=structuredClone(p),dispose=mountPrivateWorkspace(root,p);
+ root.children[2].children.find(b=>b.textContent.startsWith("Seasonal Planner")).onclick();
+ const card=root.children[3].children[0].children[0],frame=card.children.find(c=>c.className==="account-seasonal-cover"),show=card.children.find(c=>c.textContent==="Ver portada");
+ assert.ok(card.textContent.includes("TV · 12 episodios · Leftover"));assert.equal(frame.children.length,0);show.onclick();assert.equal(frame.children.length,1);assert.equal(frame.children[0].referrerPolicy,"no-referrer");assert.deepEqual(p,before);dispose();
 });
