@@ -122,3 +122,8 @@ main:has(#account-order-view .account-workspace-nav)>section:first-of-type a{fon
 .account-media-item a{color:#b6a0ef;font-size:.75rem}
 #owner-panel .account-feed-media>button{width:auto;background:#292238;border:1px solid #66557c;color:#d8c9ff;font-size:.8rem;padding:8px}
 @media(max-width:480px){.account-feed-media-grid{grid-template-columns:1fr}}
+
+.account-workspace-body:has(>.account-feed-composer){display:flex;flex-direction:column;gap:8px}
+.account-feed-composer{order:-1;border-bottom:1px solid #443b54;padding:0 0 12px}
+.account-feed-composer .account-draft-controls{display:flex;flex-direction:column;align-items:stretch}
+.account-feed-composer textarea{width:100%;box-sizing:border-box}

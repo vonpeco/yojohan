@@ -209,3 +209,18 @@ test("snapshot rule validation is reversible, distinguishes missing data and req
  const unknown=await save("missing",true,false,2);assert.equal(unknown.projection.workspace.criteriaPacks[0].criteria[1].validationResult.status,"pending");
  const reopened=await save("c",false,false,3);assert.deepEqual(reopened.projection.workspace.criteriaPacks[0].criteria[0],c);assert.deepEqual(reopened.projection.workspace.criteriaPacks[0].criteria[2],done);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {createFeedTextDraft} from "../account-sync/destination/account-draft.mjs";
+test("new private Feed drafts preserve imported data and enforce revision and visibility",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const result=await createFeedTextDraft({client:f.client,text:"New private post",expectedRevision:0});
+ assert.equal(result.revision,1);assert.equal(result.projection.recordCount,2);
+ const post=result.projection.sections.feedPosts[0];assert.equal(post.payload.visibility,"private");assert.equal(post.payload.draft,true);assert.equal(post.payload.text,"New private post");
+ assert.equal((await createFeedTextDraft({client:f.client,text:"Stale",expectedRevision:0})).conflict,true);
+ await assert.rejects(createFeedTextDraft({client:f.client,text:" ",expectedRevision:1}),/Invalid/);
+ const updated=await saveFeedTextDraft({client:f.client,id:post.id,text:"Edited",expectedRevision:1});
+ assert.equal(updated.projection.sections.feedPosts[0].payload.text,"Edited");assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+ const state=await readAccountWithOrder(f.client);state.draft.payload.newFeedDrafts[0].visibility="public";
+ assert.throws(()=>projectDraft(state),/Invalid private feed draft/);
+});
