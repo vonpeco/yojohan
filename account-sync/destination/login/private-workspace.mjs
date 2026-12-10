@@ -237,10 +237,10 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
         if(disposed||saving||blocked)return;
         if(!liveEntries){previewStatus.textContent="Actualizá primero el catálogo MAL.";return;}
         const rule={id:c.id,name:c.title,mode:c.validationMode,logic:c.automaticRule};
-        const entries=[...liveEntries,...(projection.workspace.externalEntries??[]).filter(entry=>!liveEntries.some(live=>live.node.id===entry.node?.id))];
+        const entries=liveEntries;
         const dates=projection.workspace.dateOverrides??{};
         try{const r=c.validationMode==="mixed"?evaluateMixedRule(rule,c.assignedAnimeIds,{manualConfirmed:manual.checked===true},entries,dates):evaluateAutomaticRule(rule,c.assignedAnimeIds,entries,dates);
-         previewStatus.textContent="Vista previa sin guardar · "+r.status+" · "+r.message;
+         previewStatus.textContent="Vista previa sin guardar · lista MAL actualizada + fechas editadas importadas · "+r.status+" · "+r.message;
         }catch{previewStatus.textContent="No se pudo comprobar esta regla.";}
        };controls.append(preview,previewStatus);
       }
