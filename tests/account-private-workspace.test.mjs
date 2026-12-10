@@ -187,3 +187,25 @@ test("catalog search fills assignment draft without saving or loading remote cov
  result.children.find(c=>c.textContent==="Ver portada").onclick();const img=result.children.find(c=>c.tag==="img");assert.equal(img.referrerPolicy,"no-referrer");
  await save.onclick();assert.deepEqual(calls,[{packId:"pack",id:"c",ids:[44],expectedRevision:2}]);dispose();
 });
+
+test("MAL refresh enriches search without saving drafts and retains unsaved assignment fields",async()=>{
+ const root=rootFixture(),p=projection(),calls=[],reads=[];
+ for(const k of ["activityLog","profiles","commands","externalEntries","feedComments","publications","categories","missions","ruleTemplates"])p.sections[k]=[];
+ p.sections.criteriaPacks=[row("pack",{title:"Rules",challengeId:"a",criteria:[{id:"c",title:"Rule",notes:"",status:"not_started",assignedAnimeIds:[]}]})];
+ const before=structuredClone(p);
+ const dispose=mountPrivateWorkspace(root,p,{loadCatalog:async({signal})=>{reads.push(signal);return [{node:{id:44,title:"New MAL title"}}]},editor:{revision:2,saveAssignments:async input=>{calls.push(input);throw Error("Unexpected save");}}});
+ root.children[2].children.find(b=>b.textContent==="Más").onclick();
+ const controls=root.children[4].children[1].children[0].children.at(-1);
+ const [,input,,, ,query,find,results]=controls.children;
+ input.value="33";query.value="New MAL";
+ assert.equal(reads.length,0);await root.children[3].children[0].onclick();
+ assert.equal(reads.length,1);assert.equal(input.value,"33");
+ find.onclick();assert.ok(results.textContent.includes("New MAL title"));
+ results.children[0].children.find(c=>c.textContent==="Agregar New MAL title").onclick();
+ assert.equal(input.value,"33, 44");assert.equal(calls.length,0);assert.deepEqual(p,before);dispose();
+});
+test("MAL refresh is aborted when the workspace is disposed",async()=>{
+ const root=rootFixture(),p=projection();let captured;
+ const dispose=mountPrivateWorkspace(root,p,{loadCatalog:({signal})=>new Promise((resolve,reject)=>{captured=signal;signal.addEventListener("abort",()=>reject(Error("aborted")));})});
+ const pending=root.children[3].children[0].onclick();assert.equal(captured.aborted,false);dispose();await pending;assert.equal(captured.aborted,true);assert.equal(root.children.length,0);
+});
