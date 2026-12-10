@@ -261,3 +261,15 @@ test("Ask filters retain private drafts and hide other statuses without changing
  assert.equal(items.children[0].hidden,false);assert.equal(items.children[1].hidden,true);
  filters.children.find(b=>b.textContent==="Todas").onclick();assert.equal(items.children[1].hidden,false);assert.deepEqual(p,before);dispose();
 });
+
+test("Private editors start closed, retain typed text on collapse and save only explicitly",async()=>{
+ const root=rootFixture(),p=projection(),calls=[];
+ const dispose=mountPrivateWorkspace(root,p,{editor:{revision:2,saveFeed:async input=>{calls.push(input);return {ok:false,conflict:true};}}});
+ const card=root.children[3].children[0].children[0],toggle=card.children.find(c=>c.className==="account-edit-toggle"),controls=card.children.at(-1),[input,save]=controls.children;
+ assert.equal(controls.hidden,true);assert.equal(toggle.attributes["aria-expanded"],"false");assert.equal(toggle.attributes["aria-controls"],controls.attributes.id);
+ toggle.onclick();assert.equal(controls.hidden,false);input.value="Unsaved private draft";
+ toggle.onclick();assert.equal(controls.hidden,true);assert.equal(calls.length,0);
+ toggle.onclick();assert.equal(input.value,"Unsaved private draft");assert.equal(toggle.attributes["aria-expanded"],"true");
+ await save.onclick();assert.equal(calls.length,1);assert.equal(controls.hidden,false);assert.equal(input.value,"Unsaved private draft");assert.equal(save.disabled,true);
+ dispose();assert.equal(toggle.onclick,null);
+});
