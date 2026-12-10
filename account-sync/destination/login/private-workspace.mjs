@@ -69,9 +69,20 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
     card.append(items);body.append(card);
    }
   }else if(id==="feedPosts"){
-   const items=list();
+   const items=list();items.className="account-workspace-list account-feed-list";
    for(const r of projection.sections.feedPosts){
     const p=r.payload,li=row(items,label(p,r.id),typeof p.text==="string"&&label(p,r.id)!==p.text.trim()?p.text:"");
+    li.className="account-workspace-row account-feed-post";
+    const date=typeof p.createdAt==="string"&&Number.isFinite(Date.parse(p.createdAt))?new Date(p.createdAt).toLocaleDateString("es-AR"):"";
+    const meta=["VonPeco",date,p.pinned===true?"Publicación fijada":"",p.draft===true?"Borrador":p.visibility==="private"?"Privada":p.visibility==="public"?"Pública (importada)":"",p.spoiler===true?"Spoiler":""].filter(Boolean).join(" · ");
+    const heading=element("small",meta,"account-feed-meta");li.append(heading);
+    if(typeof p.animeTitle==="string"&&p.animeTitle.trim())li.append(element("p",p.animeTitle+(Number.isSafeInteger(p.episode)&&p.episode>0?" · Episodio "+p.episode:""),"account-feed-anime"));
+    if(Array.isArray(p.tags)&&p.tags.some(t=>typeof t==="string"&&t.trim()))li.append(element("small",p.tags.filter(t=>typeof t==="string"&&t.trim()).map(t=>"#"+t).join(" "),"account-feed-tags"));
+    if(p.media||(Array.isArray(p.gallery)&&p.gallery.length)||(Array.isArray(p.cloudGallery)&&p.cloudGallery.length))li.append(element("small","Multimedia importada · visualización pendiente","account-feed-media-note"));
+    if(typeof p.text==="string"){
+     const match=p.text.trim().match(/^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+(?:\?[^\s]*)?$/);
+     if(match){const a=element("a","Abrir publicación en X","account-feed-link");const u=new URL(match[0]);a.href="https://x.com"+u.pathname;a.target="_blank";a.rel="noopener noreferrer";li.append(a);}
+    }
     if(!editor?.saveFeed||typeof p.text!=="string"||!p.text.trim()||p.text.length>5000)continue;
     const controls=element("div",undefined,"account-draft-controls"),input=element("textarea"),save=element("button","Guardar texto"),status=element("small","");
     input.value=p.text;input.maxLength=5000;input.rows=3;input.setAttribute("aria-label","Texto de publicación "+r.id);
@@ -97,10 +108,18 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
    }
    body.append(items);
   }else if(id==="seasonalPlanner"){
-   const items=list();
+   const items=list();items.className="account-workspace-list account-seasonal-grid";
    const choices={planning:"Plan to Watch",considering:"Considering",skipping:"Not Interested"};
    for(const [key,v] of Object.entries(projection.workspace.seasonalPlanner)){
     const li=row(items,animeLabel(v?.anime),[v?.year,v?.season,Object.hasOwn(choices,v?.choice)?choices[v.choice]:v?.choice].filter(Boolean).join(" · ")||key);
+    li.className="account-workspace-row account-seasonal-card";
+    const a=v?.anime,details=[typeof a?.type==="string"?a.type:"",Number.isSafeInteger(a?.episodes)&&a.episodes>0?a.episodes+" episodios":"",a?.continuing===true?"Leftover":""].filter(Boolean).join(" · ");
+    if(details)li.append(element("small",details,"account-seasonal-type"));
+    const cover=safeAnimeCover(a?.cover)||catalog.find(item=>item.id===a?.id)?.image;
+    if(cover){
+     const show=element("button","Ver portada","account-seasonal-cover-toggle"),frame=element("div",undefined,"account-seasonal-cover");show.type="button";dynamicHandlers.push(show);
+     show.onclick=()=>{if(disposed||!show.onclick)return;const img=element("img");img.alt=animeLabel(a);img.loading="lazy";img.referrerPolicy="no-referrer";img.src=cover;frame.append(img);show.disabled=true;show.onclick=null;};li.append(show,frame);
+    }
     if(!editor?.saveSeasonal||!Object.hasOwn(choices,v?.choice)||!Number.isSafeInteger(v.anime?.id)||v.anime.id<=0||!Number.isInteger(v.year)||v.year<1960||v.year>2100||!["winter","spring","summer","fall"].includes(v.season)||key!==v.year+"-"+v.season+"-"+v.anime.id)continue;
     const controls=element("div",undefined,"account-draft-controls"),input=element("select"),save=element("button","Guardar selección"),status=element("small","");
     for(const [value,name] of Object.entries(choices)){const option=element("option",name);option.value=value;input.append(option);}
