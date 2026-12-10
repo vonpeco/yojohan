@@ -481,7 +481,7 @@ export function mountPrivateWorkspace(root,projection,{editor=null,loadCatalog=n
   };
   root.replaceChildren(profile?heading:element("h3","Mi espacio privado"),note,nav,refreshControls,body);
  }else root.replaceChildren(profile?heading:element("h3","Mi espacio privado"),note,nav,body);
- if(profile){root.append(profile);root.classList.add("account-public-layout");}
+ if(profile){const sidebar=element("aside",undefined,"public-sidebar account-public-sidebar");sidebar.append(profile,nav);root.append(sidebar);root.classList.add("account-public-layout");}
  select("feedPosts");
  return ()=>{disposed=true;for(const dispose of mediaDisposers.splice(0))dispose();refreshController?.abort();refresh.onclick=null;liveEntries=null;catalog=[];for(const b of [...buttons.values(),...dynamicHandlers])b.onclick=null;dynamicHandlers.length=0;if(profile)root.classList.remove("account-public-layout");root.replaceChildren();};
 }
