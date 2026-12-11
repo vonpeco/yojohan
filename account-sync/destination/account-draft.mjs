@@ -71,11 +71,13 @@ function validStackOverride(id,v){
 const feedDraftId=id=>typeof id==="string"&&(validPrivatePostId(id)||/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id));
 const feedUrl=v=>{try{const u=new URL(v);return typeof v==="string"&&v.length<=2048&&u.protocol==="https:"&&!u.username&&!u.password;}catch{return false;}};
 export function validAccountFeedDraft(id,v){
- if(!feedDraftId(id)||!v||!exact(v,["id","text","createdAt","visibility","spoiler","draft",...["customDate","tags","gallery","animeId","animeTitle","episode","media","pinned"].filter(k=>Object.hasOwn(v,k))])||v.id!==id||v.visibility!=="private"||v.draft!==true||typeof v.spoiler!=="boolean"||!validTimestamp(v.createdAt)||typeof v.text!=="string"||v.text.length>4000)return false;
+ if(!feedDraftId(id)||!v||!exact(v,["id","text","createdAt","visibility","spoiler","draft",...["customDate","tags","gallery","animeId","animeTitle","episode","media","cloudGallery","pinned"].filter(k=>Object.hasOwn(v,k))])||v.id!==id||v.visibility!=="private"||v.draft!==true||typeof v.spoiler!=="boolean"||!validTimestamp(v.createdAt)||typeof v.text!=="string"||v.text.length>4000)return false;
  if(v.pinned!==undefined&&v.pinned!==false||v.customDate!==undefined&&typeof v.customDate!=="boolean")return false;
  if(v.tags!==undefined&&(!Array.isArray(v.tags)||v.tags.length>10||v.tags.some(t=>typeof t!=="string"||!t.trim()||t.length>30)))return false;
  if(v.gallery!==undefined&&(!Array.isArray(v.gallery)||v.gallery.length<2||v.gallery.length>4||!v.gallery.every(feedUrl)||v.media!==undefined))return false;
- if(v.media!==undefined&&(!exact(v.media,["kind","url"])||!["image","video"].includes(v.media.kind)||!feedUrl(v.media.url)))return false;
+ const cloud=m=>exact(m,["kind","mediaId","format"])&&m.kind==="cloudinary"&&typeof m.mediaId==="string"&&/^feed\/[a-f0-9]{32}\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(m.mediaId)&&["jpg","png","gif","webp"].includes(m.format);
+ if(v.media!==undefined&&!(cloud(v.media)||exact(v.media,["kind","url"])&&["image","video"].includes(v.media.kind)&&feedUrl(v.media.url)))return false;
+ if(v.cloudGallery!==undefined&&(v.media?.kind!=="cloudinary"||!Array.isArray(v.cloudGallery)||v.cloudGallery.length>3||!v.cloudGallery.every(cloud)))return false;
  if(v.animeId!==undefined&&(!Number.isSafeInteger(v.animeId)||v.animeId<=0)||v.animeTitle!==undefined&&(typeof v.animeTitle!=="string"||v.animeTitle.length>500)||v.episode!==undefined&&(!Number.isSafeInteger(v.episode)||v.episode<=0))return false;
  return !!(v.text.trim()||v.media||v.gallery?.length);
 }
