@@ -70,14 +70,20 @@ function SeasonalCard({anime:a,layout,choice,rank,disabled,onChange}:{anime:Anim
  </article>
 }
 
-export default function SeasonalPlanner({privateMode=false,syncCode="",api=""}:{privateMode?:boolean;syncCode?:string;api?:string}={}){
+export type PlannerAccountStorage={selections:unknown;save:(id:string,value:Saved|null)=>Promise<void>;refresh:()=>Promise<void>};
+export default function SeasonalPlanner({privateMode=false,syncCode="",api="",accountStorage}:{privateMode?:boolean;syncCode?:string;api?:string;accountStorage?:PlannerAccountStorage}={}){
+ const accountMode=!!accountStorage;
+ let accountChoices:SavedMap|null=null;
+ if(accountStorage){try{accountChoices=decode(accountStorage.selections)}catch{/* fail closed; never substitute local choices */}}
  const key=privateMode?KEY+":private:"+(parseSyncCode(syncCode)?.id??"local"):KEY;
- const ready=privateMode&&!!parseSyncCode(syncCode)&&!!api;
+ const ready=!accountMode&&privateMode&&!!parseSyncCode(syncCode)&&!!api;
  const [syncBusy,setSyncBusy]=useState(false),[syncStatus,setSyncStatus]=useState(""),[conflict,setConflict]=useState(false);
  const syncing=useRef(false),lastAttempt=useRef<string|null>(null);
  const [initialSeason]=useState(nextSeason);
  const [year,setYear]=useState(initialSeason.year),[season,setSeason]=useState<Season>(initialSeason.season);
- const [saved,setSaved]=useState<SavedMap>(()=>readChoices(key));
+ const [localSaved,setSaved]=useState<SavedMap>(()=>accountMode?{}:readChoices(key));
+ const saved=accountMode?(accountChoices??{}):localSaved;
+ const [accountBlocked,setAccountBlocked]=useState(false);
  const [catalog,setCatalog]=useState<Anime[]>([]),[stale,setStale]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [retry,setRetry]=useState(0),[view,setView]=useState<"all"|"selected">("all"),[filter,setFilter]=useState<"all"|Choice>("all");
@@ -87,9 +93,10 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api=""}:{
  function chooseLayout(value:"list"|"grid"){setLayout(value);try{localStorage.setItem(VIEW_KEY,value)}catch{/* layout preference only */}}
  const prefix=year+"-"+season+"-";
  useEffect(()=>{
+  if(accountMode)return;
   const listener=(e:StorageEvent)=>{if(e.key===key)setSaved(readChoices(key))};
   window.addEventListener("storage",listener);return()=>window.removeEventListener("storage",listener)
- },[key]);
+ },[key,accountMode]);
  useEffect(()=>{
   if(view!=="all")return;
   const ac=new AbortController();setLoading(true);setError("");setCatalog([]);setStale(false);
@@ -103,7 +110,7 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api=""}:{
   }void load();return()=>ac.abort();
  },[year,season,retry,view]);
  function persist(value:SavedMap){try{
-  if(syncing.current)return false;
+  if(accountMode||syncing.current)return false;
   const current=readState(key);
   localStorage.setItem(key,JSON.stringify(privateMode?{...current,selections:value}:value));
   setSaved(value);setNotice("");return true
@@ -130,16 +137,16 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api=""}:{
   const timer=window.setTimeout(()=>{lastAttempt.current=fingerprint;void sync()},700);
   return()=>window.clearTimeout(timer)
  },[saved,ready]);
- function change(a:Anime,value:string){try{const updated={...readState(key).selections},id=prefix+a.id;if(validChoice(value))updated[id]={anime:a,choice:value,year,season};else delete updated[id];persist(updated)}catch{setNotice("Stored choices could not be read. No changes saved.")}}
+ function change(a:Anime,value:string){if(accountStorage){if(!accountChoices||accountBlocked||syncing.current)return;const id=prefix+a.id;const entry=validChoice(value)?{anime:a,choice:value,year,season}:null;syncing.current=true;setSyncBusy(true);setNotice("");void accountStorage.save(id,entry).then(()=>setNotice("Saved to your account.")).catch(()=>{setAccountBlocked(true);setNotice("Save not confirmed. Refresh choices before retrying.");}).finally(()=>{syncing.current=false;setSyncBusy(false)});return;}try{const updated={...readState(key).selections},id=prefix+a.id;if(validChoice(value))updated[id]={anime:a,choice:value,year,season};else delete updated[id];persist(updated)}catch{setNotice("Stored choices could not be read. No changes saved.")}}
  function selectSeason(y:number,s:Season){setYear(y);setSeason(s);setQuery("");setFilter("all");setFormat("All")}
  function backup(){const blob=new Blob([JSON.stringify({version:1,selections:saved},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="yojohan-seasonal-planner.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- async function restore(file?:File){if(!file)return;try{if(file.size>5_000_000)throw Error();const data=JSON.parse(await file.text());if(data.version!==1)throw Error();const incoming=decode(data.selections);if(persist({...readState(key).selections,...incoming}))setNotice("Selections imported. Other saved selections were preserved.")}catch{setNotice("Invalid planner backup. No selections changed.")}}
+ async function restore(file?:File){if(!file||accountMode)return;try{if(file.size>5_000_000)throw Error();const data=JSON.parse(await file.text());if(data.version!==1)throw Error();const incoming=decode(data.selections);if(persist({...readState(key).selections,...incoming}))setNotice("Selections imported. Other saved selections were preserved.")}catch{setNotice("Invalid planner backup. No selections changed.")}}
  const selected=Object.entries(saved).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v);
  const filtered=(view==="selected"?selected.map(v=>catalog.find(a=>a.id===v.anime.id)??v.anime):catalog).filter(a=>(!query||[a.title,a.studios,a.genres].join(" ").toLowerCase().includes(query.toLowerCase()))&&(filter==="all"||saved[prefix+a.id]?.choice===filter));
  const groups=GROUPS.map(name=>({name,items:filtered.filter(a=>groupOf(a)===name)})).filter(g=>g.items.length>0);
  const visibleGroups=groups.filter(g=>format==="All"||g.name===format);
  const rank=new Map<number,number>();for(const group of GROUPS){catalog.filter(a=>groupOf(a)===group&&a.members!==undefined).sort((a,b)=>b.members!-a.members!).forEach((a,i)=>rank.set(a.id,i+1))}
- function renderCard(a:Anime){return <SeasonalCard key={a.id} anime={a} layout={layout} choice={saved[prefix+a.id]?.choice||""} rank={rank.get(a.id)} disabled={syncBusy} onChange={value=>change(a,value)}/>}
+ function renderCard(a:Anime){return <SeasonalCard key={a.id} anime={a} layout={layout} choice={saved[prefix+a.id]?.choice||""} rank={rank.get(a.id)} disabled={syncBusy||accountMode&&(!accountChoices||accountBlocked)} onChange={value=>change(a,value)}/>}
 
 
  return <section className="seasonal-planner">
@@ -153,9 +160,10 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api=""}:{
  <div className="seasonal-controls"><button type="button" aria-pressed={view==="all"} onClick={()=>{setView("all");setFilter("all");setFormat("All")}}>Browse</button><button type="button" aria-pressed={view==="selected"} onClick={()=>{setView("selected");setFilter("all");setFormat("All")}}>My selection ({selected.length})</button>
  <select aria-label="Filter selection" value={filter} onChange={e=>{setFilter(e.target.value as "all"|Choice);setFormat("All")}}><option value="all">All statuses</option>{Object.entries(choices).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
  <input aria-label="Search visible anime" placeholder="Search seasonal titles" value={query} onChange={e=>{setQuery(e.target.value);setFormat("All")}}/></div>
- <p className="seasonal-note">{privateMode?(ready?"Private selections sync in an independent encrypted record using your existing workspace code. Never published or sent to MAL.":"Private selections stored locally. Configure your workspace sync code in Settings to enable encrypted sync."):"Visitor selections are local to this browser only. To sync your own selections, open the private planner."} Catalog via <a href="https://jikan.lucashdo.com/" target="_blank" rel="noopener noreferrer">Jikan-Edge</a>. TV, ONA, movies and specials are shown; OVA and unknown formats are excluded because the compact catalog has no age rating. Public details load as cards come into view. Missing data is left unspecified.</p>
- {privateMode&&<div className="seasonal-controls"><button type="button" disabled={!ready||syncBusy} onClick={()=>void sync()}>Sync choices</button>{syncStatus&&<span role="status" className="seasonal-note">{syncStatus}</span>}{conflict&&<><button type="button" disabled={syncBusy} onClick={()=>void sync("local")}>Prefer this device for conflicts</button><button type="button" disabled={syncBusy} onClick={()=>void sync("remote")}>Prefer cloud for conflicts</button></>}</div>}
- <div className="seasonal-controls"><button type="button" onClick={backup}><Download size={15}/> Export choices</button><label className="seasonal-import"><Upload size={15}/> Import choices<input aria-label="Import planner backup" type="file" disabled={syncBusy} accept="application/json,.json" onChange={e=>{void restore(e.target.files?.[0]);e.target.value=""}}/></label></div>
+ <p className="seasonal-note">{accountMode?"Your selections are saved to your account. Never published or sent to MAL.":privateMode?(ready?"Private selections sync in an independent encrypted record using your existing workspace code. Never published or sent to MAL.":"Private selections stored locally. Configure your workspace sync code in Settings to enable encrypted sync."):"Visitor selections are local to this browser only. To sync your own selections, open the private planner."} Catalog via <a href="https://jikan.lucashdo.com/" target="_blank" rel="noopener noreferrer">Jikan-Edge</a>. TV, ONA, movies and specials are shown; OVA and unknown formats are excluded because the compact catalog has no age rating. Public details load as cards come into view. Missing data is left unspecified.</p>
+ {accountMode&&<div className="seasonal-controls"><button type="button" disabled={syncBusy} onClick={()=>{if(!accountStorage||syncing.current)return;syncing.current=true;setSyncBusy(true);void accountStorage.refresh().then(()=>{setAccountBlocked(false);setNotice("Choices refreshed.");}).catch(()=>setNotice("Could not refresh choices.")).finally(()=>{syncing.current=false;setSyncBusy(false);});}}>Sync choices</button>{!accountChoices&&<span role="alert">Account choices could not be read. No changes saved.</span>}</div>}
+ {privateMode&&!accountMode&&<div className="seasonal-controls"><button type="button" disabled={!ready||syncBusy} onClick={()=>void sync()}>Sync choices</button>{syncStatus&&<span role="status" className="seasonal-note">{syncStatus}</span>}{conflict&&<><button type="button" disabled={syncBusy} onClick={()=>void sync("local")}>Prefer this device for conflicts</button><button type="button" disabled={syncBusy} onClick={()=>void sync("remote")}>Prefer cloud for conflicts</button></>}</div>}
+ <div className="seasonal-controls"><button type="button" disabled={accountMode&&!accountChoices} onClick={backup}><Download size={15}/> Export choices</button>{!accountMode&&<label className="seasonal-import"><Upload size={15}/> Import choices<input aria-label="Import planner backup" type="file" disabled={syncBusy} accept="application/json,.json" onChange={e=>{void restore(e.target.files?.[0]);e.target.value=""}}/></label>}</div>
  {stale&&view==="all"&&<p className="seasonal-note">Showing cached catalog data; the provider could not refresh it.</p>}
  {notice&&<p role="status" className="seasonal-note">{notice}</p>}
  {view==="all"&&loading?<p role="status">Loading season…</p>:view==="all"&&error?<div role="alert">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>:<>

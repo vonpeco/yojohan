@@ -254,3 +254,26 @@ test("account session refuses mutation without capability and discards late unlo
  let release,opened=0;const waiting=createWorkspaceSession({keys:{unlock:()=>new Promise(resolve=>{release=resolve}),lock(){}},openRecords:()=>{opened++;return f.client},draftEditsEnabled:true});
  const unlock=waiting.unlock("code");waiting.lock();release({});await assert.rejects(unlock,/locked/);assert.equal(opened,0);
 });
+
+import {saveSeasonalOverrideDraft} from "../account-sync/destination/account-draft.mjs";
+test("full planner edits add, change and remove selections without changing the imported snapshot",async()=>{
+ const f=fixture(),id="2027-winter-42";
+ const entry={anime:{id:42,title:"Anime",cover:"",type:"TV",episodes:12,studios:"",source:"",synopsis:"",date:"",genres:""},choice:"planning",year:2027,season:"winter"};
+ const original={collection:"seasonalPlanner",id,payload:{value:entry}};
+ f.imported.push(original);f.rows.push({...structuredClone(original),sequence:3,revision:1,deletedAt:null});
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveSeasonalChoiceDraft({client:f.client,id,choice:"considering",expectedRevision:0});
+ let result=await saveSeasonalOverrideDraft({client:f.client,id,value:null,expectedRevision:1});
+ assert.equal(result.revision,2);assert.equal(result.projection.workspace.seasonalPlanner[id],undefined);
+ const added={...entry,anime:{...entry.anime,id:43}},other="2027-winter-43";
+ result=await saveSeasonalOverrideDraft({client:f.client,id:other,value:added,expectedRevision:2});
+ assert.deepEqual(result.projection.workspace.seasonalPlanner[other],added);
+ result=await saveSeasonalChoiceDraft({client:f.client,id:other,choice:"skipping",expectedRevision:3});
+ assert.equal(result.projection.workspace.seasonalPlanner[other].choice,"skipping");
+ assert.equal((await saveSeasonalOverrideDraft({client:f.client,id,value:entry,expectedRevision:3})).conflict,true);
+ await assert.rejects(saveSeasonalOverrideDraft({client:f.client,id:other,value:{...added,anime:{...added.anime,cover:"https://example.org/private"}},expectedRevision:4}),/Invalid/);
+ result=await saveSeasonalOverrideDraft({client:f.client,id,value:{...entry,choice:"considering"},expectedRevision:4});
+ assert.deepEqual(result.projection.workspace.seasonalPlanner[id],{...entry,choice:"considering"});
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});

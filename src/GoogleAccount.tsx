@@ -3,14 +3,14 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {site,redirectTo,clientOptions,checkDestination,appReturnKey,supabaseUrl,supabasePublishableKey} from "../account-sync/destination/login/auth.mjs";
 
 import {openAccountSession} from "../account-sync/destination/account-session.mjs";
-import {createSessionLifecycle,type WorkspaceSession} from "../account-sync/destination/session-lifecycle.mjs";
+import {createSessionLifecycle,type WorkspaceSession,type WorkspaceSnapshot} from "../account-sync/destination/session-lifecycle.mjs";
 
 type WorkspaceAccess=WorkspaceSession;
 const unavailable=async()=>{throw Error("Account unavailable");};
 const lockedWorkspace:WorkspaceAccess={unlock:unavailable,refresh:unavailable,edit:unavailable,lock:()=>{}};
-type Account={workspace:WorkspaceAccess;enabled:boolean;verified:boolean;busy:boolean;error:string;login:()=>Promise<void>;logout:()=>Promise<void>};
+type Account={snapshot:WorkspaceSnapshot|null;workspace:WorkspaceAccess;enabled:boolean;verified:boolean;busy:boolean;error:string;login:()=>Promise<void>;logout:()=>Promise<void>};
 const noop=async()=>{};
-const defaultAccount:Account={workspace:lockedWorkspace,enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop};
+const defaultAccount:Account={snapshot:null,workspace:lockedWorkspace,enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop};
 const AccountContext=createContext<Account>(defaultAccount);
 let clientPromise:Promise<SupabaseClient>|null=null;
 function getClient(){
@@ -34,17 +34,18 @@ export async function getVerifiedFeedSession(){
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
  const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
- const signingOut=useRef(false);
+ const signingOut=useRef(false),snapshotEpoch=useRef(0);
+ const [snapshot,setSnapshot]=useState<WorkspaceSnapshot|null>(null);
  const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(enabled),[error,setError]=useState("");
  useEffect(()=>{
   if(!enabled)return;
   let closed=false,generation=0,verifiedOwner:string|null=null,unsubscribe:()=>void=()=>{},removePageListeners:()=>void=()=>{};
-  function revoke(){verifiedOwner=null;lifecycle.revoke();setVerified(false);}
+  function revoke(){verifiedOwner=null;snapshotEpoch.current++;lifecycle.revoke();setSnapshot(null);setVerified(false);}
   async function verify(client:SupabaseClient){
    const current=++generation;
    if(closed||signingOut.current)return;
-   setVerified(false);setBusy(true);setError("");
+   setBusy(true);setError("");
    try{
     const {data,error}=await client.auth.getSession();
     if(error)throw error;
@@ -72,7 +73,7 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
    removePageListeners=()=>{window.removeEventListener("pagehide",hide);window.removeEventListener("pageshow",show);};
    void verify(client);
   }).catch(()=>{if(!closed){setBusy(false);setError("No se pudo iniciar el acceso.");}});
-  return()=>{closed=true;generation++;lifecycle.revoke();unsubscribe();removePageListeners();};
+  return()=>{closed=true;generation++;snapshotEpoch.current++;lifecycle.revoke();unsubscribe();removePageListeners();};
  },[enabled,lifecycle]);
  async function login(){
   if(!enabled||busy)return;
@@ -86,16 +87,27 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
  }
  async function logout(){
   if(!enabled||busy)return;
-  signingOut.current=true;lifecycle.revoke();setVerified(false);setBusy(true);setError("");
+  signingOut.current=true;snapshotEpoch.current++;lifecycle.revoke();setSnapshot(null);setVerified(false);setBusy(true);setError("");
   try{const {error}=await (await getClient()).auth.signOut({scope:"local"});if(error)throw error;}
   catch{setError("No se pudo cerrar la sesión.");}
   finally{signingOut.current=false;setBusy(false);}
  }
- const workspace:WorkspaceAccess=verified?{unlock:code=>lifecycle.unlock(getVerifiedFeedSession,code),refresh:lifecycle.refresh,edit:lifecycle.edit,lock:lifecycle.lock}:lockedWorkspace;
- return <AccountContext.Provider value={{workspace,enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
+ const workspace:WorkspaceAccess=verified?{
+  unlock:async code=>{const epoch=snapshotEpoch.current,result=await lifecycle.unlock(getVerifiedFeedSession,code);if(epoch!==snapshotEpoch.current)throw Error("Session changed");setSnapshot(result);return result;},
+  refresh:async()=>{const epoch=snapshotEpoch.current,result=await lifecycle.refresh();if(epoch!==snapshotEpoch.current)throw Error("Session changed");setSnapshot(result);return result;},
+  edit:async(operation,input)=>{const epoch=snapshotEpoch.current,result=await lifecycle.edit(operation,input);if(epoch!==snapshotEpoch.current)throw Error("Session changed");if(result.ok)setSnapshot(result);return result;},
+  lock:()=>{snapshotEpoch.current++;lifecycle.lock();setSnapshot(null);}
+ }:lockedWorkspace;
+ return <AccountContext.Provider value={{snapshot:verified?snapshot:null,workspace,enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
 }
 export function GoogleAccountButton(){
  const account=useGoogleAccount();
+ const [showKey,setShowKey]=useState(false),[unlocking,setUnlocking]=useState(false),[unlockError,setUnlockError]=useState("");
+ const key=useRef<HTMLInputElement>(null);
+ useEffect(()=>{if(!account.verified){setShowKey(false);setUnlockError("");if(key.current)key.current.value="";}},[account.verified]);
+ async function unlock(){const code=key.current?.value.trim()??"";if(!code||unlocking)return;if(key.current)key.current.value="";setUnlocking(true);setUnlockError("");
+  try{await account.workspace.unlock(code);setShowKey(false);}catch{setUnlockError("No se pudo activar la edición. Revisá tu clave de cuenta.");}finally{setUnlocking(false);}
+ }
  if(!account.enabled)return null;
- return <div className="account-inline-access"><button type="button" className="account-entry-link" disabled={account.busy} onClick={()=>void (account.verified?account.logout():account.login())}>{account.busy?"Comprobando…":account.verified?"Cerrar sesión":"Iniciar sesión con Google"}</button>{account.error&&<small role="status">{account.error}</small>}</div>;
+ return <div className="account-inline-access"><button type="button" className="account-entry-link" disabled={account.busy} onClick={()=>void (account.verified?account.logout():account.login())}>{account.busy?"Comprobando…":account.verified?"Cerrar sesión":"Iniciar sesión con Google"}</button>{account.error&&<small role="status">{account.error}</small>}{account.verified&&!account.snapshot&&<><button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>setShowKey(v=>!v)}>{showKey?"Cancelar":"Activar edición"}</button>{showKey&&<form onSubmit={e=>{e.preventDefault();void unlock();}}><label htmlFor="account-edit-key">Clave de cuenta</label><input id="account-edit-key" type="password" ref={key} required autoComplete="off" spellCheck={false} disabled={unlocking}/><button type="submit" className="account-entry-link" disabled={unlocking}>{unlocking?"Abriendo…":"Activar"}</button>{unlockError&&<small role="alert">{unlockError}</small>}</form>}</>}</div>;
 }
