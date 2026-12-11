@@ -249,7 +249,7 @@ export async function saveStackOverrideDraft({client,id,value,expectedRevision})
  if(JSON.stringify(find(current))===JSON.stringify(value))return {ok:true,unchanged:true,...current};
  const overrides=(current.payload.stackOverrides??[]).filter(r=>r.id!==id);
  const without=projectDraft({...state,draft:{revision:expectedRevision,payload:{...current.payload,stackOverrides:overrides}}});
- if(JSON.stringify(find(without))!==JSON.stringify(value))overrides.push({id,value});
+ if(JSON.stringify(find(without))!==JSON.stringify(value)){const index=(current.payload.stackOverrides??[]).findIndex(r=>r.id===id);overrides.splice(index<0?overrides.length:index,0,{id,value});}
  const next={...current.payload,stackOverrides:overrides};
  projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
  return commitNewFeedDraft(client,current,next,expectedRevision);
