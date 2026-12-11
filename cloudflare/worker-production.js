@@ -511,20 +511,29 @@ function validBridgePost(post,id){
 }
 async function handleAccountBridge(request,env,url,origin){
  const denied=()=>json({error:"Acceso no autorizado"},403,origin);
- const unavailable=()=>json({error:"Publicación desde cuenta no habilitada"},503,origin);
+ const unavailable=(code="BRIDGE_CONFIG",extra={})=>json({error:"Publicación desde cuenta no habilitada",code,...extra},503,origin);
  if(env.ACCOUNT_PUBLIC_BRIDGE_ENABLED!=="true"||!env.AWC_DB||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(env.ACCOUNT_PUBLIC_OWNER||"")||! /^[a-f0-9]{32}$/.test(env.ACCOUNT_PUBLIC_WORKSPACE||""))return unavailable();
  if(request.method!=="POST"||!isAllowedOrigin(origin)||url.search)return denied();
  const authorization=request.headers.get("Authorization")||"";
  if(authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization))return denied();
  // The existing destination verifies Google with Supabase and its owner allowlist.
  let session;
+ const transport=typeof env.ACCOUNT_AUTH_SERVICE?.fetch==="function"?"service":"public";
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),8000);
  try{
-  const options={headers:{Authorization:authorization,Origin:origin},redirect:"manual",signal:AbortSignal.timeout(8000)};
-  const response=env.ACCOUNT_AUTH_SERVICE?await env.ACCOUNT_AUTH_SERVICE.fetch(new Request(ACCOUNT_BRIDGE_URL,options)):await fetch(ACCOUNT_BRIDGE_URL,options);
+  const options={method:"GET",headers:{Authorization:authorization,Origin:origin},redirect:"manual",signal:controller.signal};
+  const response=transport==="service"?await env.ACCOUNT_AUTH_SERVICE.fetch(new Request(ACCOUNT_BRIDGE_URL,options)):await fetch(ACCOUNT_BRIDGE_URL,options);
   if(response.status===401||response.status===403)return denied();
-  if(!response.ok||response.status!==200)return unavailable();
-  session=await response.json();
- }catch{return unavailable();}
+  if(response.status!==200){
+   const details=await response.json().catch(()=>null);
+   const reason=details?.error==="Disabled"?"DESTINATION_DISABLED":details?.error==="Wrong destination"?"DESTINATION_DB":details?.error==="Access denied"?"DESTINATION_AUTH":"DESTINATION_HTTP";
+   return unavailable(reason,{transport,status:response.status});
+  }
+  try{session=await response.json();}catch{return unavailable("DESTINATION_RESPONSE",{transport});}
+  if(!session||typeof session!=="object")return unavailable("DESTINATION_RESPONSE",{transport});
+ }catch{return unavailable(controller.signal.aborted?"DESTINATION_TIMEOUT":"DESTINATION_CONNECTION",{transport});}
+ finally{clearTimeout(timer);}
  if(session.userId!==env.ACCOUNT_PUBLIC_OWNER||session.destination!==ACCOUNT_BRIDGE_DESTINATION||session.draftEditsEnabled!==true)return denied();
  const id=env.ACCOUNT_PUBLIC_WORKSPACE;
  // Confirm the configured owner really owns the existing public feed.
@@ -539,7 +548,7 @@ async function handleAccountBridge(request,env,url,origin){
    const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
    if(!current)return denied();
    const publication=JSON.parse(current.payload),posts=publication.feedPosts??[];
-   if(!Array.isArray(posts))return unavailable();
+   if(!Array.isArray(posts))return unavailable("PUBLIC_FEED_FORMAT");
    const existing=posts.find(p=>p.id===b.post.id);
    if(existing)return JSON.stringify(existing)===JSON.stringify(b.post)?json({ok:true,publication},200,origin):json({error:"Ya existe una publicación diferente con ese identificador"},409,origin);
    publication.feedPosts=[b.post,...posts];publication.updatedAt=new Date().toISOString();
@@ -551,7 +560,7 @@ async function handleAccountBridge(request,env,url,origin){
   return json({error:"El feed cambió mientras se publicaba."},409,origin);
  }
  if(["upload","read"].includes(b?.action)){
-  if(!env.CLOUDINARY_API_KEY||!env.CLOUDINARY_API_SECRET||! /^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))return unavailable();
+  if(!env.CLOUDINARY_API_KEY||!env.CLOUDINARY_API_SECRET||! /^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))return unavailable("MEDIA_CONFIG");
   if(b.action==="upload"&&exactBridge(b,["action","data","nonce"])&&/^[a-f0-9]{32}$/.test(b.nonce||""))return uploadImage(env,id,b.nonce,b.data,origin);
   if(b.action==="read"&&exactBridge(b,["action","data"])&&exactBridge(b.data,["kind","mediaId","format"])&&b.data.kind==="cloudinary"&&validMediaReference(b.data,id))return serveImage(env,b.data.mediaId,b.data.format,origin);
  }
