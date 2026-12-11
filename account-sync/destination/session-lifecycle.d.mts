@@ -1,6 +1,6 @@
 export type WorkspaceSnapshot={revision:number;projection:{readOnly:true;recordCount:number;workspace:Record<string,unknown>;sections:Record<string,{id:string;payload:Record<string,unknown>}[]>}};
 export type WorkspaceEditResult=({ok:true}&WorkspaceSnapshot)|{ok:false;conflict:true};
-export type WorkspaceOperation="challengeName"|"stackMetadata"|"feedText"|"createFeed"|"seasonalChoice"|"askReply"|"challengeOrder"|"criterionNotes"|"criterionAssignments"|"criterionManual"|"criterionRule";
+export type WorkspaceOperation="challengeName"|"stackMetadata"|"feedText"|"createFeed"|"seasonalChoice"|"seasonalOverride"|"askReply"|"challengeOrder"|"criterionNotes"|"criterionAssignments"|"criterionManual"|"criterionRule";
 export type WorkspaceInput={expectedRevision:number}&Record<string,unknown>;
 export type SessionOptions={owner:string;getAccessToken:()=>Promise<string>;draftEditsEnabled:boolean;request?:typeof fetch};
 export type WorkspaceSession={unlock:(code:string)=>Promise<WorkspaceSnapshot>;refresh:()=>Promise<WorkspaceSnapshot>;edit:(operation:WorkspaceOperation,input:WorkspaceInput)=>Promise<WorkspaceEditResult>;lock:()=>void};
