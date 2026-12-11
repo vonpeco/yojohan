@@ -541,6 +541,23 @@ async function handleAccountBridge(request,env,url,origin){
  if(!row)return denied();
  const b=await readMediaRequest(request,origin);
  if(b instanceof Response)return b;
+ if(b?.action==="askInbox"&&exactBridge(b,["action"])){
+  const settings=await env.AWC_DB.prepare("SELECT accepting FROM ask_settings WHERE slug=?").bind(ACCOUNT_BRIDGE_SLUG).first();
+  const rows=await env.AWC_DB.prepare("SELECT id,question,answer,status,created_at,answered_at FROM ask_questions WHERE slug=? ORDER BY created_at DESC LIMIT 200").bind(ACCOUNT_BRIDGE_SLUG).all();
+  if(!Array.isArray(rows.results))return unavailable("ASK_INBOX");
+  return json({ok:true,accepting:settings?.accepting===1,questions:rows.results},200,origin);
+ }
+ if(b?.action==="askSettings"&&exactBridge(b,["action","accepting"])&&typeof b.accepting==="boolean"){
+  const saved=await env.AWC_DB.prepare("INSERT INTO ask_settings(slug,accepting) VALUES (?,?) ON CONFLICT(slug) DO UPDATE SET accepting=excluded.accepting RETURNING accepting").bind(ACCOUNT_BRIDGE_SLUG,b.accepting?1:0).first();
+  return saved?.accepting===(b.accepting?1:0)?json({ok:true,accepting:b.accepting},200,origin):unavailable("ASK_SETTINGS");
+ }
+ if(b?.action==="askModerate"&&exactBridge(b,["action","id","status","expectedStatus"],["answer"])&&typeof b.id==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id)&&["pending","answered"].includes(b.expectedStatus)&&["answered","archived"].includes(b.status)){
+  const answer=typeof b.answer==="string"?b.answer.trim():"";
+  if(b.status==="answered"&&(b.expectedStatus!=="pending"||!answer||answer.length>4000)||b.status==="archived"&&Object.hasOwn(b,"answer"))return json({error:"Acción inválida"},400,origin);
+  // Archive without erasing any existing answer. A stale inbox cannot overwrite a newer status.
+  const row=b.status==="answered"?await env.AWC_DB.prepare("UPDATE ask_questions SET status='answered',answer=?,answered_at=? WHERE slug=? AND id=? AND status='pending' RETURNING id,status,answer").bind(answer,new Date().toISOString(),ACCOUNT_BRIDGE_SLUG,b.id).first():await env.AWC_DB.prepare("UPDATE ask_questions SET status='archived' WHERE slug=? AND id=? AND status=? RETURNING id,status,answer").bind(ACCOUNT_BRIDGE_SLUG,b.id,b.expectedStatus).first();
+  return row?.id===b.id&&row.status===b.status?json({ok:true,id:row.id,status:row.status},200,origin):json({error:"La pregunta cambió. Actualizá la bandeja."},409,origin);
+ }
  if(b?.action==="check"&&exactBridge(b,["action"]))return json({ok:true,feed:true,media:!!(env.CLOUDINARY_API_KEY&&env.CLOUDINARY_API_SECRET&&/^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))},200,origin);
  if(b?.action==="publish"&&exactBridge(b,["action","post"])&&validBridgePost(b.post,id)){
   // Append only, with optimistic concurrency; never overwrite the existing timeline.
