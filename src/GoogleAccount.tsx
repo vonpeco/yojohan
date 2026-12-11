@@ -1,4 +1,4 @@
-import {createContext,useContext,useEffect,useState,type ReactNode} from "react";
+import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {site,redirectTo,clientOptions,checkDestination,appReturnKey,supabaseUrl,supabasePublishableKey} from "../account-sync/destination/login/auth.mjs";
 
@@ -34,6 +34,7 @@ export async function getVerifiedFeedSession(){
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
  const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
+ const signingOut=useRef(false);
  const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(enabled),[error,setError]=useState("");
  useEffect(()=>{
@@ -42,17 +43,17 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
   function revoke(){verifiedOwner=null;lifecycle.revoke();setVerified(false);}
   async function verify(client:SupabaseClient){
    const current=++generation;
-   if(closed)return;
+   if(closed||signingOut.current)return;
    setVerified(false);setBusy(true);setError("");
    try{
     const {data,error}=await client.auth.getSession();
     if(error)throw error;
-    if(closed||current!==generation)return;
+    if(closed||signingOut.current||current!==generation)return;
     if(!data.session){revoke();return;}
     const owner=data.session.user.id;
     if(verifiedOwner!==owner)revoke();
     await checkDestination(client.auth);
-    if(!closed&&current===generation){verifiedOwner=owner;lifecycle.setOwner(owner);setVerified(true);}
+    if(!closed&&!signingOut.current&&current===generation){verifiedOwner=owner;lifecycle.setOwner(owner);setVerified(true);}
    }catch{if(!closed&&current===generation){revoke();setError("No se pudo verificar la cuenta.");}}
    finally{if(!closed&&current===generation)setBusy(false);}
   }
@@ -85,10 +86,10 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
  }
  async function logout(){
   if(!enabled||busy)return;
-  lifecycle.revoke();setVerified(false);setBusy(true);setError("");
+  signingOut.current=true;lifecycle.revoke();setVerified(false);setBusy(true);setError("");
   try{const {error}=await (await getClient()).auth.signOut({scope:"local"});if(error)throw error;}
   catch{setError("No se pudo cerrar la sesión.");}
-  finally{setBusy(false);}
+  finally{signingOut.current=false;setBusy(false);}
  }
  const workspace:WorkspaceAccess=verified?{unlock:code=>lifecycle.unlock(getVerifiedFeedSession,code),refresh:lifecycle.refresh,edit:lifecycle.edit,lock:lifecycle.lock}:lockedWorkspace;
  return <AccountContext.Provider value={{workspace,enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
