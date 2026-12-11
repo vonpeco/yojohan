@@ -277,3 +277,33 @@ test("full planner edits add, change and remove selections without changing the 
  assert.deepEqual(result.projection.workspace.seasonalPlanner[id],{...entry,choice:"considering"});
  assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveStackOverrideDraft} from "../account-sync/destination/account-draft.mjs";
+test("account Stack CRUD preserves baseline, order, completion and other draft edits",async()=>{
+ const f=fixture(),id="11111111-1111-4111-8111-111111111111",newId="22222222-2222-4222-8222-222222222222";
+ const a={id:1,title:"One",image:"",note:"Original",completed:true},b={id:2,title:"Two",image:"",note:"",completed:false};
+ const entry={id,title:"Original",description:"Notes",items:[a,b],cover:1,published:true};
+ const row={collection:"stacks",id,payload:{value:entry}};
+ f.imported.push(row);f.rows.push({...structuredClone(row),sequence:3,revision:1,deletedAt:null});
+ const group=f.preview.groups.find(g=>g.collection==="stacks");group.rows=[row];group.count=1;
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ await saveStackMetadataDraft({client:f.client,id,title:"Renamed",description:"Notes",expectedRevision:1});
+ const revised={...entry,title:"Renamed",items:[b,{...a,note:"Updated"}]};
+ let result=await saveStackOverrideDraft({client:f.client,id,value:revised,expectedRevision:2});
+ assert.deepEqual(result.projection.workspace.stacks,[revised]);assert.equal(result.projection.workspace.challenges.find(x=>x.id==="a").name,"Changed A");
+ const added={id:newId,title:"New Stack",description:"",items:[]};
+ result=await saveStackOverrideDraft({client:f.client,id:newId,value:added,expectedRevision:3});
+ assert.deepEqual(result.projection.workspace.stacks,[revised,added]);
+ result=await saveStackMetadataDraft({client:f.client,id:newId,title:"New title",description:"",expectedRevision:4});
+ assert.equal(result.projection.workspace.stacks[1].title,"New title");
+ assert.equal((await saveStackOverrideDraft({client:f.client,id,value:null,expectedRevision:4})).conflict,true);
+ await assert.rejects(saveStackOverrideDraft({client:f.client,id,value:{...revised,items:[a,a]},expectedRevision:5}),/Invalid/);
+ await assert.rejects(saveStackOverrideDraft({client:f.client,id,value:{...revised,items:[{...a,image:"https://example.org/private"}],cover:1},expectedRevision:5}),/Invalid/);
+ result=await saveStackOverrideDraft({client:f.client,id,value:null,expectedRevision:5});
+ assert.equal(result.projection.workspace.stacks.length,1);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+ result=await saveStackOverrideDraft({client:f.client,id,value:revised,expectedRevision:6});
+ assert.deepEqual(result.projection.workspace.stacks,[revised,{...added,title:"New title"}]);
+});
