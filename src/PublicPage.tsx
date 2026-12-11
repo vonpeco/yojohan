@@ -1,5 +1,7 @@
 import ResponsiveNavigation from "./ResponsiveNavigation";
 import {GoogleAccountButton,useGoogleAccount} from "./GoogleAccount";
+import {projectOriginalChallenges,type CriterionEdit} from "../account-sync/destination/original-challenges.mjs";
+import type {WorkspaceOperation} from "../account-sync/destination/session-lifecycle.mjs";
 import Stacks from "./Stacks";
 import { Layers as StacksIcon } from "lucide-react";
 import { CalendarHeart, Trophy } from "lucide-react";
@@ -8,7 +10,7 @@ import { Brand, BRAND_TAGLINE } from "./Brand";
 import AskPeco from "./AskPeco";
 import Schedule from "./Schedule";
 import { FeedTimeline, type FeedPost } from "./AnimeFeed";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./public.css";
 import MalStatistics from "./MalBanner";
 import AnimeHistory from "./AnimeHistory";
@@ -25,6 +27,7 @@ type PublicCriterion = {
   finishDate?: string;
   status: "not_started" | "in_progress" | "completed" | "pending_validation";
   anime: PublicAnime[];
+  edit?: CriterionEdit;
 };
 type PublicCategory = { id: string; name: string; criteria: PublicCriterion[] };
 type PublicChallenge = {
@@ -33,6 +36,7 @@ type PublicChallenge = {
   year?: number;
   description?: string;
   categories: PublicCategory[];
+  editable?: boolean;
 };
 export type Publication = { title?: string; updatedAt?: string; challenges: PublicChallenge[]; feedPosts?: FeedPost[]; favorites?: {year:number;winnerId:number|null;anime:PublicAnime[]}[] };
 
@@ -52,6 +56,29 @@ export function publicPageSlug() {
   return appPath.split("/").filter(Boolean)[1] || "vonpeco-challenges";
 }
 
+type ChallengeSave=(operation:WorkspaceOperation,input:Record<string,unknown>)=>Promise<void>;
+function CriterionEditor({id,edit,save,catalog,disabled}:{id:string;edit:CriterionEdit;save:ChallengeSave;catalog:{id:number;title:string}[];disabled:boolean}){
+ const [notes,setNotes]=useState(edit.notes),[ids,setIds]=useState(edit.ids.join(", ")),[search,setSearch]=useState(""),[confirmed,setConfirmed]=useState(false);
+ useEffect(()=>setNotes(edit.notes),[edit.notes]);
+ const idsKey=edit.ids.join(", ");
+ useEffect(()=>setIds(idsKey),[idsKey]);
+ const selected=ids.trim()?ids.split(",").map(x=>Number(x.trim())):[];
+ const valid=selected.length<=500&&selected.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(selected).size===selected.length;
+ const send=(op:WorkspaceOperation,input:Record<string,unknown>)=>void save(op,{packId:edit.packId,id,...input}).catch(()=>{});
+ return <details className="challenge-edit"><summary>Editar consigna</summary><fieldset disabled={disabled}>
+ <label>Notas<textarea aria-label="Notas de consigna" value={notes} maxLength={5000} onChange={e=>setNotes(e.target.value)}/></label><button type="button" disabled={notes===edit.notes} onClick={()=>send("criterionNotes",{notes})}>Guardar notas</button>
+ {edit.assignable&&<><label>Buscar anime<input type="search" aria-label="Buscar anime para la consigna" value={search} onChange={e=>setSearch(e.target.value)}/></label>{search.trim()&&catalog.filter(a=>a.title.toLowerCase().includes(search.trim().toLowerCase())||String(a.id)===search.trim()).slice(0,8).map(a=><button type="button" key={a.id} disabled={!valid||selected.includes(a.id)} onClick={()=>{setIds([...selected,a.id].join(", "));setSearch("");}}>{a.title}</button>)}<label>MAL IDs<input aria-label="Animes asignados (MAL IDs)" value={ids} onChange={e=>setIds(e.target.value)}/></label><button type="button" disabled={!valid||selected.join(", ")===idsKey} onClick={()=>send("criterionAssignments",{ids:selected})}>Guardar asignaciones</button></>}
+ {edit.manual&&<button type="button" onClick={()=>{if(confirm("Confirmás que se cumple esta consigna?"))send("criterionManual",{confirmed:true});}}>Validar manualmente</button>}
+ {edit.rule&&<>{edit.mixed&&<label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Confirmo las condiciones manuales</label>}<button type="button" disabled={edit.mixed&&!confirmed} onClick={()=>send("criterionRule",{evaluate:true,manualConfirmed:edit.mixed&&confirmed})}>Comprobar regla (MAL importado)</button></>}
+ {edit.reopenManual&&<button type="button" onClick={()=>{if(confirm("Reabrir la validación realizada desde tu cuenta?"))send("criterionManual",{confirmed:false});}}>Reabrir consigna</button>}
+ {edit.reopenRule&&<button type="button" onClick={()=>{if(confirm("Reabrir la validación realizada desde tu cuenta?"))send("criterionRule",{evaluate:false});}}>Reabrir consigna</button>}
+ </fieldset></details>;
+}
+function ChallengeNameEditor({id,name,save,disabled}:{id:string;name:string;save:ChallengeSave;disabled:boolean}){
+ const [draft,setDraft]=useState(name);
+ useEffect(()=>setDraft(name),[name]);
+ return <details className="challenge-edit"><summary>Editar challenge</summary><label>Nombre<input aria-label="Nombre del challenge" value={draft} maxLength={200} disabled={disabled} onChange={e=>setDraft(e.target.value)}/></label><button type="button" disabled={disabled||!draft.trim()||draft.trim()===name} onClick={()=>void save("challengeName",{id,name:draft.trim()}).catch(()=>{})}>Guardar nombre</button></details>;
+}
 export default function PublicPage({ composer }: { composer?: (onPublished: (publication: Publication) => void) => ReactNode }) {
   const slug = publicPageSlug();
   const account=useGoogleAccount();
@@ -95,7 +122,23 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     return () => { cancelled = true; };
   }, [slug]);
 
-  const challenge = publication?.challenges.find(item => item.id === selectedChallenge);
+  const [challengeBusy,setChallengeBusy]=useState(false),[challengeBlocked,setChallengeBlocked]=useState(false),[challengeNotice,setChallengeNotice]=useState("");
+  const challengeWrite=useRef(false);
+  useEffect(()=>{if(!account.snapshot){setChallengeNotice("");setChallengeBlocked(false);}},[account.snapshot]);
+  const accountChallenges=useMemo(()=>{
+    if(!account.snapshot||!publication)return null;
+    try{return projectOriginalChallenges(account.snapshot,publication.challenges);}catch{return null;}
+  },[account.snapshot,publication]);
+  const challenges=accountChallenges?.challenges??publication?.challenges??[];
+  const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
+  const challenge=challenges.find(item=>item.id===currentChallengeId);
+  async function saveChallenge(operation:WorkspaceOperation,input:Record<string,unknown>){
+    if(!account.snapshot||!accountChallenges||challengeWrite.current||challengeBlocked)throw Error("Edición no disponible");
+    challengeWrite.current=true;setChallengeBusy(true);setChallengeNotice("");
+    try{const result=await account.workspace.edit(operation,{...input,expectedRevision:account.snapshot.revision});if(!result.ok)throw Error("Conflict");setChallengeNotice("Guardado en tu cuenta.");}
+    catch(error){setChallengeBlocked(true);setChallengeNotice("No se confirmó el guardado. Actualizá los challenges antes de reintentar.");throw error;}
+    finally{challengeWrite.current=false;setChallengeBusy(false);}
+  }
   const criteria = useMemo(() => (challenge?.categories || []).flatMap(category =>
     category.criteria.map(criterion => ({ ...criterion, categoryId: category.id, categoryName: category.name }))
   ), [challenge]);
@@ -139,8 +182,10 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     {section==="feed"?<><header className="public-section-heading public-feed-heading"><h2>Feed</h2></header>{!postId&&(!account.enabled||account.verified)&&composer?.(setPublication)}{postId&&<div className="feed-shell"><button type="button" className="feed-chip" onClick={()=>{const u=new URL(window.location.href);u.searchParams.delete("post");window.history.replaceState(null,"",u);setPostId("")}}>← Volver al Feed</button>{!(publication.feedPosts??[]).some(p=>p.visibility!=="private"&&p.draft!==true&&p.id===postId)&&<p className="feed-empty">Esta publicación no está disponible.</p>}</div>}<FeedTimeline streamlined likesApi={API} slug={slug} key={postId} posts={(publication.feedPosts??[]).filter(p=>p.visibility!=="private"&&p.draft!==true&&(!postId||p.id===postId))}/></>:section==="stacks"?<Stacks key={account.snapshot?"account":"visitor"} editable={!!account.snapshot} catalog={stackCatalog} completed={accountCompleted} api={API} slug={slug} accountStorage={account.snapshot?{stacks:account.snapshot.projection.workspace.stacks,save:async(id,value)=>{const result=await account.workspace.edit("stackOverride",{id,value,expectedRevision:account.snapshot!.revision});if(!result.ok)throw Error("Conflict");},refresh:async()=>{await account.workspace.refresh();}}:undefined}/>:section==="favorites"?<><header className="public-section-heading"><h2>Favorites by Year</h2></header><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:12}}>{(publication.favorites??[]).slice().sort((a,b)=>b.year-a.year).map(item=><article key={item.year} style={{minWidth:0}}><h3>{item.year}</h3>{(item.winnerId?item.anime.filter(a=>a.id===item.winnerId):item.anime).map(a=><a key={a.id} href={"https://myanimelist.net/anime/"+a.id} target="_blank" rel="noopener noreferrer" style={{display:"block"}}>{a.posterUrl&&<img src={a.posterUrl} alt="" loading="lazy" style={{width:"100%",aspectRatio:"2/3",objectFit:"cover",borderRadius:6}}/>}<span>{a.title}</span></a>)}{!item.winnerId&&<small>Pending winner</small>}</article>)}</div>{!publication.favorites?.length&&<p>No hay favoritos publicados todavía.</p>}</>:section==="seasonal"?<SeasonalPlanner key={account.snapshot?"account":"visitor"} accountStorage={account.snapshot?{selections:account.snapshot.projection.workspace.seasonalPlanner,save:async(id,value)=>{const result=await account.workspace.edit("seasonalOverride",{id,value,expectedRevision:account.snapshot!.revision});if(!result.ok)throw Error("Conflict");},refresh:async()=>{await account.workspace.refresh();}}:undefined}/>:section==="history"?<AnimeHistory/>:section==="statistics"?<MalStatistics/>:section==="schedule"?<Schedule publicView/>:section==="ask"?<AskPeco api={API} slug={slug}/>:<>
     <header className="public-section-heading"><div><h2>Challenges</h2><p lang="en">My watching challenges</p></div><Trophy size={22} aria-hidden="true"/></header>
 
-    {publication.challenges.length > 1 && <nav className="public-challenge-tabs" aria-label="Challenges">
-      {publication.challenges.map(item => <button key={item.id} type="button" aria-pressed={selectedChallenge === item.id} className={selectedChallenge === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
+    {account.snapshot&&<div className="public-filters"><button type="button" disabled={challengeBusy} onClick={()=>{if(challengeWrite.current)return;challengeWrite.current=true;setChallengeBusy(true);void account.workspace.refresh().then(()=>{setChallengeBlocked(false);setChallengeNotice("Challenges actualizados.");}).catch(()=>setChallengeNotice("No se pudieron actualizar los challenges.")).finally(()=>{challengeWrite.current=false;setChallengeBusy(false);});}}>Actualizar challenges</button><small>Los cambios guardados en tu cuenta todavía no actualizan la publicación pública.</small></div>}
+    {account.snapshot&&!accountChallenges&&<p role="alert">No se pudieron verificar los challenges de la cuenta. Se conserva la vista publicada.</p>}{challengeNotice&&account.snapshot&&<p role="status">{challengeNotice}</p>}
+    {challenges.length > 1 && <nav className="public-challenge-tabs" aria-label="Challenges">
+      {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
     </nav>}
 
     {challenge && <>
@@ -149,6 +194,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         {challenge.year && <span className="public-year">{challenge.year}</span>}
       </section>
 
+      {challenge.editable&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label">PROGRESS</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>
@@ -183,7 +229,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
                 <div className="public-anime-list">{item.anime.map(anime => <a className="public-anime-title" href={"https://myanimelist.net/anime/" + anime.id} target="_blank" rel="noreferrer" key={anime.id}>{anime.title}<span>↗</span></a>)}</div>
                 {!item.anime.length && <span className="public-unassigned">Sin anime asignado</span>}
                 {(item.startDate||item.finishDate)&&<div className="public-unassigned">{item.startDate&&<div>Started: {item.startDate}</div>}{item.finishDate&&<div>Finished: {item.finishDate}</div>}</div>}
-                <span className={"public-status " + item.status}><i/>{statusLabel[item.status]}</span>
+                <span className={"public-status " + item.status}><i/>{statusLabel[item.status]}</span>{item.edit&&account.snapshot&&<CriterionEditor key={item.edit.packId+":"+item.id} id={item.id} edit={item.edit} save={saveChallenge} catalog={stackCatalog} disabled={challengeBusy||challengeBlocked}/>}
               </div>
             </article>)}
           </div>
