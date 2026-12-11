@@ -49,3 +49,24 @@ test("bridge appends once, rejects conflicting retry, private or cross-workspace
  assert.equal(f.writes(),1);
  const after=f.read();assert.deepEqual(after.challenges,before.challenges);assert.deepEqual(after.favorites,before.favorites);assert.deepEqual(after.feedPosts,[post,...before.feedPosts]);
 });
+
+test("internal authentication service binding bypasses public fetch while preserving all checks",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let calls=0;
+ globalThis.fetch=async()=>{throw Error("Public network unavailable");};
+ f.env.ACCOUNT_AUTH_SERVICE={async fetch(req){
+  calls++;
+  assert.equal(req.url,"https://yojohan-account.madcapsoru.workers.dev/api/session");
+  assert.equal(req.method,"GET");
+  assert.equal(req.headers.get("Authorization"),"Bearer a.b.c");
+  assert.equal(req.headers.get("Origin"),origin);
+  return Response.json({userId:owner,destination,draftEditsEnabled:true});
+ }};
+ assert.deepEqual(await (await worker.fetch(request({action:"check"}),f.env)).json(),{ok:true,feed:true,media:false});
+ assert.equal(calls,1);assert.equal(f.writes(),0);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination:"wrong",draftEditsEnabled:true})};
+ assert.equal((await worker.fetch(request({action:"check"}),f.env)).status,403);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({error:"Unavailable"},{status:503})};
+ assert.equal((await worker.fetch(request({action:"check"}),f.env)).status,503);
+ assert.equal(f.writes(),0);
+});
