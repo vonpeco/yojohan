@@ -123,3 +123,32 @@ test("Ask account bridge reads live questions and moderates only expected states
  assert.equal((await call({action:"askSettings",accepting:false})).status,403);
  assert.equal(writes,3);
 });
+
+test("challenge bridge updates only matching public fields and preserves history, feed and dates",async()=>{
+ const f=fixture();
+ const challenge={id:"active",name:"Active",categories:[{id:"easy",name:"Easy",criteria:[{id:"1",order:1,title:"Watch a movie",status:"not_started",anime:[],startDate:"2027-01-01"}]}]};
+ let payload=JSON.stringify({challenges:[challenge,{id:"history"}],feedPosts:[{id:"previous"}],favorites:[{year:2025}]});
+ let writes=0;
+ f.env.AWC_DB={prepare(sql){return {bind(...args){return {async first(){
+  if(sql.startsWith("SELECT"))return args[0]===slug&&args[1]===workspace?{payload}:null;
+  if(sql.startsWith("UPDATE")){if(args[2]!==slug||args[3]!==workspace||args[4]!==payload)return null;payload=args[0];writes++;return {slug};}
+  throw Error("Unexpected SQL");
+ }}}}}};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const patch={id:"active",name:"Updated",categories:[{id:"easy",criteria:[{id:"1",status:"completed",anime:[{id:43,title:"Ghost in the Shell"}]}]}]};
+ const call=(p=patch,expected=challenge)=>worker.fetch(request({action:"challengePublish",patch:p,expected}),f.env);
+ assert.equal((await call({...patch,notes:"private"})).status,409);
+ assert.equal((await call({...patch,categories:[]})).status,409);
+ assert.equal(writes,0);
+ assert.equal((await call()).status,200);
+ const saved=JSON.parse(payload);
+ assert.equal(saved.challenges[0].name,"Updated");
+ assert.equal(saved.challenges[0].categories[0].criteria[0].status,"completed");
+ assert.equal(saved.challenges[0].categories[0].criteria[0].startDate,"2027-01-01");
+ assert.deepEqual(saved.challenges[1],{id:"history"});
+ assert.deepEqual(saved.feedPosts,[{id:"previous"}]);assert.deepEqual(saved.favorites,[{year:2025}]);
+ assert.equal((await call()).status,409);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
+ assert.equal((await call(patch,saved.challenges[0])).status,403);
+ assert.equal(writes,1);
+});

@@ -509,6 +509,29 @@ function validBridgePost(post,id){
  if(post.gallery!==undefined&&(post.media!==undefined||!Array.isArray(post.gallery)||post.gallery.length<2||post.gallery.length>4||!post.gallery.every(bridgeUrl)))return false;
  return !!(post.text.trim()||post.media||post.gallery?.length);
 }
+// Only public fields can cross the account bridge; never send notes or validation evidence.
+function mergeAccountChallenge(current,patch){
+ const validText=(v,max)=>typeof v==="string"&&v.length>0&&v.length<=max;
+ const validAnime=a=>exactBridge(a,["id","title"],["posterUrl"])&&Number.isSafeInteger(a.id)&&a.id>0&&validText(a.title,500)&&(!Object.hasOwn(a,"posterUrl")||(()=>{try{const u=new URL(a.posterUrl);return typeof a.posterUrl==="string"&&a.posterUrl.length<=2048&&u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password;}catch{return false;}})());
+ if(!exactBridge(patch,["id","name","categories"])||patch.id!==current?.id||!validText(patch.name,200)||!Array.isArray(patch.categories)||!Array.isArray(current.categories)||patch.categories.length!==current.categories.length)return null;
+ const categoryIds=new Set();
+ const categories=[];
+ for(const existing of current.categories){
+  if(categoryIds.has(existing.id))return null;categoryIds.add(existing.id);
+  const matches=patch.categories.filter(c=>c?.id===existing.id);
+  const cat=matches[0];
+  if(matches.length!==1||!exactBridge(cat,["id","criteria"])||!Array.isArray(cat.criteria)||!Array.isArray(existing.criteria)||cat.criteria.length!==existing.criteria.length)return null;
+  const criteria=[],ids=new Set();
+  for(const old of existing.criteria){
+   if(ids.has(old.id))return null;ids.add(old.id);
+   const matches=cat.criteria.filter(c=>c?.id===old.id),item=matches[0];
+   if(matches.length!==1||!exactBridge(item,["id","status","anime"])||!["not_started","in_progress","completed","pending_validation"].includes(item.status)||!Array.isArray(item.anime)||item.anime.length>500||!item.anime.every(validAnime)||new Set(item.anime.map(a=>a.id)).size!==item.anime.length)return null;
+   criteria.push({...old,status:item.status,anime:item.anime});
+  }
+  categories.push({...existing,criteria});
+ }
+ return {...current,name:patch.name,categories};
+}
 async function handleAccountBridge(request,env,url,origin){
  const denied=()=>json({error:"Acceso no autorizado"},403,origin);
  const unavailable=(code="BRIDGE_CONFIG",extra={})=>json({error:"Publicación desde cuenta no habilitada",code,...extra},503,origin);
@@ -541,6 +564,25 @@ async function handleAccountBridge(request,env,url,origin){
  if(!row)return denied();
  const b=await readMediaRequest(request,origin);
  if(b instanceof Response)return b;
+ if(b?.action==="challengePublish"&&exactBridge(b,["action","expected","patch"])&&typeof b.patch?.id==="string"&&b.expected?.id===b.patch.id){
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),challenges=publication.challenges;
+   if(!Array.isArray(challenges))return unavailable("PUBLIC_CHALLENGES_FORMAT");
+   const matches=challenges.filter(c=>c?.id===b.patch.id),existing=matches[0];
+   if(matches.length!==1||JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"El challenge público cambió. Actualizá antes de publicar."},409,origin);
+   const next=mergeAccountChallenge(existing,b.patch);
+   if(!next)return json({error:"La estructura del challenge no coincide."},409,origin);
+   if(JSON.stringify(existing)===JSON.stringify(next))return json({ok:true,publication},200,origin);
+   publication.challenges=challenges.map(c=>c.id===next.id?next:c);publication.updatedAt=new Date().toISOString();
+   const serialized=JSON.stringify(publication);
+   if(serialized.length>500000)return json({error:"La publicación supera el tamaño permitido."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(serialized,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="askInbox"&&exactBridge(b,["action"])){
   const settings=await env.AWC_DB.prepare("SELECT accepting FROM ask_settings WHERE slug=?").bind(ACCOUNT_BRIDGE_SLUG).first();
   const rows=await env.AWC_DB.prepare("SELECT id,question,answer,status,created_at,answered_at FROM ask_questions WHERE slug=? ORDER BY created_at DESC LIMIT 200").bind(ACCOUNT_BRIDGE_SLUG).all();
