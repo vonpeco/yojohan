@@ -1,9 +1,5 @@
-import {createDestinationKeyClient} from "./key-client.mjs";
-import {createDestinationRecordClient} from "./record-client.mjs";
-import {readAccountWithOrder} from "./account-order.mjs";
-import {projectDraft,saveFeedTextDraft,createFeedTextDraft} from "./account-draft.mjs";
+import {openAccountSession} from "./account-session.mjs";
 import {classifyFeedMedia} from "./login/feed-media-preview.mjs";
-import {worker} from "./login/auth.mjs";
 
 // Private projection for the existing React Feed. Never carry legacy auth or public routing metadata.
 export function projectOriginalFeed(draft){
@@ -23,21 +19,15 @@ export function projectOriginalFeed(draft){
  })};
 }
 
-export function openOriginalFeed({owner,getAccessToken,draftEditsEnabled,request=fetch}){
- const keys=createDestinationKeyClient({origin:worker,owner,getAccessToken,request});
- let records=null,closed=false,busy=false;
- const check=()=>{if(closed)throw Error("Account locked");};
- async function run(fn){check();if(busy)throw Error("Operation in progress");busy=true;try{const result=await fn();check();return result;}finally{busy=false;}}
- async function read(){return projectOriginalFeed(projectDraft(await readAccountWithOrder(records)));}
+export function openOriginalFeed(options){
+ const session=openAccountSession(options);
  return {
-  async unlock(code){return run(async()=>{if(records)throw Error("Already unlocked");const key=await keys.unlock(code);check();records=createDestinationRecordClient({origin:worker,owner,key,getAccessToken,request});return read();});},
-  async save({id,text,expectedRevision}){return run(async()=>{
-   if(!records||draftEditsEnabled!==true)throw Error("Editing unavailable");
-   const result=await (id?saveFeedTextDraft({client:records,id,text,expectedRevision}):createFeedTextDraft({client:records,text,expectedRevision}));
-   if(result?.conflict)return {ok:false,conflict:true};
-   if(result?.ok!==true)throw Error("Unconfirmed save");
+  async unlock(code){return projectOriginalFeed(await session.unlock(code));},
+  async save({id,text,expectedRevision}){
+   const result=await session.edit(id?"feedText":"createFeed",{id,text,expectedRevision});
+   if(result.conflict)return result;
    return {ok:true,...projectOriginalFeed(result)};
-  });},
-  lock(){closed=true;keys.lock();records?.lock();records=null;getAccessToken=null;}
+  },
+  lock(){session.lock();}
  };
 }

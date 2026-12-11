@@ -1,0 +1,52 @@
+import {createDestinationKeyClient} from "./key-client.mjs";
+import {createDestinationRecordClient} from "./record-client.mjs";
+import {readAccountWithOrder} from "./account-order.mjs";
+import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveFeedTextDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
+import {worker} from "./login/auth.mjs";
+
+const operations=Object.freeze({
+ challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,
+ feedText:saveFeedTextDraft,createFeed: createFeedTextDraft,
+ seasonalChoice:saveSeasonalChoiceDraft,askReply:saveAskReplyDraft,
+ challengeOrder:saveChallengeOrderDraft,criterionNotes:saveCriterionNotesDraft,
+ criterionAssignments:saveCriterionAssignmentsDraft,criterionManual:saveCriterionManualValidationDraft,
+ criterionRule:saveCriterionRuleValidationDraft
+});
+
+// One session for all sections. No persistent keys, legacy storage or publishing.
+export function createWorkspaceSession({keys,openRecords,draftEditsEnabled}){
+ let records=null,closed=false,busy=false,blocked=false,revision=null;
+ function check(){if(closed)throw Error("Account locked");}
+ async function run(action){check();if(busy)throw Error("Operation in progress");busy=true;try{const result=await action();check();return result;}finally{busy=false;}}
+ function requireRecords(){if(!records)throw Error("Account not unlocked");return records;}
+ async function read(){
+  const result=projectDraft(await readAccountWithOrder(requireRecords()));check();
+  revision=result.revision;blocked=false;
+  return {projection:result.projection,revision};
+ }
+ return {
+  unlock(code){return run(async()=>{
+   if(records)throw Error("Already unlocked");
+   const key=await keys.unlock(code);check();records=openRecords(key);
+   try{return await read();}catch(error){records?.lock();records=null;revision=null;throw error;}
+  });},
+  refresh(){return run(read);},
+  edit(operation,input){return run(async()=>{
+   if(!records||draftEditsEnabled!==true||blocked)throw Error("Editing unavailable");
+   if(!Object.hasOwn(operations,operation)||!input||typeof input!=="object"||Array.isArray(input)||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)throw Error("Invalid edit");
+   if(input.expectedRevision!==revision){blocked=true;return {ok:false,conflict:true};}
+   try{
+    const result=await operations[operation]({...input,client:requireRecords()});check();
+    if(result?.conflict===true){blocked=true;return {ok:false,conflict:true};}
+    if(result?.ok!==true||!Number.isSafeInteger(result.revision)||result.revision<revision||result.revision>revision+1)throw Error("Unconfirmed save");
+    revision=result.revision;
+    return {ok:true,projection:result.projection,revision};
+   }catch(error){blocked=true;throw error;}
+  });},
+  lock(){closed=true;blocked=true;revision=null;keys.lock();records?.lock();records=null;}
+ };
+}
+export function openAccountSession({owner,getAccessToken,draftEditsEnabled,request=fetch}){
+ const keys=createDestinationKeyClient({origin:worker,owner,getAccessToken,request});
+ return createWorkspaceSession({keys,draftEditsEnabled,openRecords:key=>createDestinationRecordClient({origin:worker,owner,key,getAccessToken,request})});
+}

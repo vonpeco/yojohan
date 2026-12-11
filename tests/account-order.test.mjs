@@ -224,3 +224,33 @@ test("new private Feed drafts preserve imported data and enforce revision and vi
  const state=await readAccountWithOrder(f.client);state.draft.payload.newFeedDrafts[0].visibility="public";
  assert.throws(()=>projectDraft(state),/Invalid private feed draft/);
 });
+
+import {createWorkspaceSession} from "../account-sync/destination/account-session.mjs";
+test("one account unlock serves multiple sections with one revision and no original record changes",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);const original=structuredClone(f.imported);
+ let revision=0,unlocks=0,keyLocks=0,recordLocks=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ f.client.lock=()=>{recordLocks++};
+ const session=createWorkspaceSession({keys:{async unlock(code){assert.equal(code,"test-code");unlocks++;return {};},lock(){keyLocks++;}},openRecords:()=>f.client,draftEditsEnabled:true});
+ await assert.rejects(session.refresh(),/not unlocked/);
+ assert.equal((await session.unlock("test-code")).revision,0);
+ assert.equal((await session.edit("challengeName",{id:"a",name:"New A",expectedRevision:0})).revision,1);
+ const result=await session.edit("createFeed",{text:"New draft",expectedRevision:1});
+ assert.equal(result.revision,2);assert.equal(result.projection.workspace.challenges.find(c=>c.id==="a").name,"New A");
+ assert.equal(result.projection.workspace.feedPosts[0].text,"New draft");assert.equal(unlocks,1);
+ assert.equal((await session.edit("challengeName",{id:"b",name:"Stale",expectedRevision:1})).conflict,true);
+ await assert.rejects(session.edit("challengeName",{id:"b",name:"Blocked",expectedRevision:2}),/unavailable/);
+ assert.equal((await session.refresh()).revision,2);
+ assert.equal((await session.edit("challengeName",{id:"b",name:"New B",expectedRevision:2})).revision,3);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,original);
+ session.lock();assert.equal(keyLocks,1);assert.equal(recordLocks,1);
+ await assert.rejects(session.refresh(),/locked/);await assert.rejects(session.edit("createFeed",{text:"No",expectedRevision:3}),/locked/);
+});
+test("account session refuses mutation without capability and discards late unlock after lock",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);f.client.lock=()=>{};
+ const keys={unlock:async()=>({}),lock(){}};
+ const view=createWorkspaceSession({keys,openRecords:()=>f.client,draftEditsEnabled:false});
+ await view.unlock("code");await assert.rejects(view.edit("challengeName",{id:"a",name:"No",expectedRevision:0}),/unavailable/);view.lock();
+ let release,opened=0;const waiting=createWorkspaceSession({keys:{unlock:()=>new Promise(resolve=>{release=resolve}),lock(){}},openRecords:()=>{opened++;return f.client},draftEditsEnabled:true});
+ const unlock=waiting.unlock("code");waiting.lock();release({});await assert.rejects(unlock,/locked/);assert.equal(opened,0);
+});
