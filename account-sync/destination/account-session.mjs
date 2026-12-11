@@ -1,13 +1,13 @@
 import {createDestinationKeyClient} from "./key-client.mjs";
 import {createDestinationRecordClient} from "./record-client.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
-import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveFeedTextDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
+import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveFeedTextDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveSeasonalOverrideDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
 import {worker} from "./login/auth.mjs";
 
 const operations=Object.freeze({
  challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,
  feedText:saveFeedTextDraft,createFeed: createFeedTextDraft,
- seasonalChoice:saveSeasonalChoiceDraft,askReply:saveAskReplyDraft,
+ seasonalChoice:saveSeasonalChoiceDraft,seasonalOverride:saveSeasonalOverrideDraft,askReply:saveAskReplyDraft,
  challengeOrder:saveChallengeOrderDraft,criterionNotes:saveCriterionNotesDraft,
  criterionAssignments:saveCriterionAssignmentsDraft,criterionManual:saveCriterionManualValidationDraft,
  criterionRule:saveCriterionRuleValidationDraft
