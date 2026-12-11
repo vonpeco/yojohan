@@ -3,10 +3,11 @@ import type {CloudImage} from "./feedMedia";
 
 export type AccountMedia={upload:(file:File,signal:AbortSignal)=>Promise<CloudImage>;read:(image:CloudImage,signal:AbortSignal)=>Promise<Blob>};
 const endpoint="https://vonpeco-challenges-sync.madcapsoru.workers.dev/api/account-publication";
+function canonical(value:unknown):unknown{if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));return value;}
 export function publicFeedPost(draft:FeedPost):FeedPost{
  const id=draft.id.replace(/^private-feed:/,"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))throw Error("Identificador de borrador inválido.");
- return JSON.parse(JSON.stringify({...draft,id,createdAt:new Date(draft.createdAt).toISOString(),visibility:"public",draft:false,pinned:false}));
+ return JSON.parse(JSON.stringify(canonical({...draft,id,createdAt:new Date(draft.createdAt).toISOString(),visibility:"public",draft:false,pinned:false})));
 }
 export function createAccountFeedBridge(getToken:()=>Promise<string>){
  async function request(payload:object,signal?:AbortSignal){
@@ -18,7 +19,7 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
  }
  return {
   async check(signal?:AbortSignal){const b=await (await request({action:"check"},signal)).json();return {feed:b.ok===true&&b.feed===true,media:b.ok===true&&b.feed===true&&b.media===true};},
-  async publish(post:FeedPost,signal?:AbortSignal){const b=await (await request({action:"publish",post},signal)).json();if(b.ok!==true||!Array.isArray(b.publication?.challenges)||!Array.isArray(b.publication?.feedPosts)||!b.publication.feedPosts.some((p:FeedPost)=>p.id===post.id&&p.visibility==="public"&&p.draft===false))throw Error("Publicación no confirmada.");return b.publication;},
+  async publish(post:FeedPost,signal?:AbortSignal){const b=await (await request({action:"publish",post},signal)).json();if(b.ok!==true||!Array.isArray(b.publication?.challenges)||!Array.isArray(b.publication?.feedPosts)||!b.publication.feedPosts.some((p:FeedPost)=>p.id===post.id&&JSON.stringify(canonical(p))===JSON.stringify(canonical(post))))throw Error("Publicación no confirmada.");return b.publication;},
   async upload(file:File,signal:AbortSignal):Promise<CloudImage>{
    if(file.size>5*1024*1024)throw Error("La imagen supera los 5 MiB.");
    const data=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(",")[1]);r.onerror=()=>reject(Error("No se pudo leer el archivo."));r.readAsDataURL(file);});
