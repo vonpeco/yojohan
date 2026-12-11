@@ -34,14 +34,14 @@ export async function getVerifiedFeedSession(){
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
  const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
- const signingOut=useRef(false);
+ const signingOut=useRef(false),snapshotEpoch=useRef(0);
  const [snapshot,setSnapshot]=useState<WorkspaceSnapshot|null>(null);
  const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(enabled),[error,setError]=useState("");
  useEffect(()=>{
   if(!enabled)return;
   let closed=false,generation=0,verifiedOwner:string|null=null,unsubscribe:()=>void=()=>{},removePageListeners:()=>void=()=>{};
-  function revoke(){verifiedOwner=null;lifecycle.revoke();setSnapshot(null);setVerified(false);}
+  function revoke(){verifiedOwner=null;snapshotEpoch.current++;lifecycle.revoke();setSnapshot(null);setVerified(false);}
   async function verify(client:SupabaseClient){
    const current=++generation;
    if(closed||signingOut.current)return;
@@ -73,7 +73,7 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
    removePageListeners=()=>{window.removeEventListener("pagehide",hide);window.removeEventListener("pageshow",show);};
    void verify(client);
   }).catch(()=>{if(!closed){setBusy(false);setError("No se pudo iniciar el acceso.");}});
-  return()=>{closed=true;generation++;lifecycle.revoke();unsubscribe();removePageListeners();};
+  return()=>{closed=true;generation++;snapshotEpoch.current++;lifecycle.revoke();unsubscribe();removePageListeners();};
  },[enabled,lifecycle]);
  async function login(){
   if(!enabled||busy)return;
@@ -87,16 +87,16 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
  }
  async function logout(){
   if(!enabled||busy)return;
-  signingOut.current=true;lifecycle.revoke();setSnapshot(null);setVerified(false);setBusy(true);setError("");
+  signingOut.current=true;snapshotEpoch.current++;lifecycle.revoke();setSnapshot(null);setVerified(false);setBusy(true);setError("");
   try{const {error}=await (await getClient()).auth.signOut({scope:"local"});if(error)throw error;}
   catch{setError("No se pudo cerrar la sesión.");}
   finally{signingOut.current=false;setBusy(false);}
  }
  const workspace:WorkspaceAccess=verified?{
-  unlock:async code=>{const result=await lifecycle.unlock(getVerifiedFeedSession,code);setSnapshot(result);return result;},
-  refresh:async()=>{const result=await lifecycle.refresh();setSnapshot(result);return result;},
-  edit:async(operation,input)=>{const result=await lifecycle.edit(operation,input);if(result.ok)setSnapshot(result);return result;},
-  lock:()=>{lifecycle.lock();setSnapshot(null);}
+  unlock:async code=>{const epoch=snapshotEpoch.current,result=await lifecycle.unlock(getVerifiedFeedSession,code);if(epoch!==snapshotEpoch.current)throw Error("Session changed");setSnapshot(result);return result;},
+  refresh:async()=>{const epoch=snapshotEpoch.current,result=await lifecycle.refresh();if(epoch!==snapshotEpoch.current)throw Error("Session changed");setSnapshot(result);return result;},
+  edit:async(operation,input)=>{const epoch=snapshotEpoch.current,result=await lifecycle.edit(operation,input);if(epoch!==snapshotEpoch.current)throw Error("Session changed");if(result.ok)setSnapshot(result);return result;},
+  lock:()=>{snapshotEpoch.current++;lifecycle.lock();setSnapshot(null);}
  }:lockedWorkspace;
  return <AccountContext.Provider value={{snapshot:verified?snapshot:null,workspace,enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
 }
