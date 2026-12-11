@@ -18,6 +18,13 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
   return res;
  }
  return {
+  async publishChallenge(expected:unknown,patch:{id:string;name:string;categories:unknown[]},signal?:AbortSignal){
+   const b=await (await request({action:"challengePublish",expected,patch},signal)).json();
+   if(b.ok!==true||!Array.isArray(b.publication?.challenges))throw Error("Publicación no confirmada.");
+   const saved=b.publication.challenges.find((c:{id:string})=>c.id===patch.id);
+   if(!saved||saved.name!==patch.name)throw Error("Challenge no confirmado.");
+   return b.publication;
+  },
   async ask(action:string,data:Record<string,unknown>,signal?:AbortSignal){
    const map={inbox:"askInbox",settings:"askSettings",moderate:"askModerate"} as const;
    if(!Object.hasOwn(map,action))throw Error("Acción no válida.");
