@@ -89,3 +89,37 @@ test("503 diagnostics distinguish configuration, transport and destination failu
  assert.equal((await r.json()).code,"DESTINATION_RESPONSE");
  assert.equal(f.writes(),0);
 });
+
+test("Ask account bridge reads live questions and moderates only expected states, preserving archived answers",async()=>{
+ const f=fixture(),qid="33333333-3333-4333-8333-333333333333";
+ let question={id:qid,question:"Question",answer:null,status:"pending",created_at:"2026-12-01T00:00:00Z",answered_at:null},accepting=0,writes=0;
+ const original=f.env.AWC_DB;
+ f.env.AWC_DB={prepare(sql){
+  if(sql.includes("awc_publications"))return original.prepare(sql);
+  return {bind(...args){return {
+   async first(){
+    if(sql.startsWith("SELECT accepting")){assert.equal(args[0],slug);return {accepting};}
+    if(sql.startsWith("INSERT INTO ask_settings")){assert.equal(args[0],slug);accepting=args[1];writes++;return {accepting};}
+    if(sql.startsWith("UPDATE ask_questions SET status='answered'")){const [answer,date,s,id]=args;assert.equal(s,slug);if(id!==qid||question.status!=="pending")return null;question={...question,answer,answered_at:date,status:"answered"};writes++;return question;}
+    if(sql.startsWith("UPDATE ask_questions SET status='archived'")){const [s,id,expected]=args;assert.equal(s,slug);if(id!==qid||expected!==question.status)return null;question={...question,status:"archived"};writes++;return question;}
+    throw Error("Unexpected SQL "+sql);
+   },
+   async all(){assert.equal(args[0],slug);assert.ok(sql.includes("LIMIT 200"));return {results:[question]};}
+  };}};
+ }};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const call=b=>worker.fetch(request(b),f.env);
+ const initial=await (await call({action:"askInbox"})).json();
+ assert.equal(initial.questions[0].question,"Question");
+ assert.equal(initial.accepting,false);assert.equal(writes,0);
+ assert.equal((await call({action:"askSettings",accepting:true})).status,200);
+ assert.equal((await call({action:"askModerate",id:qid,status:"answered",expectedStatus:"pending",answer:" "})).status,400);
+ assert.equal((await call({action:"askModerate",id:qid,status:"answered",expectedStatus:"pending",answer:"Reply"})).status,200);
+ assert.equal((await call({action:"askModerate",id:qid,status:"archived",expectedStatus:"pending"})).status,409);
+ assert.equal((await call({action:"askModerate",id:qid,status:"archived",expectedStatus:"answered"})).status,200);
+ assert.equal(question.answer,"Reply");assert.equal(question.status,"archived");assert.equal(writes,3);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
+ assert.equal((await call({action:"askInbox"})).status,403);
+ assert.equal((await call({action:"askSettings",accepting:false})).status,403);
+ assert.equal(writes,3);
+});
