@@ -1,10 +1,16 @@
-import {createContext,useContext,useEffect,useState,type ReactNode} from "react";
+import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {site,redirectTo,clientOptions,checkDestination,appReturnKey,supabaseUrl,supabasePublishableKey} from "../account-sync/destination/login/auth.mjs";
 
-type Account={enabled:boolean;verified:boolean;busy:boolean;error:string;login:()=>Promise<void>;logout:()=>Promise<void>};
+import {openAccountSession} from "../account-sync/destination/account-session.mjs";
+import {createSessionLifecycle,type WorkspaceSession} from "../account-sync/destination/session-lifecycle.mjs";
+
+type WorkspaceAccess=WorkspaceSession;
+const unavailable=async()=>{throw Error("Account unavailable");};
+const lockedWorkspace:WorkspaceAccess={unlock:unavailable,refresh:unavailable,edit:unavailable,lock:()=>{}};
+type Account={workspace:WorkspaceAccess;enabled:boolean;verified:boolean;busy:boolean;error:string;login:()=>Promise<void>;logout:()=>Promise<void>};
 const noop=async()=>{};
-const defaultAccount:Account={enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop};
+const defaultAccount:Account={workspace:lockedWorkspace,enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop};
 const AccountContext=createContext<Account>(defaultAccount);
 let clientPromise:Promise<SupabaseClient>|null=null;
 function getClient(){
@@ -28,35 +34,46 @@ export async function getVerifiedFeedSession(){
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
  const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
+ const signingOut=useRef(false);
+ const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(enabled),[error,setError]=useState("");
  useEffect(()=>{
   if(!enabled)return;
-  let closed=false,generation=0,unsubscribe:()=>void=()=>{};
+  let closed=false,generation=0,verifiedOwner:string|null=null,unsubscribe:()=>void=()=>{},removePageListeners:()=>void=()=>{};
+  function revoke(){verifiedOwner=null;lifecycle.revoke();setVerified(false);}
   async function verify(client:SupabaseClient){
    const current=++generation;
-   if(closed)return;
+   if(closed||signingOut.current)return;
    setVerified(false);setBusy(true);setError("");
    try{
     const {data,error}=await client.auth.getSession();
     if(error)throw error;
-    if(!data.session)return;
+    if(closed||signingOut.current||current!==generation)return;
+    if(!data.session){revoke();return;}
+    const owner=data.session.user.id;
+    if(verifiedOwner!==owner)revoke();
     await checkDestination(client.auth);
-    if(!closed&&current===generation)setVerified(true);
-   }catch{if(!closed&&current===generation)setError("No se pudo verificar la cuenta.");}
+    if(!closed&&!signingOut.current&&current===generation){verifiedOwner=owner;lifecycle.setOwner(owner);setVerified(true);}
+   }catch{if(!closed&&current===generation){revoke();setError("No se pudo verificar la cuenta.");}}
    finally{if(!closed&&current===generation)setBusy(false);}
   }
   void getClient().then(client=>{
    if(closed)return;
-   const {data}=client.auth.onAuthStateChange(event=>{
+   const {data}=client.auth.onAuthStateChange((event,session)=>{
     if(closed)return;
-    if(event==="SIGNED_OUT"){generation++;setVerified(false);setBusy(false);setError("");return;}
+    if(event==="SIGNED_OUT"){generation++;revoke();setBusy(false);setError("");return;}
+    if(!session||session.user.id!==verifiedOwner){generation++;revoke();}
     setTimeout(()=>{if(!closed)void verify(client);},0);
    });
    unsubscribe=()=>data.subscription.unsubscribe();
+   const hide=()=>{generation++;revoke();};
+   const show=(event:PageTransitionEvent)=>{if(event.persisted&&!closed)void verify(client);};
+   window.addEventListener("pagehide",hide);window.addEventListener("pageshow",show);
+   removePageListeners=()=>{window.removeEventListener("pagehide",hide);window.removeEventListener("pageshow",show);};
    void verify(client);
   }).catch(()=>{if(!closed){setBusy(false);setError("No se pudo iniciar el acceso.");}});
-  return()=>{closed=true;generation++;unsubscribe();};
- },[enabled]);
+  return()=>{closed=true;generation++;lifecycle.revoke();unsubscribe();removePageListeners();};
+ },[enabled,lifecycle]);
  async function login(){
   if(!enabled||busy)return;
   setBusy(true);setError("");
@@ -69,12 +86,13 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
  }
  async function logout(){
   if(!enabled||busy)return;
-  setVerified(false);setBusy(true);setError("");
+  signingOut.current=true;lifecycle.revoke();setVerified(false);setBusy(true);setError("");
   try{const {error}=await (await getClient()).auth.signOut({scope:"local"});if(error)throw error;}
   catch{setError("No se pudo cerrar la sesión.");}
-  finally{setBusy(false);}
+  finally{signingOut.current=false;setBusy(false);}
  }
- return <AccountContext.Provider value={{enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
+ const workspace:WorkspaceAccess=verified?{unlock:code=>lifecycle.unlock(getVerifiedFeedSession,code),refresh:lifecycle.refresh,edit:lifecycle.edit,lock:lifecycle.lock}:lockedWorkspace;
+ return <AccountContext.Provider value={{workspace,enabled,verified,busy,error,login,logout}}>{children}</AccountContext.Provider>;
 }
 export function GoogleAccountButton(){
  const account=useGoogleAccount();
