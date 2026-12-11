@@ -263,6 +263,8 @@ export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision
  if(!validChoice(choice)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid seasonal request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const override=current.payload.seasonalOverrides?.find(r=>r.id===id);
+ if(override){if(override.value===null)throw Error("Unknown or unsupported selection");return saveSeasonalOverrideDraft({client,id,value:{...override.value,choice},expectedRevision});}
  const planner=state.projection.workspace.seasonalPlanner;
  if(!Object.hasOwn(planner,id)||!supportedChoice(id,planner[id]))throw Error("Unknown or unsupported selection");
  const base=planner[id],target=current.projection.workspace.seasonalPlanner[id];
