@@ -36,7 +36,7 @@ test("late decrypted results are discarded on account change",async()=>{
 test("root provider owns the session without adding a new screen or storing private data",()=>{
  const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const provider=read("src/GoogleAccount.tsx"),page=read("src/PublicPage.tsx"),lifecycle=read("account-sync/destination/session-lifecycle.mjs");
- assert.ok(provider.includes("createSessionLifecycle(openAccountSession)"));assert.ok(provider.includes("lifecycle.setOwner(owner)"));assert.ok(provider.includes("lifecycle.revoke();setVerified(false)"));
+ assert.ok(provider.includes("createSessionLifecycle(openAccountSession)"));assert.ok(provider.includes("lifecycle.setOwner(owner)"));assert.ok(provider.includes("lifecycle.revoke();setSnapshot(null);setVerified(false)"));
  assert.ok(provider.includes('window.addEventListener("pagehide",hide)'));
  assert.ok(!lifecycle.includes("localStorage"));assert.ok(!lifecycle.includes("sessionStorage"));
  assert.ok(!page.includes("OriginalAccountFeed"));assert.ok(!page.includes("FeedWrapper"));
