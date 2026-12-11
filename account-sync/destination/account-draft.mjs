@@ -40,6 +40,19 @@ const validReply=text=>typeof text==="string"&&text.length<=4000;
 const pendingQuestion=p=>p?.status==="pending"&&typeof p.question==="string"&&p.question.trim().length>0;
 const validChoice=c=>["planning","considering","skipping"].includes(c);
 const supportedChoice=(id,v)=>typeof id==="string"&&v&&validChoice(v.choice)&&Number.isSafeInteger(v.anime?.id)&&v.anime.id>0&&Number.isInteger(v.year)&&v.year>=1960&&v.year<=2100&&["winter","spring","summer","fall"].includes(v.season)&&id===v.year+"-"+v.season+"-"+v.anime.id;
+const seasonalId=id=>typeof id==="string"&&/^(19[6-9][0-9]|20[0-9][0-9]|2100)-(winter|spring|summer|fall)-[1-9][0-9]{0,15}$/.test(id);
+function validSeasonalOverride(id,v){
+ if(!seasonalId(id))return false;
+ if(v===null)return true;
+ if(!exact(v,["anime","choice","year","season"])||!supportedChoice(id,v))return false;
+ const a=v.anime;
+ const fields=["id","title","cover","type","episodes","studios","source","synopsis","date","genres"];
+ if(!exact(a,[...fields,...["continuing","members"].filter(k=>Object.hasOwn(a,k))]))return false;
+ if(!["title","cover","type","studios","source","synopsis","date","genres"].every(k=>typeof a[k]==="string"&&a[k].length<=(k==="synopsis"?3000:500)))return false;
+ if(!a.title.trim()||!(a.episodes===null||Number.isSafeInteger(a.episodes)&&a.episodes>0))return false;
+ if(a.cover){try{const u=new URL(a.cover);if(u.protocol!=="https:"||u.hostname!=="cdn.myanimelist.net"||u.username||u.password)return false;}catch{return false;}}
+ return (a.continuing===undefined||typeof a.continuing==="boolean")&&(a.members===undefined||Number.isSafeInteger(a.members)&&a.members>0);
+}
 const validPrivatePostId=id=>typeof id==="string"&&/^private-feed:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
 const validName=n=>typeof n==="string"&&n===n.trim()&&n.length>0&&n.length<=200;
@@ -47,7 +60,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -92,6 +105,14 @@ export function projectDraft(state){
  for(const change of choices){
   if(!exact(change,["id","choice"])||!Object.hasOwn(planner,change.id)||choiceSeen.has(change.id)||!validChoice(change.choice)||!supportedChoice(change.id,planner[change.id]))throw Error("Invalid seasonal edit");
   choiceSeen.add(change.id);planner[change.id].choice=change.choice;
+ }
+ const overrides=Object.hasOwn(payload,"seasonalOverrides")?payload.seasonalOverrides:[];
+ if(!Array.isArray(overrides)||overrides.length>500)throw Error("Invalid planner overrides");
+ const overrideSeen=new Set();
+ for(const change of overrides){
+  if(!exact(change,["id","value"])||overrideSeen.has(change.id)||!validSeasonalOverride(change.id,change.value))throw Error("Invalid planner override");
+  overrideSeen.add(change.id);
+  if(change.value===null)delete planner[change.id];else planner[change.id]=structuredClone(change.value);
  }
  const replies=Object.hasOwn(payload,"askReplies")?payload.askReplies:[];
  if(!Array.isArray(replies))throw Error("Invalid reply drafts");
@@ -257,6 +278,21 @@ export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision
  return {ok:true,...after};
 }
 
+// New selections and removals are reversible overlays; baseline and earlier choice edits stay intact.
+export async function saveSeasonalOverrideDraft({client,id,value,expectedRevision}){
+ if(!validSeasonalOverride(id,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid planner request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const planner=current.projection.workspace.seasonalPlanner;
+ if(JSON.stringify(planner[id]??null)===JSON.stringify(value))return {ok:true,unchanged:true,...current};
+ const overrides=(current.payload.seasonalOverrides??[]).filter(r=>r.id!==id);
+ const basePayload={...current.payload,seasonalOverrides:overrides};
+ const without=projectDraft({...state,draft:{revision:expectedRevision,payload:basePayload}});
+ if(JSON.stringify(without.projection.workspace.seasonalPlanner[id]??null)!==JSON.stringify(value))overrides.push({id,value});
+ const next={...current.payload,seasonalOverrides:overrides};
+ projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
+ return commitNewFeedDraft(client,current,next,expectedRevision);
+}
 export async function saveAskReplyDraft({client,id,text,expectedRevision}){
  if(!validReply(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid reply request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
