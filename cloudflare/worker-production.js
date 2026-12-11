@@ -8,7 +8,7 @@ function cors(origin) {
   return {
     ...(isAllowedOrigin(origin) ? { "Access-Control-Allow-Origin": origin } : {}),
     "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -515,7 +515,7 @@ async function handleAccountBridge(request,env,url,origin){
  if(env.ACCOUNT_PUBLIC_BRIDGE_ENABLED!=="true"||!env.AWC_DB||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(env.ACCOUNT_PUBLIC_OWNER||"")||! /^[a-f0-9]{32}$/.test(env.ACCOUNT_PUBLIC_WORKSPACE||""))return unavailable();
  if(request.method!=="POST"||!isAllowedOrigin(origin)||url.search)return denied();
  const authorization=request.headers.get("Authorization")||"";
- if(authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(authorization))return denied();
+ if(authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization))return denied();
  // The existing destination verifies Google with Supabase and its owner allowlist.
  let session;
  try{
@@ -563,7 +563,9 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: cors(origin) });
+      const headers=cors(origin);
+      if(url.pathname==="/api/account-publication"&&isAllowedOrigin(origin))headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";
+      return new Response(null, { status: 204, headers });
     }
 
     if (url.pathname === "/api/account-publication") {
