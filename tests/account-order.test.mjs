@@ -307,3 +307,26 @@ test("account Stack CRUD preserves baseline, order, completion and other draft e
  result=await saveStackOverrideDraft({client:f.client,id,value:revised,expectedRevision:6});
  assert.deepEqual(result.projection.workspace.stacks,[revised,{...added,title:"New title"}]);
 });
+
+import {saveAccountFeedDraft} from "../account-sync/destination/account-draft.mjs";
+import {projectComposerDrafts} from "../account-sync/destination/original-feed.mjs";
+test("original composer creates, edits and deletes full private drafts while protecting public posts",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const id="private-feed:11111111-1111-4111-8111-111111111111";
+ const value={id,text:"New draft",createdAt:"2027-01-01T00:00:00.000Z",visibility:"private",draft:true,spoiler:false,tags:["anime"],animeId:42,animeTitle:"Anime",episode:1,media:{kind:"video",url:"https://www.youtube.com/watch?v=abcdefghijk"}};
+ let result=await saveAccountFeedDraft({client:f.client,id,value,expectedRevision:0});
+ assert.deepEqual(projectComposerDrafts(result).posts,[value]);
+ await assert.rejects(saveAccountFeedDraft({client:f.client,id,value:{...value,visibility:"public"},expectedRevision:1}),/Invalid/);
+ await assert.rejects(saveAccountFeedDraft({client:f.client,id,value:{...value,media:{kind:"image",url:"javascript:alert(1)"}},expectedRevision:1}),/Invalid/);
+ assert.equal((await saveAccountFeedDraft({client:f.client,id,value:null,expectedRevision:0})).conflict,true);
+ result=await saveFeedTextDraft({client:f.client,id,text:"Updated draft",expectedRevision:1});
+ assert.deepEqual(projectComposerDrafts(result).posts,[{...value,text:"Updated draft"}]);
+ result=await saveAccountFeedDraft({client:f.client,id,value:null,expectedRevision:2});
+ assert.deepEqual(projectComposerDrafts(result).posts,[]);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
+test("composer projection does not expose public posts or erase unsupported imported drafts",()=>{
+ const snapshot={projection:{readOnly:true,sections:{feedPosts:[{id:"public",payload:{id:"public",text:"Public",visibility:"public",draft:false}},{id:"cloud",payload:{id:"cloud",draft:true,visibility:"private",media:{kind:"cloudinary",publicId:"legacy"}}}]}}};
+ assert.deepEqual(projectComposerDrafts(snapshot),{posts:[],protectedCount:1});
+});

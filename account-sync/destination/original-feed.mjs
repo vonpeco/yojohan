@@ -31,3 +31,12 @@ export function openOriginalFeed(options){
   lock(){session.lock();}
  };
 }
+
+import {validAccountFeedDraft} from "./account-draft.mjs";
+export function projectComposerDrafts(snapshot){
+ const rows=snapshot?.projection?.sections?.feedPosts;
+ if(snapshot?.projection?.readOnly!==true||!Array.isArray(rows))throw Error("Verified account required");
+ const drafts=rows.filter(r=>r.payload?.draft===true);
+ const posts=drafts.filter(r=>validAccountFeedDraft(r.id,r.payload)).map(r=>structuredClone(r.payload));
+ return {posts,protectedCount:drafts.length-posts.length};
+}
