@@ -519,7 +519,8 @@ async function handleAccountBridge(request,env,url,origin){
  // The existing destination verifies Google with Supabase and its owner allowlist.
  let session;
  try{
-  const response=await fetch(ACCOUNT_BRIDGE_URL,{headers:{Authorization:authorization,Origin:origin},redirect:"manual",signal:AbortSignal.timeout(8000)});
+  const options={headers:{Authorization:authorization,Origin:origin},redirect:"manual",signal:AbortSignal.timeout(8000)};
+  const response=env.ACCOUNT_AUTH_SERVICE?await env.ACCOUNT_AUTH_SERVICE.fetch(new Request(ACCOUNT_BRIDGE_URL,options)):await fetch(ACCOUNT_BRIDGE_URL,options);
   if(response.status===401||response.status===403)return denied();
   if(!response.ok||response.status!==200)return unavailable();
   session=await response.json();

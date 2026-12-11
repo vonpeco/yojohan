@@ -18,3 +18,7 @@ The existing AWC_DB and Cloudinary bindings must remain unchanged. Do not point 
 6. For Cloudinary, reuse the existing authenticated upload and read operations and quotas. Store media references only after validation. No raw keys, legacy authentication secrets, or access tokens in persisted drafts.
 
 The current change prepares server code and tests only; it does not deploy the Worker or wire the browser editor. Roll back by disabling the bridge or reverting the Worker version. A rollback must not remove successfully published posts.
+
+## Same-account Worker routing
+
+In the existing production Worker, add an HTTP Service binding named `ACCOUNT_AUTH_SERVICE` targeting `yojohan-account`. Keep every existing binding and variable. The new bridge prefers this binding for its fixed authentication request, preserving the destination URL, bearer header, Origin, owner and capability checks. The ordinary fetch fallback remains for deployments where public routing works. No changes to the destination Worker or D1 schemas are required. If authorization still returns 503, inspect the production Worker logs and exact variable names; do not bypass authentication.
