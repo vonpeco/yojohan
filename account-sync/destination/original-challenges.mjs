@@ -3,7 +3,7 @@ import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriteri
 // Same grouping as App.publishPublicSnapshot. Never publish or change the imported data.
 export function projectOriginalChallenges(snapshot,published){
  if(snapshot?.projection?.readOnly!==true||!Array.isArray(published))throw Error("Verified account required");
- const {workspace,sections}=snapshot.projection;
+ const {workspace}=snapshot.projection;
  if(!Array.isArray(workspace.challenges)||!Array.isArray(workspace.criteriaPacks)||!Array.isArray(workspace.externalEntries))throw Error("Invalid challenge workspace");
  const byId=new Map(workspace.externalEntries.filter(e=>Number.isSafeInteger(e?.node?.id)).map(e=>[e.node.id,e.node]));
  const anime=id=>{
@@ -11,7 +11,8 @@ export function projectOriginalChallenges(snapshot,published){
   try{const u=new URL(node?.main_picture?.medium);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password)posterUrl=u.href;}catch{}
   return {id,title:typeof node?.title==="string"?node.title:"MAL #"+id,...(posterUrl?{posterUrl}:{})};
  };
- const publicById=new Map(published.map(c=>[c.id,c])),result=[],seen=new Set(),order=workspace.challenges.map(c=>c.id);
+ const publicOnly=c=>({id:c.id,name:c.name,year:c.year,description:c.description,categories:c.categories.map(cat=>({id:cat.id,name:cat.name,criteria:cat.criteria.map(({id,order,title,sourceText,startDate,finishDate,status,anime})=>({id,order,title,sourceText,startDate,finishDate,status,anime}))}))});
+ const publicById=new Map(published.map(c=>[c.id,publicOnly(c)])),result=[],seen=new Set(),order=workspace.challenges.map(c=>c.id);
  for(const c of workspace.challenges){
   if(typeof c.id!=="string"||typeof c.name!=="string"||seen.has(c.id))throw Error("Invalid challenge");
   seen.add(c.id);
@@ -36,6 +37,6 @@ export function projectOriginalChallenges(snapshot,published){
   if(existing?.categories.some(cat=>cat.criteria.some(k=>!privateIds.has(k.id)))){result.push(existing);continue;}
   result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(editable?{editable:true}:{})});
  }
- for(const c of published)if(!seen.has(c.id))result.push(c);
+ for(const c of published)if(!seen.has(c.id))result.push(publicById.get(c.id));
  return {challenges:result,order};
 }
