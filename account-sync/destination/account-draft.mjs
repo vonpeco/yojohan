@@ -68,11 +68,22 @@ function validStackOverride(id,v){
   return (x.format===undefined||typeof x.format==="string"&&x.format.length<=100)&&(x.year===undefined||Number.isInteger(x.year)&&x.year>=1900&&x.year<=2100)&&(x.completed===undefined||typeof x.completed==="boolean");
  });
 }
+const feedDraftId=id=>typeof id==="string"&&(validPrivatePostId(id)||/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id));
+const feedUrl=v=>{try{const u=new URL(v);return typeof v==="string"&&v.length<=2048&&u.protocol==="https:"&&!u.username&&!u.password;}catch{return false;}};
+export function validAccountFeedDraft(id,v){
+ if(!feedDraftId(id)||!v||!exact(v,["id","text","createdAt","visibility","spoiler","draft",...["customDate","tags","gallery","animeId","animeTitle","episode","media","pinned"].filter(k=>Object.hasOwn(v,k))])||v.id!==id||v.visibility!=="private"||v.draft!==true||typeof v.spoiler!=="boolean"||!validTimestamp(v.createdAt)||typeof v.text!=="string"||v.text.length>4000)return false;
+ if(v.pinned!==undefined&&v.pinned!==false||v.customDate!==undefined&&typeof v.customDate!=="boolean")return false;
+ if(v.tags!==undefined&&(!Array.isArray(v.tags)||v.tags.length>10||v.tags.some(t=>typeof t!=="string"||!t.trim()||t.length>30)))return false;
+ if(v.gallery!==undefined&&(!Array.isArray(v.gallery)||v.gallery.length<2||v.gallery.length>4||!v.gallery.every(feedUrl)||v.media!==undefined))return false;
+ if(v.media!==undefined&&(!exact(v.media,["kind","url"])||!["image","video"].includes(v.media.kind)||!feedUrl(v.media.url)))return false;
+ if(v.animeId!==undefined&&(!Number.isSafeInteger(v.animeId)||v.animeId<=0)||v.animeTitle!==undefined&&(typeof v.animeTitle!=="string"||v.animeTitle.length>500)||v.episode!==undefined&&(!Number.isSafeInteger(v.episode)||v.episode<=0))return false;
+ return !!(v.text.trim()||v.media||v.gallery?.length);
+}
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -122,6 +133,19 @@ export function projectDraft(state){
   newIds.add(p.id);
  }
  projection.sections.feedPosts=[...newPosts.slice().reverse().map(p=>({id:p.id,payload:{...p,visibility:"private",draft:true,spoiler:false}})),...projection.sections.feedPosts];
+ const feedDraftOverrides=payload.feedDraftOverrides??[];
+ if(!Array.isArray(feedDraftOverrides)||feedDraftOverrides.length>100||Object.hasOwn(payload,"feedDraftOverrides")&&payload.feedDraftOverrides===null)throw Error("Invalid feed draft overrides");
+ const draftSeen=new Set();
+ for(const change of feedDraftOverrides){
+  if(!exact(change,["id","value"])||!feedDraftId(change.id)||draftSeen.has(change.id)||change.value!==null&&!validAccountFeedDraft(change.id,change.value))throw Error("Invalid feed draft override");
+  draftSeen.add(change.id);
+  const index=projection.sections.feedPosts.findIndex(r=>r.id===change.id);
+  if(index>=0&&!validAccountFeedDraft(change.id,projection.sections.feedPosts[index].payload))throw Error("Protected feed post");
+  if(change.value===null){if(index>=0)projection.sections.feedPosts.splice(index,1);}
+  else if(index>=0)projection.sections.feedPosts[index].payload=structuredClone(change.value);
+  else if(validPrivatePostId(change.id))projection.sections.feedPosts.unshift({id:change.id,payload:structuredClone(change.value)});
+  else throw Error("Unknown feed draft");
+ }
  const choices=Object.hasOwn(payload,"seasonalChoices")?payload.seasonalChoices:[];
  if(!Array.isArray(choices))throw Error("Invalid seasonal edits");
  const choiceSeen=new Set(),planner=projection.workspace.seasonalPlanner;
@@ -284,6 +308,21 @@ async function commitNewFeedDraft(client,current,next,expectedRevision){
  const after=projectDraft(await readAccountWithOrder(client));
  if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
  return {ok:true,...after};
+}
+export async function saveAccountFeedDraft({client,id,value,expectedRevision}){
+ if(!feedDraftId(id)||value!==null&&!validAccountFeedDraft(id,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid feed draft request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const find=p=>p.projection.sections.feedPosts.find(r=>r.id===id)?.payload??null;
+ const target=find(current);
+ if(target&&!validAccountFeedDraft(id,target))throw Error("Protected feed post");
+ if(JSON.stringify(target)===JSON.stringify(value))return {ok:true,unchanged:true,...current};
+ const overrides=(current.payload.feedDraftOverrides??[]).filter(r=>r.id!==id);
+ const without=projectDraft({...state,draft:{revision:expectedRevision,payload:{...current.payload,feedDraftOverrides:overrides}}});
+ if(JSON.stringify(find(without))!==JSON.stringify(value))overrides.push({id,value});
+ const next={...current.payload,feedDraftOverrides:overrides};
+ projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
+ return commitNewFeedDraft(client,current,next,expectedRevision);
 }
 export async function createFeedTextDraft({client,text,expectedRevision}){
  if(!validFeedText(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid private feed request");
