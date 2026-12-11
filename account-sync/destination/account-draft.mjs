@@ -56,11 +56,23 @@ function validSeasonalOverride(id,v){
 const validPrivatePostId=id=>typeof id==="string"&&/^private-feed:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const validFeedText=t=>typeof t==="string"&&t.length<=5000&&t.trim().length>0;
 const validName=n=>typeof n==="string"&&n===n.trim()&&n.length>0&&n.length<=200;
+const stackId=id=>typeof id==="string"&&/^[a-f0-9-]{36}$/.test(id);
+function validStackOverride(id,v){
+ if(!stackId(id))return false;
+ if(v===null)return true;
+ if(!exact(v,["id","title","description","items",...["cover","published"].filter(k=>Object.hasOwn(v,k))])||v.id!==id||!validName(v.title)||!validDescription(v.description)||!Array.isArray(v.items)||v.items.length>500)return false;
+ if(!validAnimeIds(v.items.map(x=>x?.id))||v.cover!==undefined&&!v.items.some(x=>x.id===v.cover)||v.published!==undefined&&typeof v.published!=="boolean")return false;
+ return v.items.every(x=>{
+  if(!exact(x,["id","title","image","note",...["format","year","completed"].filter(k=>Object.hasOwn(x,k))])||typeof x.title!=="string"||!x.title.trim()||x.title.length>500||!validNotes(x.note)||typeof x.image!=="string"||x.image.length>2048)return false;
+  if(x.image){try{const u=new URL(x.image);if(u.protocol!=="https:"||u.hostname!=="cdn.myanimelist.net"||u.username||u.password)return false;}catch{return false;}}
+  return (x.format===undefined||typeof x.format==="string"&&x.format.length<=100)&&(x.year===undefined||Number.isInteger(x.year)&&x.year>=1900&&x.year<=2100)&&(x.completed===undefined||typeof x.completed==="boolean");
+ });
+}
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -81,6 +93,17 @@ export function projectDraft(state){
   stackSeen.add(change.id);const target=stacks.get(change.id);
   if(typeof target.title!=="string"||typeof target.description!=="string"||!Array.isArray(target.items))throw Error("Unsupported stack");
   target.title=change.title;target.description=change.description;
+ }
+ const stackOverrides=payload.stackOverrides??[];
+ if(!Array.isArray(stackOverrides)||stackOverrides.length>200||Object.hasOwn(payload,"stackOverrides")&&payload.stackOverrides===null)throw Error("Invalid stack overrides");
+ const overriddenStacks=new Set();
+ for(const change of stackOverrides){
+  if(!exact(change,["id","value"])||overriddenStacks.has(change.id)||!validStackOverride(change.id,change.value))throw Error("Invalid stack override");
+  overriddenStacks.add(change.id);
+  const index=projection.sections.stacks.findIndex(r=>r.id===change.id);
+  if(change.value===null){if(index>=0)projection.sections.stacks.splice(index,1);}
+  else if(index>=0)projection.sections.stacks[index].payload=structuredClone(change.value);
+  else projection.sections.stacks.push({id:change.id,payload:structuredClone(change.value)});
  }
  const feedEdits=payload.feedText??[];
  if(!Array.isArray(feedEdits)||(Object.hasOwn(payload,"feedText")&&payload.feedText===null))throw Error("Invalid feed edits");
@@ -206,6 +229,7 @@ export async function saveStackMetadataDraft({client,id,title,description,expect
  const target=current.projection.sections.stacks.find(r=>r.id===id)?.payload,base=state.projection.sections.stacks.find(r=>r.id===id)?.payload;
  if(!target||typeof target.title!=="string"||typeof target.description!=="string"||!Array.isArray(target.items))throw Error("Unknown stack");
  if(title===target.title&&description===target.description)return {ok:true,unchanged:true,...current};
+ if(current.payload.stackOverrides?.some(r=>r.id===id))return saveStackOverrideDraft({client,id,value:{...target,title,description},expectedRevision});
  const edits=(current.payload.stackMetadata??[]).filter(r=>r.id!==id);
  if(title!==base.title||description!==base.description)edits.push({id,title,description});
  const next={...current.payload,stackMetadata:edits};
@@ -217,6 +241,19 @@ export async function saveStackMetadataDraft({client,id,title,description,expect
  return {ok:true,...after};
 }
 
+export async function saveStackOverrideDraft({client,id,value,expectedRevision}){
+ if(!validStackOverride(id,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid stack request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const find=p=>p.projection.sections.stacks.find(r=>r.id===id)?.payload??null;
+ if(JSON.stringify(find(current))===JSON.stringify(value))return {ok:true,unchanged:true,...current};
+ const overrides=(current.payload.stackOverrides??[]).filter(r=>r.id!==id);
+ const without=projectDraft({...state,draft:{revision:expectedRevision,payload:{...current.payload,stackOverrides:overrides}}});
+ if(JSON.stringify(find(without))!==JSON.stringify(value)){const index=(current.payload.stackOverrides??[]).findIndex(r=>r.id===id);overrides.splice(index<0?overrides.length:index,0,{id,value});}
+ const next={...current.payload,stackOverrides:overrides};
+ projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
+ return commitNewFeedDraft(client,current,next,expectedRevision);
+}
 export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  if(!validFeedText(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid feed request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);

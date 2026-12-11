@@ -1,11 +1,11 @@
 import {createDestinationKeyClient} from "./key-client.mjs";
 import {createDestinationRecordClient} from "./record-client.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
-import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveFeedTextDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveSeasonalOverrideDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
+import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveStackOverrideDraft,saveFeedTextDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveSeasonalOverrideDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
 import {worker} from "./login/auth.mjs";
 
 const operations=Object.freeze({
- challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,
+ challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,stackOverride:saveStackOverrideDraft,
  feedText:saveFeedTextDraft,createFeed: createFeedTextDraft,
  seasonalChoice:saveSeasonalChoiceDraft,seasonalOverride:saveSeasonalOverrideDraft,askReply:saveAskReplyDraft,
  challengeOrder:saveChallengeOrderDraft,criterionNotes:saveCriterionNotesDraft,
