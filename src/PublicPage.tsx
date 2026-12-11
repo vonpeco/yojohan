@@ -194,7 +194,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         {challenge.year && <span className="public-year">{challenge.year}</span>}
       </section>
 
-      {challenge.editable&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
+      {challenge.editable&&accountChallenges&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label">PROGRESS</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>
@@ -229,7 +229,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
                 <div className="public-anime-list">{item.anime.map(anime => <a className="public-anime-title" href={"https://myanimelist.net/anime/" + anime.id} target="_blank" rel="noreferrer" key={anime.id}>{anime.title}<span>↗</span></a>)}</div>
                 {!item.anime.length && <span className="public-unassigned">Sin anime asignado</span>}
                 {(item.startDate||item.finishDate)&&<div className="public-unassigned">{item.startDate&&<div>Started: {item.startDate}</div>}{item.finishDate&&<div>Finished: {item.finishDate}</div>}</div>}
-                <span className={"public-status " + item.status}><i/>{statusLabel[item.status]}</span>{item.edit&&account.snapshot&&<CriterionEditor key={item.edit.packId+":"+item.id} id={item.id} edit={item.edit} save={saveChallenge} catalog={stackCatalog} disabled={challengeBusy||challengeBlocked}/>}
+                <span className={"public-status " + item.status}><i/>{statusLabel[item.status]}</span>{item.edit&&challenge.editable&&accountChallenges&&account.snapshot&&<CriterionEditor key={item.edit.packId+":"+item.id} id={item.id} edit={item.edit} save={saveChallenge} catalog={stackCatalog} disabled={challengeBusy||challengeBlocked}/>}
               </div>
             </article>)}
           </div>
