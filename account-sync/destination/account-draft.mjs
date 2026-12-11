@@ -283,6 +283,7 @@ export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const target=current.projection.sections.feedPosts.find(r=>r.id===id)?.payload,base=state.projection.sections.feedPosts.find(r=>r.id===id)?.payload;
+ if(current.payload.feedDraftOverrides?.some(p=>p.id===id)){if(!target)throw Error("Unknown or unsupported post");return saveAccountFeedDraft({client,id,value:{...target,text},expectedRevision});}
  if(!base&&current.payload.newFeedDrafts?.some(p=>p.id===id)){
   if(text===target?.text)return {ok:true,unchanged:true,...current};
   const next={...current.payload,newFeedDrafts:current.payload.newFeedDrafts.map(p=>p.id===id?{...p,text}:p)};
