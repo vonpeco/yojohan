@@ -70,3 +70,22 @@ test("internal authentication service binding bypasses public fetch while preser
  assert.equal((await worker.fetch(request({action:"check"}),f.env)).status,503);
  assert.equal(f.writes(),0);
 });
+
+test("503 diagnostics distinguish configuration, transport and destination failure without revealing credentials",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let r=await worker.fetch(request({action:"check"}),{...f.env,ACCOUNT_PUBLIC_BRIDGE_ENABLED:"false"});
+ assert.equal((await r.json()).code,"BRIDGE_CONFIG");
+ globalThis.fetch=async()=>{throw Error("private secret");};
+ r=await worker.fetch(request({action:"check"}),f.env);
+ assert.deepEqual(await r.json(),{error:"Publicación desde cuenta no habilitada",code:"DESTINATION_CONNECTION",transport:"public"});
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({error:"Wrong destination",secret:"private"},{status:503})};
+ r=await worker.fetch(request({action:"check"}),f.env);
+ assert.deepEqual(await r.json(),{error:"Publicación desde cuenta no habilitada",code:"DESTINATION_DB",transport:"service",status:503});
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({error:"Access denied"},{status:503})};
+ r=await worker.fetch(request({action:"check"}),f.env);
+ assert.equal((await r.json()).code,"DESTINATION_AUTH");
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>new Response("not JSON",{status:200})};
+ r=await worker.fetch(request({action:"check"}),f.env);
+ assert.equal((await r.json()).code,"DESTINATION_RESPONSE");
+ assert.equal(f.writes(),0);
+});
