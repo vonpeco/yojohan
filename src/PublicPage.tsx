@@ -85,6 +85,7 @@ function AccountFeedComposer({catalog,onPublished}:{catalog:{id:number;title:str
  const account=useGoogleAccount(),[blocked,setBlocked]=useState(false),[refreshing,setRefreshing]=useState(false),[notice,setNotice]=useState("");
  const inFlight=useRef(false);
  const [bridge,setBridge]=useState<ReturnType<typeof createAccountFeedBridge>|null>(null),[mediaEnabled,setMediaEnabled]=useState(false);
+ const [finalizingId,setFinalizingId]=useState<string|null>(null);
  const live=useRef<AbortController|null>(null);
  useEffect(()=>{const controller=new AbortController();live.current=controller;void getVerifiedFeedSession().then(async session=>{const client=createAccountFeedBridge(session.getAccessToken);const capabilities=await client.check(controller.signal);if(!controller.signal.aborted&&capabilities.feed){setBridge(client);setMediaEnabled(capabilities.media);}}).catch(()=>{});return()=>{controller.abort();live.current=null;};},[]);
  const projected=useMemo(()=>{try{return account.snapshot?projectComposerDrafts(account.snapshot):null;}catch{return null;}},[account.snapshot]);
@@ -102,10 +103,11 @@ function AccountFeedComposer({catalog,onPublished}:{catalog:{id:number;title:str
   catch{setBlocked(true);throw Error("No se confirmó el guardado. Actualizá los borradores antes de reintentar.");}
   finally{inFlight.current=false;}
  }
- async function publish(post:FeedPost){
+ async function publish(post:FeedPost,onConfirmed?:()=>void){
   if(!bridge||!snapshot||blocked||inFlight.current||!live.current||live.current.signal.aborted)throw Error("Publicación no autorizada.");
   const signal=live.current.signal;
   inFlight.current=true;
+  setNotice("Publicando…");
   try{
    const draft=JSON.parse(JSON.stringify({...post,visibility:"private",draft:true,pinned:false}));
    const saved=await account.workspace.edit("feedDraft",{id:draft.id,value:draft,expectedRevision:snapshot.revision});
@@ -114,15 +116,18 @@ function AccountFeedComposer({catalog,onPublished}:{catalog:{id:number;title:str
    const publication=await bridge.publish(publicFeedPost(draft),signal);
    if(signal.aborted)throw Error("Operación cancelada.");
    onPublished(publication);
+   setFinalizingId(draft.id);
+   onConfirmed?.();
+   setNotice("Publicación guardada. Finalizando…");
    try{
     const cleared=await account.workspace.edit("feedDraft",{id:draft.id,value:null,expectedRevision:saved.revision});
     if(!cleared.ok)throw Error("Conflict");
     setNotice("Publicación guardada.");
    }catch{setBlocked(true);setNotice("Post publicado. El borrador se conservó porque no se confirmó su eliminación. Actualizá los borradores.");}
   }catch{setBlocked(true);throw Error("No se confirmó la publicación. Actualizá los borradores y comprobá el Feed antes de reintentar.");}
-  finally{inFlight.current=false;}
+  finally{setFinalizingId(null);inFlight.current=false;}
  }
- return <><div className="feed-options"><button className="feed-chip" type="button" disabled={refreshing} onClick={()=>{if(inFlight.current)return;inFlight.current=true;setRefreshing(true);void account.workspace.refresh().then(()=>{setBlocked(false);setNotice("Borradores actualizados.");}).catch(()=>setNotice("No se pudieron actualizar los borradores.")).finally(()=>{inFlight.current=false;setRefreshing(false)});}}>Actualizar borradores</button></div>{notice&&<small role="status">{notice}</small>}{projected.protectedCount>0&&<small>Se conservaron {projected.protectedCount} borrador(es) con datos o adjuntos aún no compatibles con este editor.</small>}<AnimeFeed composerOnly accountMode accountDraftOnly={!bridge} accountMedia={mediaEnabled&&bridge?bridge:undefined} onPublish={bridge?publish:undefined} api="" syncCode="" posts={projected.posts} onChange={change} anime={catalog}/></>;
+ return <><div className="feed-options"><button className="feed-chip" type="button" disabled={refreshing||finalizingId!==null} onClick={()=>{if(inFlight.current)return;inFlight.current=true;setRefreshing(true);void account.workspace.refresh().then(()=>{setBlocked(false);setNotice("Borradores actualizados.");}).catch(()=>setNotice("No se pudieron actualizar los borradores.")).finally(()=>{inFlight.current=false;setRefreshing(false)});}}>Actualizar borradores</button></div>{notice&&<small role="status">{notice}</small>}{projected.protectedCount>0&&<small>Se conservaron {projected.protectedCount} borrador(es) con datos o adjuntos aún no compatibles con este editor.</small>}<AnimeFeed composerOnly accountMode accountDraftOnly={!bridge} accountMedia={mediaEnabled&&bridge?bridge:undefined} onPublish={bridge?publish:undefined} api="" syncCode="" posts={projected.posts.filter(p=>p.id!==finalizingId)} onChange={change} anime={catalog}/></>;
 }
 export default function PublicPage({ composer }: { composer?: (onPublished: (publication: Publication) => void) => ReactNode }) {
   const slug = publicPageSlug();

@@ -25,3 +25,20 @@ test("original page renders only the existing Feed while private adapter remains
  assert.ok(view.includes("client.current?.lock()"));assert.ok(view.includes("expectedRevision:snapshot.revision"));
  assert.ok(timeline.includes("privateAccount&&!mediaAllowed"));
 });
+
+test("account composer clears on exact public confirmation before draft cleanup, not on failure",()=>{
+ const page=readFileSync(new URL("../src/PublicPage.tsx",import.meta.url),"utf8");
+ const feed=readFileSync(new URL("../src/AnimeFeed.tsx",import.meta.url),"utf8");
+ const publish=page.slice(page.indexOf("async function publish(post:FeedPost,onConfirmed"),page.indexOf("export default function PublicPage"));
+ const confirmed=publish.indexOf("await bridge.publish(publicFeedPost(draft),signal)");
+ const reset=publish.indexOf("onConfirmed?.()");
+ const cleanup=publish.indexOf('value:null,expectedRevision:saved.revision');
+ assert.ok(confirmed>=0&&reset>confirmed&&cleanup>reset);
+ assert.ok(publish.includes("setFinalizingId(draft.id)"));
+ assert.ok(publish.includes("finally{setFinalizingId(null);inFlight.current=false;}"));
+ assert.ok(publish.includes("posts={projected.posts.filter(p=>p.id!==finalizingId)}"));
+ assert.ok(publish.includes("El borrador se conservó"));
+ assert.ok(feed.includes("await onPublish(p,accountMode?reset:undefined)"));
+ assert.ok(feed.includes('setCloudImages([]);setDraft(null)'));
+ assert.ok(feed.includes('saving?"Guardando…"'));
+});
