@@ -8,7 +8,7 @@ function cors(origin) {
   return {
     ...(isAllowedOrigin(origin) ? { "Access-Control-Allow-Origin": origin } : {}),
     "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -487,6 +487,76 @@ async function handleComments(request,env,url,origin){
  return json({error:"Acción inválida"},400,origin);
 }
 
+// Opt-in owner-only bridge. Never accepts a workspace ID or slug from the browser.
+const ACCOUNT_BRIDGE_SLUG="vonpeco-challenges";
+const ACCOUNT_BRIDGE_DESTINATION="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
+const ACCOUNT_BRIDGE_URL="https://yojohan-account.madcapsoru.workers.dev/api/session";
+const exactBridge=(v,required,optional=[])=>v&&typeof v==="object"&&!Array.isArray(v)&&required.every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>required.includes(k)||optional.includes(k));
+function bridgeUrl(value){
+ if(typeof value!=="string"||value.length>2048)return false;
+ try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password;}catch{return false;}
+}
+function validBridgePost(post,id){
+ if(!exactBridge(post,["id","text","createdAt","visibility","draft","spoiler"],["tags","customDate","gallery","media","cloudGallery","animeId","animeTitle","episode","pinned"])||
+ !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(post.id)||typeof post.text!=="string"||post.text.length>4000||
+ typeof post.createdAt!=="string"||!Number.isFinite(Date.parse(post.createdAt))||new Date(post.createdAt).toISOString()!==post.createdAt||
+ post.visibility!=="public"||post.draft!==false||typeof post.spoiler!=="boolean"||post.pinned!==undefined&&post.pinned!==false||post.customDate!==undefined&&typeof post.customDate!=="boolean")return false;
+ if(post.tags!==undefined&&(!Array.isArray(post.tags)||post.tags.length>10||post.tags.some(t=>typeof t!=="string"||!t.trim()||t.length>30)))return false;
+ if(post.animeId!==undefined&&(!Number.isSafeInteger(post.animeId)||post.animeId<1)||post.animeTitle!==undefined&&(typeof post.animeTitle!=="string"||post.animeTitle.length>500)||post.episode!==undefined&&(!Number.isSafeInteger(post.episode)||post.episode<1))return false;
+ const cloud=m=>exactBridge(m,["kind","mediaId","format"])&&m.kind==="cloudinary"&&validMediaReference(m,id);
+ if(post.media!==undefined&&!(cloud(post.media)||exactBridge(post.media,["kind","url"])&&["image","video"].includes(post.media.kind)&&bridgeUrl(post.media.url)))return false;
+ if(post.cloudGallery!==undefined&&(post.media?.kind!=="cloudinary"||!Array.isArray(post.cloudGallery)||post.cloudGallery.length>3||!post.cloudGallery.every(cloud)))return false;
+ if(post.gallery!==undefined&&(post.media!==undefined||!Array.isArray(post.gallery)||post.gallery.length<2||post.gallery.length>4||!post.gallery.every(bridgeUrl)))return false;
+ return !!(post.text.trim()||post.media||post.gallery?.length);
+}
+async function handleAccountBridge(request,env,url,origin){
+ const denied=()=>json({error:"Acceso no autorizado"},403,origin);
+ const unavailable=()=>json({error:"Publicación desde cuenta no habilitada"},503,origin);
+ if(env.ACCOUNT_PUBLIC_BRIDGE_ENABLED!=="true"||!env.AWC_DB||!/^[-a-f0-9]{36}$/.test(env.ACCOUNT_PUBLIC_OWNER||"")||! /^[a-f0-9]{32}$/.test(env.ACCOUNT_PUBLIC_WORKSPACE||""))return unavailable();
+ if(request.method!=="POST"||!isAllowedOrigin(origin)||url.search)return denied();
+ const authorization=request.headers.get("Authorization")||"";
+ if(authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(authorization))return denied();
+ // The existing destination verifies Google with Supabase and its owner allowlist.
+ let session;
+ try{
+  const response=await fetch(ACCOUNT_BRIDGE_URL,{headers:{Authorization:authorization,Origin:origin},redirect:"manual",signal:AbortSignal.timeout(8000)});
+  if(response.status===401||response.status===403)return denied();
+  if(!response.ok)return unavailable();
+  session=await response.json();
+ }catch{return unavailable();}
+ if(session.userId!==env.ACCOUNT_PUBLIC_OWNER||session.destination!==ACCOUNT_BRIDGE_DESTINATION||session.draftEditsEnabled!==true)return denied();
+ const id=env.ACCOUNT_PUBLIC_WORKSPACE;
+ // Confirm the configured owner really owns the existing public feed.
+ const row=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+ if(!row)return denied();
+ const b=await readMediaRequest(request,origin);
+ if(b instanceof Response)return b;
+ if(b?.action==="check"&&exactBridge(b,["action"]))return json({ok:true,feed:true,media:!!(env.CLOUDINARY_API_KEY&&env.CLOUDINARY_API_SECRET&&/^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))},200,origin);
+ if(b?.action==="publish"&&exactBridge(b,["action","post"])&&validBridgePost(b.post,id)){
+  // Append only, with optimistic concurrency; never overwrite the existing timeline.
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),posts=publication.feedPosts??[];
+   if(!Array.isArray(posts))return unavailable();
+   const existing=posts.find(p=>p.id===b.post.id);
+   if(existing)return JSON.stringify(existing)===JSON.stringify(b.post)?json({ok:true,publication},200,origin):json({error:"Ya existe una publicación diferente con ese identificador"},409,origin);
+   publication.feedPosts=[b.post,...posts];publication.updatedAt=new Date().toISOString();
+   const next=JSON.stringify(publication);
+   if(next.length>500000)return json({error:"El feed público alcanzó el tamaño máximo."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(next,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"El feed cambió mientras se publicaba."},409,origin);
+ }
+ if(["upload","read"].includes(b?.action)){
+  if(!env.CLOUDINARY_API_KEY||!env.CLOUDINARY_API_SECRET||! /^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))return unavailable();
+  if(b.action==="upload"&&exactBridge(b,["action","data","nonce"])&&/^[a-f0-9]{32}$/.test(b.nonce||""))return uploadImage(env,id,b.nonce,b.data,origin);
+  if(b.action==="read"&&exactBridge(b,["action","data"])&&exactBridge(b.data,["kind","mediaId","format"])&&b.data.kind==="cloudinary"&&validMediaReference(b.data,id))return serveImage(env,b.data.mediaId,b.data.format,origin);
+ }
+ return json({error:"Solicitud inválida"},400,origin);
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -496,6 +566,9 @@ export default {
       return new Response(null, { status: 204, headers: cors(origin) });
     }
 
+    if (url.pathname === "/api/account-publication") {
+      try { return await handleAccountBridge(request,env,url,origin); } catch { return json({error:"Operación no disponible"},503,origin); }
+    }
     if (url.pathname === "/api/media") {
       try { return await handleMedia(request, env, url, origin); } catch { return json({error:"Multimedia no disponible"},500,origin); }
     }
