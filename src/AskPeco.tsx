@@ -1,4 +1,6 @@
 import {useEffect,useState} from "react";
+import AskInbox from "./AskInbox";
+import {useGoogleAccount} from "./GoogleAccount";
 import avatar from "../avatar.png";
 import "./anime-feed.css";
 
@@ -7,13 +9,15 @@ import "./ask-public.css";
 type Answer={id:string;question:string;answer:string;answered_at:string};
 export default function AskPeco({api,slug}:{api:string;slug:string}){
  const endpoint=api+"/api/ask?slug="+encodeURIComponent(slug);
+ const account=useGoogleAccount(),[refreshVersion,setRefreshVersion]=useState(0);
  const [accepting,setAccepting]=useState(false),[answers,setAnswers]=useState<Answer[]>([]),[question,setQuestion]=useState(""),[website,setWebsite]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
- useEffect(()=>{let active=true;fetch(endpoint).then(async r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(active){setAccepting(d.accepting===true);setAnswers(d.questions??[])}}).catch(()=>{if(active)setMessage("Ask Peco no está disponible por el momento.")}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[endpoint]);
+ useEffect(()=>{let active=true;fetch(endpoint).then(async r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(active){setAccepting(d.accepting===true);setAnswers(d.questions??[])}}).catch(()=>{if(active)setMessage("Ask Peco no está disponible por el momento.")}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[endpoint,refreshVersion]);
  return <section className="feed-shell ask-public"><form className="ask-compose" onSubmit={async e=>{e.preventDefault();if(busy||!accepting||!question.trim())return;setBusy(true);setMessage("");try{const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"submit",question,website})});const d=await r.json();if(!r.ok)throw Error(d.error);setQuestion("");setMessage("Pregunta enviada ♡")}catch(e){setMessage(e instanceof Error?e.message:"No se pudo enviar la pregunta.")}finally{setBusy(false)}}}>
    <h2>Ask Peco ♡</h2>
    <p>Preguntame lo que quieras</p>
    {accepting?<><textarea aria-label="Pregunta anónima" placeholder="Escribí tu pregunta anónima" value={question} onChange={e=>setQuestion(e.target.value)} maxLength={1000} required/><div hidden><input tabIndex={-1} autoComplete="off" value={website} onChange={e=>setWebsite(e.target.value)}/></div><div className="ask-compose-toolbar"><small>{question.length}/1000 · No necesitás registrarte.</small><button className="ask-compose-send" disabled={busy||!question.trim()}>{busy?"Enviando":"Enviar pregunta"}</button></div></>:<p>{loading?"Cargando…":"Las preguntas están cerradas por el momento."}</p>}<p className="ask-compose-status" role="status">{message}</p>
   </form>
+  {account.snapshot&&account.verified&&<AskInbox api={api} slug={slug} syncCode="" accountMode onUpdated={()=>setRefreshVersion(v=>v+1)}/>}
   <h3>Preguntas respondidas</h3>
   {answers.map(answer => (
    <article className="ask-answer" key={answer.id}>
