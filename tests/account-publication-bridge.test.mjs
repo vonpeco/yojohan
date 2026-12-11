@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare/worker-production.js";
+const owner="11111111-1111-4111-8111-111111111111",workspace="a".repeat(32),slug="vonpeco-challenges",origin="https://vonpeco.github.io";
+const destination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
+const post={id:"22222222-2222-4222-8222-222222222222",text:"Test",createdAt:"2027-01-01T00:00:00.000Z",visibility:"public",draft:false,spoiler:false};
+function fixture(){
+ let payload=JSON.stringify({challenges:[{id:"history"}],feedPosts:[{id:"previous",text:"Preserved"}],favorites:[{year:2025}]});
+ let writes=0;
+ const db={prepare(sql){return {bind(...args){return {async first(){
+  if(sql.startsWith("SELECT"))return args[0]===slug&&args[1]===workspace?{payload}:null;
+  if(sql.startsWith("UPDATE")){const [next,,s,w,expected]=args;if(s!==slug||w!==workspace||expected!==payload)return null;payload=next;writes++;return {slug};}
+  throw Error("Unexpected statement");
+ }}}}}};
+ const env={AWC_DB:db,ACCOUNT_PUBLIC_BRIDGE_ENABLED:"true",ACCOUNT_PUBLIC_OWNER:owner,ACCOUNT_PUBLIC_WORKSPACE:workspace};
+ return {env,read:()=>JSON.parse(payload),writes:()=>writes};
+}
+function request(body,{authorization="Bearer a.b.c",site=origin,query=""}={}){
+ return new Request("https://worker.test/api/account-publication"+query,{method:"POST",headers:{Origin:site,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+test("bridge requires explicit enablement, exact origin, verified owner and ownership of the existing slug",async t=>{
+ const f=fixture(),original=globalThis.fetch;let calls=0;
+ t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,"https://yojohan-account.madcapsoru.workers.dev/api/session");assert.equal(options.redirect,"manual");assert.equal(options.headers.Authorization,"Bearer a.b.c");return Response.json({userId:owner,destination,draftEditsEnabled:true});};
+ assert.equal((await worker.fetch(request({action:"check"}),{...f.env,ACCOUNT_PUBLIC_BRIDGE_ENABLED:"false"})).status,503);
+ assert.equal((await worker.fetch(request({action:"check"},{site:"https://other.example"}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({action:"check"},{query:"?id="+workspace}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({action:"check"},{authorization:""}),f.env)).status,403);
+ assert.equal(calls,0);
+ assert.equal((await worker.fetch(request({action:"check"}),{...f.env,ACCOUNT_PUBLIC_OWNER:"33333333-3333-4333-8333-333333333333"})).status,403);
+ assert.equal((await worker.fetch(request({action:"check"}),{...f.env,ACCOUNT_PUBLIC_WORKSPACE:"b".repeat(32)})).status,403);
+ assert.deepEqual(await (await worker.fetch(request({action:"check"}),f.env)).json(),{ok:true,feed:true,media:false});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:false});
+ assert.equal((await worker.fetch(request({action:"check"}),f.env)).status,403);
+ assert.equal(f.writes(),0);
+});
+test("bridge appends once, rejects conflicting retry, private or cross-workspace media, and preserves all other fields",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const before=f.read();
+ const publish=p=>worker.fetch(request({action:"publish",post:p}),f.env);
+ assert.equal((await publish({...post,visibility:"private"})).status,400);
+ assert.equal((await publish({...post,media:{kind:"cloudinary",mediaId:"feed/"+ "b".repeat(32)+"/"+post.id,format:"jpg"}})).status,400);
+ assert.equal((await publish({...post,media:{kind:"image",url:"javascript:alert(1)"}})).status,400);
+ assert.equal((await publish({...post,syncCode:"secret"})).status,400);
+ assert.equal((await publish(post)).status,200);
+ assert.equal((await publish(post)).status,200);
+ assert.equal((await publish({...post,text:"different"})).status,409);
+ assert.equal(f.writes(),1);
+ const after=f.read();assert.deepEqual(after.challenges,before.challenges);assert.deepEqual(after.favorites,before.favorites);assert.deepEqual(after.feedPosts,[post,...before.feedPosts]);
+});
