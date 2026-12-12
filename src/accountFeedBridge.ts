@@ -34,6 +34,11 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
    const b=await (await request({action:"stackPublish",id,expected,value},signal)).json();
    if(b.ok!==true||JSON.stringify(canonical(b.stack))!==JSON.stringify(canonical(value)))throw Error("Publicación no confirmada.");
   },
+  async analyzeChallenge(source:string,signal:AbortSignal){
+   const b=await (await request({action:"challengeAnalyze",source},signal)).json();
+   if(b.ok!==true||!b.blueprint||b.blueprint.rules!==source)throw Error("Análisis no confirmado.");
+   return b.blueprint as unknown;
+  },
   async createChallenge(value:{id:string;name:string;categories:unknown[]},signal?:AbortSignal){
    const b=await (await request({action:"challengeCreate",value},signal)).json();
    if(b.ok!==true||!Array.isArray(b.publication?.challenges)||!b.publication.challenges.some((c:{id:string})=>c.id===value.id&&JSON.stringify(canonical(c))===JSON.stringify(canonical(value))))throw Error("Publicación no confirmada.");
