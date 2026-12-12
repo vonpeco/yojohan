@@ -189,7 +189,8 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const missingIds=[...new Set((originalChallenge?.categories??[]).flatMap(cat=>cat.criteria.flatMap(k=>k.anime.filter(a=>!a.posterUrl||a.title==="MAL #"+a.id).map(a=>a.id))))].filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,100).join(",");
   const [recovering,setRecovering]=useState(false),[recoveryNotice,setRecoveryNotice]=useState(""),[recoveryRetry,setRecoveryRetry]=useState(0);
   useEffect(()=>{
-    if(section!=="challenges"||!missingIds){setRecovering(false);return;}
+    if(section!=="challenges"||!missingIds){setRecovering(false);setRecoveryNotice("");return;}
+    if(missingIds.split(",").every(id=>recoveredRef.current[Number(id)]?.posterUrl)){setRecovering(false);setRecoveryNotice("");return;}
     const controller=new AbortController();
     setRecovering(true);
     void (async()=>{
