@@ -187,3 +187,29 @@ test("Stack publication uses the exact separate existing destination, preserves 
  f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
  assert.equal((await publish(stack)).status,403);assert.equal(writes,2);
 });
+
+test("owner can edit text, pin, unpin and remove one public post without rewriting other records",async()=>{
+ const f=fixture();
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const call=b=>worker.fetch(request(b),f.env);
+ const second={...post,id:"33333333-3333-4333-8333-333333333333",text:"Other",pinned:false};
+ assert.equal((await call({action:"publish",post})).status,200);
+ assert.equal((await call({action:"publish",post:second})).status,200);
+ const original=f.read(),manage=(operation,expected,text)=>call({action:"feedManage",operation,expected,...(text===undefined?{}:{text})});
+ assert.equal((await manage("edit",post,"")).status,400);
+ assert.equal((await manage("edit",post,"Edited")).status,200);
+ const edited=f.read().feedPosts.find(p=>p.id===post.id);
+ assert.deepEqual(edited,{...post,text:"Edited"});
+ assert.equal((await manage("delete",post)).status,409);
+ assert.equal((await manage("pin",edited)).status,200);
+ assert.equal((await manage("pin",second)).status,200);
+ assert.equal(f.read().feedPosts.find(p=>p.id===post.id).pinned,false);
+ const pinned=f.read().feedPosts.find(p=>p.id===second.id);
+ assert.equal(pinned.pinned,true);
+ assert.equal((await manage("unpin",pinned)).status,200);
+ assert.equal((await manage("delete",f.read().feedPosts.find(p=>p.id===post.id))).status,200);
+ assert.deepEqual(f.read().feedPosts,[second,...original.feedPosts.filter(p=>p.id!==post.id&&p.id!==second.id)]);
+ assert.deepEqual(f.read().challenges,original.challenges);assert.deepEqual(f.read().favorites,original.favorites);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
+ assert.equal((await manage("delete",second)).status,403);
+});
