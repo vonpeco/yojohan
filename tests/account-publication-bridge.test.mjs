@@ -242,3 +242,23 @@ test("dynamic challenge publication preserves independent category targets and r
  assert.equal((await send(value)).status,200);
  assert.deepEqual(f.read().challenges.at(-1),value);
 });
+
+test("challenge AI analysis requires verified owner and an explicit binding, sends only source and does not write",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const source="Cinema challenge: watch one film.";
+ const body={action:"challengeAnalyze",source};
+ let calls=0;
+ const result={version:1,name:"Cinema",kind:"permanent",description:"",rules:"Generated",warnings:[],groups:[{name:"Films",target:1,criteria:[{title:"Watch a film",sourceText:"watch one film",validationMode:"manual",automaticRule:null,manualInstructions:""}]}]};
+ const env={...f.env,AI:{async run(model,input){calls++;assert.equal(model,"@cf/meta/llama-3.3-70b-instruct-fp8-fast");assert.equal(input.messages.length,2);assert.deepEqual(input.messages[1],{role:"user",content:source});assert.equal(input.response_format.type,"json_object");assert.equal(input.tools,undefined);return {response:result};}}};
+ assert.equal((await worker.fetch(request(body),f.env)).status,503);
+ assert.equal((await worker.fetch(request(body,{authorization:""}),env)).status,403);
+ assert.equal((await worker.fetch(request({...body,privateData:"secret"}),env)).status,400);
+ assert.equal((await worker.fetch(request({...body,source:"x".repeat(20001)}),env)).status,400);
+ assert.equal(calls,0);
+ const response=await worker.fetch(request(body),env);
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,blueprint:{...result,rules:source}});
+ assert.equal(calls,1);assert.equal(f.writes(),0);
+ const malformed={...env,AI:{run:async()=>({response:"not json"})}};
+ assert.equal((await worker.fetch(request(body),malformed)).status,502);
+});
