@@ -213,3 +213,20 @@ test("owner can edit text, pin, unpin and remove one public post without rewriti
  f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
  assert.equal((await manage("delete",second)).status,403);
 });
+
+test("new public challenge append is owner-only, idempotent and preserves history and feed",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const id="custom-11111111-1111-4111-8111-111111111111";
+ const value={id,name:"New",description:"",year:2027,categories:[{id:id+"-easy",name:"Easy",criteria:[{id:id+"-c-1",order:1,title:"Watch an anime",status:"not_started",anime:[]}]}]};
+ const before=f.read(),send=value=>worker.fetch(request({action:"challengeCreate",value}),f.env);
+ assert.equal((await send({...value,id:"history"})).status,400);
+ assert.equal((await send({...value,notes:"Private"})).status,400);
+ assert.equal((await send({...value,categories:[]})).status,400);
+ assert.equal((await worker.fetch(request({action:"challengeCreate",value},{authorization:""}),f.env)).status,403);
+ assert.equal((await send(value)).status,200);
+ assert.equal((await send(value)).status,200);
+ assert.equal((await send({...value,name:"Conflict"})).status,409);
+ assert.equal(f.writes(),1);
+ const after=f.read();assert.deepEqual(after.challenges,[...before.challenges,value]);assert.deepEqual(after.feedPosts,before.feedPosts);assert.deepEqual(after.favorites,before.favorites);
+});
