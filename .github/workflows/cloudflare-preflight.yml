@@ -1,0 +1,39 @@
+name: Cloudflare Worker preflight
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cloudflare-production
+    steps:
+      - name: Verify existing production Worker configuration (read only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const {CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account}=process.env;
+          if (!token || !/^[a-f0-9]{32}$/.test(account||"")) throw Error("Configure the two Cloudflare environment secrets.");
+          const url="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/vonpeco-challenges-sync/settings";
+          const response=await fetch(url,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(30000)});
+          if(!response.ok)throw Error("Cloudflare settings read failed: HTTP "+response.status);
+          const body=await response.json();
+          if(body.success!==true||!Array.isArray(body.result?.bindings))throw Error("Settings response invalid.");
+          const settings=body.result;
+          const bindings=new Map(settings.bindings.map(b=>[b.name,b]));
+          if(bindings.size!==settings.bindings.length)throw Error("Duplicate bindings.");
+          const required={AWC_DB:["d1"],ACCOUNT_AUTH_SERVICE:["service"],ACCOUNT_PUBLIC_BRIDGE_ENABLED:["plain_text","secret_text"],ACCOUNT_PUBLIC_OWNER:["plain_text","secret_text"],ACCOUNT_PUBLIC_WORKSPACE:["plain_text","secret_text"],ACCOUNT_PUBLIC_STACKS_WORKSPACE:["plain_text","secret_text"],CLOUDINARY_API_KEY:["plain_text","secret_text"],CLOUDINARY_API_SECRET:["secret_text"],CLOUDINARY_CLOUD_NAME:["plain_text","secret_text"]};
+          for(const [name,types] of Object.entries(required)){
+            if(!types.includes(bindings.get(name)?.type))throw Error("Missing or unexpected binding: "+name);
+          }
+          if(bindings.get("ACCOUNT_AUTH_SERVICE").service!=="yojohan-account")throw Error("Unexpected authentication service target.");
+          if(!settings.compatibility_date)throw Error("Runtime compatibility date missing.");
+          console.log("Existing Worker and required binding names/types verified. No credentials or configuration values logged. No changes made.");
+          JS
