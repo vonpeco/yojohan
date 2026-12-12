@@ -3,9 +3,9 @@ export type WorkspaceEditResult=({ok:true}&WorkspaceSnapshot)|{ok:false;conflict
 export type WorkspaceOperation="challengeName"|"stackMetadata"|"stackOverride"|"feedText"|"feedDraft"|"createFeed"|"seasonalChoice"|"seasonalOverride"|"askReply"|"challengeOrder"|"criterionNotes"|"criterionAssignments"|"criterionManual"|"criterionRule";
 export type WorkspaceInput={expectedRevision:number}&Record<string,unknown>;
 export type SessionOptions={owner:string;getAccessToken:()=>Promise<string>;draftEditsEnabled:boolean;request?:typeof fetch};
-export type WorkspaceSession={unlock:(code:string)=>Promise<WorkspaceSnapshot>;refresh:()=>Promise<WorkspaceSnapshot>;edit:(operation:WorkspaceOperation,input:WorkspaceInput)=>Promise<WorkspaceEditResult>;lock:()=>void};
+export type WorkspaceSession={unlock:(code?:string,remember?:boolean)=>Promise<WorkspaceSnapshot>;refresh:()=>Promise<WorkspaceSnapshot>;edit:(operation:WorkspaceOperation,input:WorkspaceInput)=>Promise<WorkspaceEditResult>;lock:()=>void};
 export function createSessionLifecycle(openSession:(options:SessionOptions)=>WorkspaceSession):{
  setOwner:(owner:string|null)=>void;revoke:()=>void;lock:()=>void;
- unlock:(getVerifiedSession:()=>Promise<SessionOptions>,code:string)=>Promise<WorkspaceSnapshot>;
+ unlock:(getVerifiedSession:()=>Promise<SessionOptions>,code?:string,remember?:boolean)=>Promise<WorkspaceSnapshot>;
  refresh:WorkspaceSession["refresh"];edit:WorkspaceSession["edit"];
 };

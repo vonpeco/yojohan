@@ -4,14 +4,14 @@ export function createSessionLifecycle(openSession){
  function lock(){generation++;session?.lock();session=null;}
  function setOwner(next){if(next!==owner){lock();owner=next;}}
  function revoke(){setOwner(null);lock();}
- async function unlock(getVerifiedSession,code){
+ async function unlock(getVerifiedSession,code,remember=false){
   if(!owner||session)throw Error("Account unavailable or already unlocked");
   const current=++generation,expectedOwner=owner;
   const options=await getVerifiedSession();
   if(current!==generation||owner!==expectedOwner||options.owner!==expectedOwner)throw Error("Session changed");
   const next=openSession(options);session=next;
   try{
-   const result=await next.unlock(code);
+   const result=await next.unlock(code,remember);
    if(current!==generation||session!==next)throw Error("Session changed");
    return result;
   }catch(error){next.lock();if(session===next){session=null;generation++;}throw error;}
