@@ -1,12 +1,28 @@
 async function init(){
+ const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+ const onX=tab.url?.startsWith('https://x.com/')
+ let info=''
+ if(onX){
+   try{
+    const [scan]=await chrome.scripting.executeScript({target:{tabId:tab.id},files:['likes.js']})
+    info=scan?.result||'No se pudo leer la pestaña. Recargá X.'
+   }catch{info='No pude leer X. Revisá el acceso de la extensión a x.com y recargá la pestaña.'}
+ }
  const data=await chrome.storage.local.get(null)
  const ids=Object.keys(data).filter(id=>/^\d{1,20}$/.test(id)&&!data[id].done)
    .sort((a,b)=>data[a].at-data[b].at)
  const status=document.querySelector('#status')
  const button=document.querySelector('button')
  status.textContent=data.handle?'@'+data.handle+' · '+ids.length+' pendientes. '+(data.note||''):'Abrí x.com/i/history/likes. Esperá unos segundos y volvé a abrir esta ventana.'
+ if(onX){
+   status.textContent=info+' '+ids.length+' pendientes.'
+   button.textContent='Volver a detectar'
+   button.disabled=false
+   button.onclick=()=>location.reload()
+   return
+ }
  if(!ids.length)return
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+
  if(!tab.url?.startsWith('https://')||new URL(tab.url).hostname==='x.com')return
  button.textContent='Publicar todos en '+new URL(tab.url).hostname
  button.disabled=false
