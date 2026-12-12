@@ -330,3 +330,25 @@ test("composer projection does not expose public posts or erase unsupported impo
  const snapshot={projection:{readOnly:true,sections:{feedPosts:[{id:"public",payload:{id:"public",text:"Public",visibility:"public",draft:false}},{id:"cloud",payload:{id:"cloud",draft:true,visibility:"private",media:{kind:"cloudinary",publicId:"legacy"}}}]}}};
  assert.deepEqual(projectComposerDrafts(snapshot),{posts:[],protectedCount:1});
 });
+
+import {createAccountChallengeDraft as createNewChallenge} from "../account-sync/destination/account-draft.mjs";
+import * as draftOps from "../account-sync/destination/account-draft.mjs";
+test("new challenge keeps original digest and order, supports edits and rejects stale or malformed creation",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const id="custom-11111111-1111-4111-8111-111111111111",input={client:f.client,id,name:"New challenge",kind:"annual",year:2027,description:"Description",criteria:[{title:"Watch a film",difficulty:"easy"},{title:"Watch an OVA",difficulty:"hard"}]};
+ await draftOps.saveChallengeOrderDraft({client:f.client,ids:["a","b"],expectedRevision:0});
+ const created=await createNewChallenge({...input,expectedRevision:1});
+ assert.equal(created.ok,true);assert.deepEqual(created.projection.workspace.challenges.map(c=>c.id),["a","b",id]);assert.equal(created.projection.workspace.criteriaPacks[0].criteria.length,2);
+ assert.equal((await createNewChallenge({...input,expectedRevision:1})).conflict,true);
+ await assert.rejects(createNewChallenge({...input,expectedRevision:2}),/already exists/);
+ await assert.rejects(createNewChallenge({...input,id:"bad",expectedRevision:2}),/Invalid/);
+ await draftOps.saveChallengeNameDraft({client:f.client,id,name:"Renamed",expectedRevision:2});
+ await draftOps.saveCriterionNotesDraft({client:f.client,packId:id+"-pack",id:id+"-c-1",notes:"Private note",expectedRevision:3});
+ await draftOps.saveCriterionAssignmentsDraft({client:f.client,packId:id+"-pack",id:id+"-c-1",ids:[1],expectedRevision:4});
+ const confirmed=await draftOps.saveCriterionManualValidationDraft({client:f.client,packId:id+"-pack",id:id+"-c-1",confirmed:true,expectedRevision:5});
+ assert.equal(confirmed.projection.workspace.criteriaPacks[0].criteria[0].status,"completed");
+ assert.equal(confirmed.projection.workspace.criteriaPacks[0].criteria[0].notes,"Private note");
+ assert.equal(confirmed.projection.workspace.challenges.find(c=>c.id===id).name,"Renamed");
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
