@@ -21,7 +21,7 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   const posterUrl=safePoster(node?.main_picture?.medium)??safePoster(node?.main_picture?.large)??prior?.posterUrl??(safeAnimeCover(cached?.image)||undefined)??safePoster(remote?.posterUrl);
   return {id,title,...(posterUrl?{posterUrl}:{})};
  };
- const publicOnly=c=>({id:c.id,name:c.name,year:c.year,description:c.description,categories:c.categories.map(cat=>({id:cat.id,name:cat.name,criteria:cat.criteria.map(({id,order,title,sourceText,startDate,finishDate,status,anime})=>({id,order,title,sourceText,startDate,finishDate,status,anime}))}))});
+ const publicOnly=c=>({id:c.id,name:c.name,year:c.year,description:c.description,categories:c.categories.map(cat=>({id:cat.id,name:cat.name,...(cat.target!==undefined?{target:cat.target}:{}),criteria:cat.criteria.map(({id,order,title,sourceText,startDate,finishDate,status,anime})=>({id,order,title,sourceText,startDate,finishDate,status,anime}))}))});
  const publicById=new Map(published.map(c=>[c.id,publicOnly(c)])),result=[],seen=new Set(),order=workspace.challenges.map(c=>c.id);
  for(const c of workspace.challenges){
   if(typeof c.id!=="string"||typeof c.name!=="string"||seen.has(c.id))throw Error("Invalid challenge");
@@ -33,19 +33,20 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   const packs=workspace.criteriaPacks.filter(p=>p.challengeId===c.id);
   const historical=packs.filter(p=>p.source==="historical_bbcode");
   const editable=c.status==="active"&&!historical.length;
-  const levels=historical.length?[...new Set(historical.flatMap(p=>p.criteria.map(k=>k.group)))]:["easy","medium","hard"];
-  const categories=levels.map(level=>({id:c.id+"-"+level,name:historical.length?level:level[0].toUpperCase()+level.slice(1),criteria:packs.flatMap(p=>p.criteria.filter(k=>!k.retired&&(historical.length?k.group===level:Array.isArray(k.difficulty)&&k.difficulty.includes(level))).map(k=>{
+  const dynamic=Array.isArray(c.groups)?c.groups:null;
+  const levels=dynamic?dynamic.map(g=>g.id):historical.length?[...new Set(historical.flatMap(p=>p.criteria.map(k=>k.group)))]:["easy","medium","hard"];
+  const categories=levels.map(level=>({id:c.id+"-"+level,name:dynamic?dynamic.find(g=>g.id===level).name:historical.length?level:level[0].toUpperCase()+level.slice(1),...(dynamic?{target:dynamic.find(g=>g.id===level).target}:{}),criteria:packs.flatMap(p=>p.criteria.filter(k=>!k.retired&&(dynamic||historical.length?k.group===level:Array.isArray(k.difficulty)&&k.difficulty.includes(level))).map(k=>{
    if(typeof k.id!=="string"||typeof k.notes!=="string"||!Array.isArray(k.assignedAnimeIds)||!["not_started","in_progress","completed","pending_validation"].includes(k.status))throw Error("Invalid criterion");
    const manual=(snapshot.projection.privateManualConfirmations??[]).some(v=>v.packId===p.id&&v.id===k.id);
    const rule=(snapshot.projection.privateRuleValidations??[]).some(v=>v.packId===p.id&&v.id===k.id);
    return {id:k.id,order:historical.length?Number(k.id.split("-").pop()):k.order,title:historical.length?k.title.replace(/^\\(\\d+\\)\\s*/,""):k.title||k.sourceText,status:k.status,anime:k.assignedAnimeIds.map(anime),
     ...(historical.length?{startDate:k.notes.match(/Started: (\\d{4}-\\d{2}-\\d{2})/)?.[1],finishDate:k.notes.match(/Finished: (\\d{4}-\\d{2}-\\d{2})/)?.[1]}:{}),
-    ...(editable?{edit:{packId:p.id,notes:k.notes,ids:k.assignedAnimeIds,assignable:canEditCriterionAssignments(k),manual:canConfirmManualCriterion(k,c),rule:canEvaluateCriterionRule(k,c),mixed:k.validationMode==="mixed",reopenManual:manual,reopenRule:rule}}:{})};
+    ...(editable?{edit:{packId:p.id,notes:k.notes,ids:k.assignedAnimeIds,assignable:canEditCriterionAssignments(k),manual:canConfirmManualCriterion(k,c),rule:canEvaluateCriterionRule(k,c),mixed:k.validationMode==="mixed",reopenManual:manual,reopenRule:rule,...(dynamic?{sourceText:k.sourceText,manualInstructions:k.manualInstructions}: {})}}:{})};
   }))})).filter(c=>c.criteria.length);
   // If a newer published criterion is absent from the backup, don't replace the challenge.
   const privateIds=new Set(categories.flatMap(cat=>cat.criteria.map(k=>k.id)));
   if(existing?.categories.some(cat=>cat.criteria.some(k=>!privateIds.has(k.id)))){result.push(existing);continue;}
-  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(editable?{editable:true}:{})});
+  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(dynamic?{rules:c.rules,warnings:c.warnings}:{}),...(editable?{editable:true}:{})});
  }
  for(const c of published)if(!seen.has(c.id))result.push(publicById.get(c.id));
  return {challenges:result,order};
