@@ -1,12 +1,12 @@
 import {createDestinationKeyClient} from "./key-client.mjs";
 import {createDestinationRecordClient} from "./record-client.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
-import {projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveStackOverrideDraft,saveFeedTextDraft,saveAccountFeedDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveSeasonalOverrideDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
+import {createAccountChallengeDraft,projectDraft,saveChallengeNameDraft,saveStackMetadataDraft,saveStackOverrideDraft,saveFeedTextDraft,saveAccountFeedDraft,createFeedTextDraft,saveSeasonalChoiceDraft,saveSeasonalOverrideDraft,saveAskReplyDraft,saveChallengeOrderDraft,saveCriterionNotesDraft,saveCriterionAssignmentsDraft,saveCriterionManualValidationDraft,saveCriterionRuleValidationDraft} from "./account-draft.mjs";
 import {loadDeviceKey,rememberDeviceKey} from "./trusted-device.mjs";
 import {worker} from "./login/auth.mjs";
 
 const operations=Object.freeze({
- challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,stackOverride:saveStackOverrideDraft,
+ createChallenge:createAccountChallengeDraft,challengeName:saveChallengeNameDraft,stackMetadata:saveStackMetadataDraft,stackOverride:saveStackOverrideDraft,
  feedText:saveFeedTextDraft,feedDraft:saveAccountFeedDraft,createFeed: createFeedTextDraft,
  seasonalChoice:saveSeasonalChoiceDraft,seasonalOverride:saveSeasonalOverrideDraft,askReply:saveAskReplyDraft,
  challengeOrder:saveChallengeOrderDraft,criterionNotes:saveCriterionNotesDraft,
