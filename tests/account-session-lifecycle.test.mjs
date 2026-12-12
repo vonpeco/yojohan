@@ -41,3 +41,16 @@ test("root provider owns the session without adding a new screen or storing priv
  assert.ok(!lifecycle.includes("localStorage"));assert.ok(!lifecycle.includes("sessionStorage"));
  assert.ok(!page.includes("OriginalAccountFeed"));assert.ok(!page.includes("FeedWrapper"));
 });
+
+test("trusted device unlock is available only after verification and keeps revocation checks",async()=>{
+ const calls=[];const lifecycle=createSessionLifecycle(()=>({unlock:async(code,remember)=>{calls.push([code,remember]);return {revision:0};},lock(){}}));
+ await assert.rejects(lifecycle.unlock(options("a"),undefined),/unavailable/);
+ lifecycle.setOwner("a");
+ await assert.rejects(lifecycle.unlock(options("b"),undefined),/changed/);
+ await lifecycle.unlock(options("a"),"recovery",true);
+ lifecycle.lock();
+ await lifecycle.unlock(options("a"),undefined);
+ assert.deepEqual(calls,[["recovery",true],[undefined,false]]);
+ lifecycle.revoke();
+ await assert.rejects(lifecycle.unlock(options("a"),undefined),/unavailable/);
+});
