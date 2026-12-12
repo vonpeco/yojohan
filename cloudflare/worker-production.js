@@ -532,6 +532,20 @@ function mergeAccountChallenge(current,patch){
  }
  return {...current,name:patch.name,categories};
 }
+function validNewPublicChallenge(c){
+ const text=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
+ if(!exactBridge(c,["id","name","description","categories"],["year"])||typeof c.id!=="string"||!/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(c.id)||!text(c.name,200)||typeof c.description!=="string"||c.description.length>5000||Object.hasOwn(c,"year")&&(!Number.isInteger(c.year)||c.year<1900||c.year>2200)||!Array.isArray(c.categories)||c.categories.length<1||c.categories.length>3)return false;
+ const ids=new Set(),levels=new Set();
+ for(const cat of c.categories){
+  if(!exactBridge(cat,["id","name","criteria"])||!["Easy","Medium","Hard"].includes(cat.name)||cat.id!==c.id+"-"+cat.name.toLowerCase()||levels.has(cat.id)||!Array.isArray(cat.criteria)||!cat.criteria.length)return false;
+  levels.add(cat.id);
+  for(const k of cat.criteria){
+   if(!exactBridge(k,["id","order","title","status","anime"])||!Number.isInteger(k.order)||k.order<1||k.order>200||k.id!==c.id+"-c-"+k.order||ids.has(k.id)||!text(k.title,500))return false;
+   ids.add(k.id);
+  }
+ }
+ return ids.size<=200&&!!mergeAccountChallenge(c,{id:c.id,name:c.name,categories:c.categories.map(cat=>({id:cat.id,criteria:cat.criteria.map(({id,status,anime})=>({id,status,anime}))}))});
+}
 const ACCOUNT_STACKS_SLUG="stacks-fc349c5df3a1c0ed1c89f93df3793029";
 const stackPublicId=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 function validPublicStack(s,id){
@@ -593,6 +607,23 @@ async function handleAccountBridge(request,env,url,origin){
    if(saved)return json({ok:true,stack:b.value},200,origin);
   }
   return json({error:"Stacks públicos cambiaron mientras se guardaba."},409,origin);
+ }
+ if(b?.action==="challengeCreate"){
+  if(!exactBridge(b,["action","value"])||!validNewPublicChallenge(b.value))return json({error:"Challenge inválido"},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),challenges=publication.challenges;
+   if(!Array.isArray(challenges))return unavailable("PUBLIC_CHALLENGES_FORMAT");
+   const matches=challenges.filter(c=>c?.id===b.value.id);
+   if(matches.length)return matches.length===1&&JSON.stringify(matches[0])===JSON.stringify(b.value)?json({ok:true,publication},200,origin):json({error:"El challenge ya existe. Actualizá antes de reintentar."},409,origin);
+   publication.challenges=[...challenges,b.value];publication.updatedAt=new Date().toISOString();
+   const serialized=JSON.stringify(publication);
+   if(serialized.length>500000)return json({error:"La publicación supera el tamaño permitido."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(serialized,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
  }
  if(b?.action==="challengePublish"&&exactBridge(b,["action","expected","patch"])&&typeof b.patch?.id==="string"&&b.expected?.id===b.patch.id){
   for(let attempt=0;attempt<4;attempt++){
