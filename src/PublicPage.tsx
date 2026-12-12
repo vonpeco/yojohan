@@ -3,6 +3,7 @@ import ResponsiveNavigation from "./ResponsiveNavigation";
 import {loadChallengeAnimeCache,storeChallengeAnimeCache} from "./challengeAnimeCache.mjs";
 import {GoogleAccountButton,useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
 import {createAccountFeedBridge,publicFeedPost} from "./accountFeedBridge";
+import {parseBlueprint,blueprintPrompt,type ChallengeBlueprint} from "../account-sync/destination/challenge-blueprint.mjs";
 import {projectOriginalChallenges,type CriterionEdit} from "../account-sync/destination/original-challenges.mjs";
 import type {WorkspaceOperation} from "../account-sync/destination/session-lifecycle.mjs";
 import Stacks from "./Stacks";
@@ -33,7 +34,7 @@ type PublicCriterion = {
   anime: PublicAnime[];
   edit?: CriterionEdit;
 };
-type PublicCategory = { id: string; name: string; criteria: PublicCriterion[] };
+type PublicCategory = { id: string; name: string; target?:number; criteria: PublicCriterion[] };
 type PublicChallenge = {
   id: string;
   name: string;
@@ -41,6 +42,8 @@ type PublicChallenge = {
   description?: string;
   categories: PublicCategory[];
   editable?: boolean;
+  rules?:string;
+  warnings?:string[];
 };
 export type Publication = { title?: string; updatedAt?: string; challenges: PublicChallenge[]; feedPosts?: FeedPost[]; favorites?: {year:number;winnerId:number|null;anime:PublicAnime[]}[] };
 
@@ -69,7 +72,7 @@ function CriterionEditor({id,edit,save,catalog,disabled}:{id:string;edit:Criteri
  const selected=ids.trim()?ids.split(",").map(x=>Number(x.trim())):[];
  const valid=selected.length<=500&&selected.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(selected).size===selected.length;
  const send=(op:WorkspaceOperation,input:Record<string,unknown>)=>void save(op,{packId:edit.packId,id,...input}).catch(()=>{});
- return <details className="challenge-edit"><summary>Editar consigna</summary><fieldset disabled={disabled}>
+ return <details className="challenge-edit"><summary>Editar consigna</summary><fieldset disabled={disabled}>{edit.sourceText&&<p>{edit.sourceText}</p>}{edit.manualInstructions&&<p>{edit.manualInstructions}</p>}
  <label>Notas<textarea aria-label="Notas de consigna" value={notes} maxLength={5000} onChange={e=>setNotes(e.target.value)}/></label><button type="button" disabled={notes===edit.notes} onClick={()=>send("criterionNotes",{notes})}>Guardar notas</button>
  {edit.assignable&&<><label>Buscar anime<input type="search" aria-label="Buscar anime para la consigna" value={search} onChange={e=>setSearch(e.target.value)}/></label>{search.trim()&&catalog.filter(a=>a.title.toLowerCase().includes(search.trim().toLowerCase())||String(a.id)===search.trim()).slice(0,8).map(a=><button type="button" key={a.id} disabled={!valid||selected.includes(a.id)} onClick={()=>{setIds([...selected,a.id].join(", "));setSearch("");}}>{a.title}</button>)}<label>MAL IDs<input aria-label="Animes asignados (MAL IDs)" value={ids} onChange={e=>setIds(e.target.value)}/></label><button type="button" disabled={!valid||selected.join(", ")===idsKey} onClick={()=>send("criterionAssignments",{ids:selected})}>Guardar asignaciones</button></>}
  {edit.manual&&<button type="button" onClick={()=>{if(confirm("Confirmás que se cumple esta consigna?"))send("criterionManual",{confirmed:true});}}>Validar manualmente</button>}
@@ -79,24 +82,25 @@ function CriterionEditor({id,edit,save,catalog,disabled}:{id:string;edit:Criteri
  </fieldset></details>;
 }
 function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unknown>)=>Promise<void>;disabled:boolean}){
- const [open,setOpen]=useState(false),[name,setName]=useState(""),[kind,setKind]=useState("permanent"),[year,setYear]=useState(String(new Date().getFullYear())),[description,setDescription]=useState(""),[lines,setLines]=useState({easy:"",medium:"",hard:""});
- const levels=["easy","medium","hard"] as const;
- const criteria=levels.flatMap(difficulty=>lines[difficulty].split("\n").map(title=>title.trim()).filter(Boolean).map(title=>({title,difficulty})));
- const valid=!!name.trim()&&name.trim().length<=200&&criteria.length>=1&&criteria.length<=200&&criteria.every(k=>k.title.length<=500)&&(kind==="permanent"||Number.isInteger(Number(year))&&Number(year)>=1900&&Number(year)<=2200);
- async function submit(){
-  if(!valid||disabled)return;
-  try{await create({id:"custom-"+crypto.randomUUID(),name:name.trim(),kind,description:description.trim(),...(kind==="annual"?{year:Number(year)}:{}),criteria});setOpen(false);setName("");setDescription("");setLines({easy:"",medium:"",hard:""});}catch{}
- }
- return <details className="challenge-edit" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>+ Nuevo challenge</summary><form onSubmit={e=>{e.preventDefault();void submit();}}><fieldset disabled={disabled}>
- <label>Nombre<input value={name} onChange={e=>setName(e.target.value)} maxLength={200} required/></label>
- <label>Tipo<select value={kind} onChange={e=>setKind(e.target.value)}><option value="permanent">Permanente</option><option value="annual">Anual</option></select></label>
- {kind==="annual"&&<label>Año<input type="number" min={1900} max={2200} value={year} onChange={e=>setYear(e.target.value)} required/></label>}
- <label>Descripción<textarea value={description} maxLength={5000} onChange={e=>setDescription(e.target.value)}/></label>
- <small>Una consigna por línea. Las tres categorías son opcionales, pero necesitás al menos una consigna. Validación manual.</small>
- {levels.map(level=><label key={level}>{level.toUpperCase()}<textarea value={lines[level]} onChange={e=>setLines(v=>({...v,[level]:e.target.value}))} rows={4}/></label>)}
- <small>{criteria.length}/200 consignas · Se guarda primero en privado.</small>
- <button type="submit" disabled={!valid||disabled}>Crear challenge</button>
- </fieldset></form></details>;
+ const [open,setOpen]=useState(false),[source,setSource]=useState(""),[json,setJson]=useState(""),[preview,setPreview]=useState<ChallengeBlueprint|null>(null),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState("");
+ async function copyPrompt(){try{await navigator.clipboard.writeText(blueprintPrompt+source);setNotice("Instrucciones copiadas. Pegalas en tu chat de IA y traé el JSON generado.");}catch{setNotice("No se pudo copiar. Seleccioná el texto de instrucciones manualmente.");}}
+ function analyze(){setReviewed(false);try{setPreview(parseBlueprint(json));setNotice("");}catch(e){setPreview(null);setNotice(e instanceof Error?e.message:"Formato inválido.");}}
+ async function submit(){if(!preview||!reviewed||disabled)return;try{await create({id:"custom-"+crypto.randomUUID(),blueprint:preview});setOpen(false);setSource("");setJson("");setPreview(null);setReviewed(false);setNotice("");}catch{}}
+ return <details className="challenge-edit" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>+ Challenge Builder</summary><fieldset disabled={disabled}>
+ <label>Reglas originales<textarea aria-label="Reglas originales del challenge" value={source} maxLength={40000} onChange={e=>setSource(e.target.value)} rows={7} placeholder="Pegá las reglas originales de MAL…"/></label>
+ <small>La conexión directa con IA todavía no está configurada. Por ahora podés copiar las instrucciones y usar tu chat de IA. No se envían datos de tu cuenta.</small>
+ <button type="button" disabled={!source.trim()} onClick={()=>void copyPrompt()}>Copiar instrucciones para IA</button>
+ <details><summary>Ver instrucciones</summary><textarea readOnly value={blueprintPrompt+source} rows={5}/></details>
+ <label>JSON generado<textarea aria-label="JSON del challenge" value={json} maxLength={100000} onChange={e=>{setJson(e.target.value);setPreview(null);setReviewed(false);}} rows={6}/></label>
+ <button type="button" disabled={!json.trim()} onClick={analyze}>Revisar estructura</button>
+ {notice&&<small role="status">{notice}</small>}
+ {preview&&<section aria-label="Vista previa del challenge"><h3>{preview.name}</h3><p>{preview.description}</p><details><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{preview.rules}</p></details>
+ {preview.groups.map(g=><details key={g.name}><summary>{g.name} · objetivo {g.target}/{g.criteria.length}</summary><ol>{g.criteria.map((k,i)=><li key={i}><strong>{k.title}</strong> · {k.validationMode}<p>{k.sourceText}</p>{k.manualInstructions&&<p>{k.manualInstructions}</p>}{k.automaticRule!==null&&<pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(k.automaticRule,null,2)}</pre>}</li>)}</ol></details>)}
+ {preview.warnings.length>0&&<div role="alert"><strong>Reglas que requieren revisión manual</strong><ul>{preview.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></div>}
+ <small>Los objetivos se cuentan por grupo. Las excepciones y condiciones globales no se validan automáticamente. Podés corregir el JSON y volver a revisar.</small>
+ <label><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> Revisé las reglas, objetivos y advertencias.</label>
+ <button type="button" disabled={!reviewed} onClick={()=>void submit()}>Crear challenge privado</button></section>}
+ </fieldset></details>;
 }
 function ChallengeNameEditor({id,name,save,disabled}:{id:string;name:string;save:ChallengeSave;disabled:boolean}){
  const [draft,setDraft]=useState(name);
@@ -296,7 +300,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       if(controller.signal.aborted||!session.draftEditsEnabled)throw Error("Sesión no autorizada");
       const patch={id:challenge.id,name:challenge.name,categories:challenge.categories.map(cat=>({id:cat.id,criteria:cat.criteria.map(k=>({id:k.id,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
       const bridge=createAccountFeedBridge(session.getAccessToken);
-      const value={id:challenge.id,name:challenge.name,description:challenge.description??"",...(challenge.year!==undefined?{year:challenge.year}:{}),categories:challenge.categories.map(cat=>({id:cat.id,name:cat.name,criteria:cat.criteria.map(k=>({id:k.id,order:k.order,title:k.title,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
+      const value={id:challenge.id,name:challenge.name,description:challenge.description??"",...(challenge.year!==undefined?{year:challenge.year}:{}),categories:challenge.categories.map(cat=>({id:cat.id,name:cat.name,...(cat.target!==undefined?{target:cat.target}:{}),criteria:cat.criteria.map(k=>({id:k.id,order:k.order,title:k.title,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
       const next=expected?await bridge.publishChallenge(expected,patch,controller.signal):await bridge.createChallenge(value,controller.signal);
       if(!controller.signal.aborted){setPublication(next);setChallengeNotice(expected?"Challenge público actualizado.":"Challenge publicado.");}
     }catch{if(!controller.signal.aborted)setChallengeNotice("No se confirmó la publicación. Tus cambios privados se conservaron. Recargá la página antes de reintentar.");}
@@ -305,7 +309,9 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const criteria = useMemo(() => (challenge?.categories || []).flatMap(category =>
     category.criteria.map(criterion => ({ ...criterion, categoryId: category.id, categoryName: category.name }))
   ), [challenge]);
+  const dynamic=challenge?.categories.some(c=>c.target!==undefined)??false;
   const categoryParts = (name: string) => {
+    if(dynamic)return {tab:name,section:name};
     const parts = name.split(" · ");
     const match = parts[0].match(/^MINI-GAME\s*#\d+\s*:\s*(.+)$/i);
     return { tab: match ? match[1].trim() : parts[0].split(":")[0].trim(), section: match ? parts.slice(1).join(" · ") || match[1].trim() : name };
@@ -316,9 +322,9 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const currentTab = tabs.includes(selectedCategory) ? selectedCategory : tabs[0];
   const visibleCriteria = criteria.filter(item => categoryParts(item.categoryName).tab===currentTab && (selectedDifficulty === "all" || (selectedDifficulty === "pending_validation" ? item.status !== "completed" : item.status === selectedDifficulty)));
   const scoped = nineties ? criteria.filter(c=>categoryParts(c.categoryName).tab===currentTab) : criteria;
-  const target = nineties ? targets[currentTab] ?? 0 : scoped.length;
+  const target = nineties ? targets[currentTab] ?? 0 : dynamic?(challenge?.categories??[]).reduce((n,c)=>n+(c.target??c.criteria.length),0):scoped.length;
   const unselected = Math.max(0,target-scoped.length);
-  const completed = scoped.filter(item => item.status === "completed").length;
+  const completed = dynamic?(challenge?.categories??[]).reduce((n,c)=>n+Math.min(c.target??c.criteria.length,c.criteria.filter(k=>k.status==="completed").length),0):scoped.filter(item => item.status === "completed").length;
   const started = scoped.filter(item => item.status === "in_progress").length;
   const pending = scoped.filter(item => item.status === "pending_validation").length;
   const assigned = scoped.reduce((total, item) => total + item.anime.length, 0);
@@ -358,6 +364,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         {challenge.year && <span className="public-year">{challenge.year}</span>}
       </section>
 
+      {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de objetivos por categoría. Las condiciones globales requieren revisión manual.</small>}
       {challenge.editable&&accountChallenges&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label">PROGRESS</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
@@ -367,7 +374,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         <article className="public-stat"><span className="public-stat-label">ANIME ASSIGNED</span><strong>{assigned}</strong><small>in this challenge</small></article>
       </section>
 
-      {tabs.length>1&&<nav className="public-challenge-tabs" aria-label="Categorías">{tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return <button key={tab} type="button" aria-pressed={currentTab===tab} className={currentTab===tab?"active":""} onClick={()=>setSelectedCategory(tab)}>{nineties?tab.toUpperCase():tab} · {items.filter(c=>c.status==="completed").length}/{nineties?targets[tab]:items.length}</button>})}</nav>}
+      {tabs.length>1&&<nav className="public-challenge-tabs" aria-label="Categorías">{tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return <button key={tab} type="button" aria-pressed={currentTab===tab} className={currentTab===tab?"active":""} onClick={()=>setSelectedCategory(tab)}>{nineties?tab.toUpperCase():tab} · {items.filter(c=>c.status==="completed").length}/{nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length}</button>})}</nav>}
       <div className="public-list-heading"><div><p className="public-section-kicker">THE LINEUP</p></div><span>{visibleCriteria.length} SHOWN</span></div>
       <div className="public-filters" aria-label="Filtrar estado">
         {[["all", "Todas"], ["not_started", "Sin empezar"], ["in_progress", "Empezadas"], ["completed", "Finalizadas"], ["pending_validation", "Pendientes"]].map(([value, label]) =>
