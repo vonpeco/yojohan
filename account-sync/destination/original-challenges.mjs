@@ -1,3 +1,4 @@
+import {buildAnimeCatalog,safeAnimeCover} from "./anime-catalog.mjs";
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "./account-draft.mjs";
 
 // Same grouping as App.publishPublicSnapshot. Never publish or change the imported data.
@@ -6,8 +7,8 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
  const {workspace}=snapshot.projection;
  if(!Array.isArray(workspace.challenges)||!Array.isArray(workspace.criteriaPacks)||!Array.isArray(workspace.externalEntries))throw Error("Invalid challenge workspace");
  const byId=new Map(workspace.externalEntries.filter(e=>Number.isSafeInteger(e?.node?.id)).map(e=>[e.node.id,e.node]));
- const publicAnime=new Map();
- const validTitle=(title,id)=>typeof title==="string"&&title.trim()&&title!=="MAL #"+id;
+ const publicAnime=new Map(),catalog=new Map(buildAnimeCatalog(snapshot.projection).map(a=>[a.id,a]));
+ const validTitle=(title,id)=>typeof title==="string"&&title.trim()&&title!=="MAL #"+id&&title!=="Anime MAL #"+id;
  const safePoster=value=>{try{const u=new URL(value);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password)return u.href;}catch{}};
  for(const c of published)for(const cat of c.categories??[])for(const item of cat.criteria??[])for(const a of item.anime??[]){
   if(!Number.isSafeInteger(a?.id)||a.id<=0)continue;
@@ -15,9 +16,9 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   publicAnime.set(a.id,{title:validTitle(a.title,a.id)?a.title:prior.title,posterUrl:safePoster(a.posterUrl)??prior.posterUrl});
  }
  const anime=id=>{
-  const node=byId.get(id),prior=publicAnime.get(id),remote=recovered[id];
-  const title=[node?.title,prior?.title,remote?.title].find(t=>validTitle(t,id))??"MAL #"+id;
-  const posterUrl=safePoster(node?.main_picture?.medium)??prior?.posterUrl??safePoster(remote?.posterUrl);
+  const node=byId.get(id),prior=publicAnime.get(id),remote=recovered[id],cached=catalog.get(id);
+  const title=[node?.title,prior?.title,cached?.title,remote?.title].find(t=>validTitle(t,id))??"MAL #"+id;
+  const posterUrl=safePoster(node?.main_picture?.medium)??safePoster(node?.main_picture?.large)??prior?.posterUrl??(safeAnimeCover(cached?.image)||undefined)??safePoster(remote?.posterUrl);
   return {id,title,...(posterUrl?{posterUrl}:{})};
  };
  const publicOnly=c=>({id:c.id,name:c.name,year:c.year,description:c.description,categories:c.categories.map(cat=>({id:cat.id,name:cat.name,criteria:cat.criteria.map(({id,order,title,sourceText,startDate,finishDate,status,anime})=>({id,order,title,sourceText,startDate,finishDate,status,anime}))}))});
