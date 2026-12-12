@@ -1,3 +1,4 @@
+importScripts("./share-x.js");
 const CACHE_NAME = "vonpeco-challenges-shell-v4";
 const CACHE_PREFIX = "vonpeco-challenges-shell-";
 const BASE = new URL(self.registration.scope).pathname;
@@ -50,6 +51,10 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   const request = event.request;
+  if (request.method === "POST" && request.url === self.registration.scope + "receive-x") {
+    event.respondWith(receiveShare(event));
+    return;
+  }
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);

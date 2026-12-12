@@ -1,3 +1,4 @@
+import SharedTweet from "./SharedTweet";
 import ResponsiveNavigation from "./ResponsiveNavigation";
 import {loadChallengeAnimeCache,storeChallengeAnimeCache} from "./challengeAnimeCache.mjs";
 import {GoogleAccountButton,useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
@@ -283,7 +284,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const identity = <header className="public-identity">
     <div className="brand"><Brand /></div>
     <p lang="en">{BRAND_TAGLINE}</p>
-    <GoogleAccountButton />
+    <GoogleAccountButton />{publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}
   </header>;
 
   if (loading) return <main className="public-shell">
