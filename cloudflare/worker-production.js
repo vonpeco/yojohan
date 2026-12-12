@@ -631,6 +631,32 @@ async function handleAccountBridge(request,env,url,origin){
   return row?.id===b.id&&row.status===b.status?json({ok:true,id:row.id,status:row.status},200,origin):json({error:"La pregunta cambió. Actualizá la bandeja."},409,origin);
  }
  if(b?.action==="check"&&exactBridge(b,["action"]))return json({ok:true,feed:true,media:!!(env.CLOUDINARY_API_KEY&&env.CLOUDINARY_API_SECRET&&/^[a-zA-Z0-9_-]+$/.test(env.CLOUDINARY_CLOUD_NAME||""))},200,origin);
+ if(b?.action==="feedManage"){
+  const mode=b.operation;
+  if(!["edit","pin","unpin","delete"].includes(mode)||!exactBridge(b,["action","operation","expected"],mode==="edit"?["text"]:[])||!b.expected||typeof b.expected.id!=="string"||!b.expected.id||b.expected.id.length>200||mode==="edit"&&(!Object.hasOwn(b,"text")||typeof b.text!=="string"||b.text.length>4000))return json({error:"Operación inválida"},400,origin);
+  if(mode!=="edit"&&Object.hasOwn(b,"text"))return json({error:"Operación inválida"},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),posts=publication.feedPosts??[];
+   if(!Array.isArray(posts))return unavailable("PUBLIC_FEED_FORMAT");
+   const matches=posts.filter(p=>p?.id===b.expected.id),existing=matches[0];
+   if(matches.length!==1||existing.visibility==="private"||existing.draft===true||JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"La publicación cambió. Actualizá antes de reintentar."},409,origin);
+   if(mode==="edit"&&!b.text.trim()&&!existing.media&&!existing.gallery?.length)return json({error:"La publicación no puede quedar vacía."},400,origin);
+   let nextPosts;
+   if(mode==="delete")nextPosts=posts.filter(p=>p.id!==existing.id);
+   else if(mode==="edit")nextPosts=posts.map(p=>p.id===existing.id?{...p,text:b.text}:p);
+   else if(mode==="unpin")nextPosts=posts.map(p=>p.id===existing.id?{...p,pinned:false}:p);
+   else nextPosts=posts.map(p=>p.id===existing.id?{...p,pinned:true}:p.pinned===true&&p.visibility!=="private"&&p.draft!==true?{...p,pinned:false}:p);
+   if(JSON.stringify(nextPosts)===JSON.stringify(posts))return json({ok:true,publication},200,origin);
+   publication.feedPosts=nextPosts;publication.updatedAt=new Date().toISOString();
+   const next=JSON.stringify(publication);
+   if(next.length>500000)return json({error:"El feed público alcanzó el tamaño máximo."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(next,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"El feed cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="publish"&&exactBridge(b,["action","post"])&&validBridgePost(b.post,id)){
   // Append only, with optimistic concurrency; never overwrite the existing timeline.
   for(let attempt=0;attempt<4;attempt++){
