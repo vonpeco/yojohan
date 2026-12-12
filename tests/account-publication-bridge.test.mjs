@@ -230,3 +230,15 @@ test("new public challenge append is owner-only, idempotent and preserves histor
  assert.equal(f.writes(),1);
  const after=f.read();assert.deepEqual(after.challenges,[...before.challenges,value]);assert.deepEqual(after.feedPosts,before.feedPosts);assert.deepEqual(after.favorites,before.favorites);
 });
+
+test("dynamic challenge publication preserves independent category targets and rejects private fields",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const id="custom-11111111-1111-4111-8111-111111111111";
+ const value={id,name:"New",description:"",categories:[{id:id+"-g-1",name:"Mini-game: Cinema",target:1,criteria:[{id:id+"-c-1",order:1,title:"Watch a film",status:"not_started",anime:[]},{id:id+"-c-2",order:2,title:"Watch another film",status:"not_started",anime:[]}]}]};
+ const send=value=>worker.fetch(request({action:"challengeCreate",value}),f.env);
+ assert.equal((await send({...value,categories:[{...value.categories[0],target:3}]})).status,400);
+ assert.equal((await send({...value,rules:"Private rule source"})).status,400);
+ assert.equal((await send(value)).status,200);
+ assert.deepEqual(f.read().challenges.at(-1),value);
+});
