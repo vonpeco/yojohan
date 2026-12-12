@@ -1,12 +1,12 @@
 import {mountOwnerPanel} from "./owner-panel.js";
 import {createClient} from "@supabase/supabase-js";
-import {site,redirectTo,clientOptions,checkDestination,consumeAppReturn,appReturnKey,supabaseUrl,supabasePublishableKey} from "./auth.mjs";
+import {site,redirectTo,clientOptions,createAuthStorage,checkDestination,consumeAppReturn,appReturnKey,supabaseUrl,supabasePublishableKey} from "./auth.mjs";
 const status=document.querySelector("#status"),login=document.querySelector("#login"),logout=document.querySelector("#logout");
 const show=s=>{status.textContent=s;};
 async function start(){
  if(location.origin!==site||location.pathname!=="/yojohan/account/")throw Error("Abrí la dirección oficial de acceso.");
  const oauthCallback=new URLSearchParams(location.search).has("code");
- const {auth}=createClient(supabaseUrl,supabasePublishableKey,clientOptions(sessionStorage));
+ const {auth}=createClient(supabaseUrl,supabasePublishableKey,clientOptions(createAuthStorage(sessionStorage,localStorage)));
  let generation=0,activeOwner=null,closePanel=null;
  function clearPanel(){closePanel?.();closePanel=null;activeOwner=null;}
  async function render(){
