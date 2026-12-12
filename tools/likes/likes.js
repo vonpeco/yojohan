@@ -1,10 +1,10 @@
 // Only collect IDs from the signed-in profile's Likes tab.
 function scan(){
- const path=location.pathname.match(/^\/([a-z0-9_]{1,15})\/likes\/?$/i)
- if(!path)return
- const handle=path[1].toLowerCase()
- const own=document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
- if(own?.pathname.toLowerCase()!=='/'+handle)return
+ const path=location.pathname.toLowerCase().replace(/\/$/,'')
+ if(path!=='/i/history/likes'&&!/^\/\w{1,15}\/likes$/.test(path))return
+ const own=document.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"],nav a[aria-label="Perfil"]')
+ const handle=own?.pathname.match(/^\/(\w{1,15})\/?$/)?.[1].toLowerCase()
+ if(!handle||handle==='i'||(path!=='/i/history/likes'&&path!=='/'+handle+'/likes'))return
  const ids=[]
  for(const article of document.querySelectorAll('main article[data-testid="tweet"]')){
    if(!article.querySelector('[data-testid="unlike"]'))continue
@@ -21,3 +21,4 @@ function scan(){
  })
 }
 setInterval(scan,1500)
+scan()

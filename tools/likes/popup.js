@@ -4,7 +4,7 @@ async function init(){
    .sort((a,b)=>data[a].at-data[b].at)
  const status=document.querySelector('#status')
  const button=document.querySelector('button')
- status.textContent=data.handle?'@'+data.handle+' · '+ids.length+' pendientes. '+(data.note||''):'Abrí tu perfil en x.com → Me gusta. Esperá unos segundos y volvé a abrir esta ventana.'
+ status.textContent=data.handle?'@'+data.handle+' · '+ids.length+' pendientes. '+(data.note||''):'Abrí x.com/i/history/likes. Esperá unos segundos y volvé a abrir esta ventana.'
  if(!ids.length)return
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
  if(!tab.url?.startsWith('https://')||new URL(tab.url).hostname==='x.com')return
