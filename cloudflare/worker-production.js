@@ -534,10 +534,13 @@ function mergeAccountChallenge(current,patch){
 }
 function validNewPublicChallenge(c){
  const text=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
- if(!exactBridge(c,["id","name","description","categories"],["year"])||typeof c.id!=="string"||!/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(c.id)||!text(c.name,200)||typeof c.description!=="string"||c.description.length>5000||Object.hasOwn(c,"year")&&(!Number.isInteger(c.year)||c.year<1900||c.year>2200)||!Array.isArray(c.categories)||c.categories.length<1||c.categories.length>3)return false;
+ if(!exactBridge(c,["id","name","description","categories"],["year"])||typeof c.id!=="string"||!/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(c.id)||!text(c.name,200)||typeof c.description!=="string"||c.description.length>5000||Object.hasOwn(c,"year")&&(!Number.isInteger(c.year)||c.year<1900||c.year>2200)||!Array.isArray(c.categories)||c.categories.length<1||c.categories.length>40)return false;
  const ids=new Set(),levels=new Set();
  for(const cat of c.categories){
-  if(!exactBridge(cat,["id","name","criteria"])||!["Easy","Medium","Hard"].includes(cat.name)||cat.id!==c.id+"-"+cat.name.toLowerCase()||levels.has(cat.id)||!Array.isArray(cat.criteria)||!cat.criteria.length)return false;
+  if(!exactBridge(cat,["id","name","criteria"],["target"])||!text(cat.name,200)||levels.has(cat.id)||!Array.isArray(cat.criteria)||!cat.criteria.length)return false;
+  const legacy=["Easy","Medium","Hard"].includes(cat.name)&&cat.id===c.id+"-"+cat.name.toLowerCase()&&!Object.hasOwn(cat,"target");
+  const dynamic=typeof cat.id==="string"&&cat.id.startsWith(c.id+"-g-")&&/^g-[1-9][0-9]?$/.test(cat.id.slice(c.id.length+1))&&Number.isInteger(cat.target)&&cat.target>=1&&cat.target<=cat.criteria.length;
+  if(!legacy&&!dynamic)return false;
   levels.add(cat.id);
   for(const k of cat.criteria){
    if(!exactBridge(k,["id","order","title","status","anime"])||!Number.isInteger(k.order)||k.order<1||k.order>200||k.id!==c.id+"-c-"+k.order||ids.has(k.id)||!text(k.title,500))return false;
