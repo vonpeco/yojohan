@@ -1,5 +1,6 @@
 // Pilot: private challenge-name edits live in a single encrypted, revisioned draft.
 // The verified imported records and their digest never change.
+import {validateBlueprint} from "./challenge-blueprint.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../src/rules.js";
 const format="yojohan-account-draft";
@@ -83,6 +84,7 @@ export function validAccountFeedDraft(id,v){
 }
 const newChallengeId=id=>typeof id==="string"&&/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 function validNewChallenge(c){
+ if(c?.blueprint!==undefined){try{validateBlueprint(c.blueprint);return exact(c,["id","createdAt","blueprint"])&&newChallengeId(c.id)&&validTimestamp(c.createdAt);}catch{return false;}}
  return exact(c,["id","name","kind","description","createdAt","criteria",...(c?.kind==="annual"?["year"]:[])])&&newChallengeId(c.id)&&validName(c.name)&&validDescription(c.description)&&validTimestamp(c.createdAt)&&["annual","permanent"].includes(c.kind)&&
  (c.kind==="annual"?Number.isInteger(c.year)&&c.year>=1900&&c.year<=2200:!Object.hasOwn(c,"year"))&&Array.isArray(c.criteria)&&c.criteria.length>=1&&c.criteria.length<=200&&c.criteria.every(k=>exact(k,["title","difficulty"])&&typeof k.title==="string"&&k.title===k.title.trim()&&k.title.length>0&&k.title.length<=500&&["easy","medium","hard"].includes(k.difficulty));
 }
@@ -91,6 +93,15 @@ function withNewChallenges(projection,payload){
  if(!Array.isArray(list)||list.length>30||Object.hasOwn(payload,"newChallenges")&&payload.newChallenges===null)throw Error("Invalid new challenges");
  for(const c of list){
   if(!validNewChallenge(c)||projection.sections.challenges.some(r=>r.id===c.id)||projection.sections.criteriaPacks.some(r=>r.id===c.id+"-pack"))throw Error("Invalid new challenge");
+  if(c.blueprint){
+   const b=c.blueprint,groups=b.groups.map((g,i)=>({id:"g-"+(i+1),name:g.name,target:g.target}));
+   const info={id:c.id,name:b.name,kind:b.kind,description:b.description,...(b.kind==="annual"?{year:b.year}:{}),groups,rules:b.rules,warnings:b.warnings,status:"active",createdAt:c.createdAt,updatedAt:c.createdAt};
+   let order=0;
+   const criteria=b.groups.flatMap((g,i)=>g.criteria.map(k=>{order++;return {...structuredClone(k),id:c.id+"-c-"+order,order,group:groups[i].id,difficulty:[],notes:"",assignedAnimeIds:[],candidateAnimeIds:[],status:"not_started",validationResult:null};}));
+   projection.sections.challenges.push({id:c.id,payload:info});
+   projection.sections.criteriaPacks.push({id:c.id+"-pack",payload:{id:c.id+"-pack",challengeId:c.id,source:"custom",criteria}});
+   continue;
+  }
   const {criteria,...info}=c;
   projection.sections.challenges.push({id:c.id,payload:{...info,status:"active",updatedAt:c.createdAt}});
   projection.sections.criteriaPacks.push({id:c.id+"-pack",payload:{id:c.id+"-pack",challengeId:c.id,source:"custom",criteria:criteria.map((k,i)=>({id:c.id+"-c-"+(i+1),title:k.title,sourceText:k.title,order:i+1,group:"Main",difficulty:[k.difficulty],notes:"",assignedAnimeIds:[],candidateAnimeIds:[],status:"not_started",validationMode:"manual",validationResult:null}))}});
@@ -510,8 +521,8 @@ export async function saveCriterionRuleValidationDraft({client,packId,id,evaluat
  return {ok:true,...after};
 }
 
-export async function createAccountChallengeDraft({client,id,name,kind,year,description,criteria,expectedRevision}){
- const c={id,name,kind,description,createdAt:new Date().toISOString(),criteria,...(kind==="annual"?{year}:{})};
+export async function createAccountChallengeDraft({client,id,name,kind,year,description,criteria,blueprint,expectedRevision}){
+ const c=blueprint!==undefined?{id,createdAt:new Date().toISOString(),blueprint}:{id,name,kind,description,createdAt:new Date().toISOString(),criteria,...(kind==="annual"?{year}:{})};
  if(!validNewChallenge(c)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid new challenge request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
