@@ -13,7 +13,7 @@ function sharedStatus(values) {
 async function receiveShare(event) {
   const request = event.request;
   const home = self.registration.scope;
-  const invalid = () => Response.redirect(home + "#share-x=invalid", 303);
+  const invalid = () => Response.redirect(home + "?share-x=invalid", 303);
   // Reject form submissions from web pages. A share launch has no initiating page.
   const site = request.headers.get("Sec-Fetch-Site");
   if (request.mode !== "navigate" || event.clientId || request.referrer ||
@@ -25,7 +25,7 @@ async function receiveShare(event) {
     const token = crypto.randomUUID();
     const cache = await caches.open("yojohan-share-v1");
     await cache.put(home + "receive-x/" + token, Response.json({id, time: Date.now()}));
-    return Response.redirect(home + "#share-x=" + token, 303);
+    return Response.redirect(home + "?share-x=" + token, 303);
   } catch {
     return invalid();
   }

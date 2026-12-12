@@ -22,7 +22,7 @@ test("Android accepts a single X status in text or URL, without tracking or comm
  const response=await receiveShare({request,clientId:""});
  assert.equal(response.status,303);
  const redirect=response.headers.get("location");
- assert.ok(redirect.startsWith(home+"#share-x="));
+ assert.ok(redirect.startsWith(home+"?share-x="));
  assert.ok(!redirect.includes("2104213943183155457"));
  const payload=await saved.get(home+"receive-x/"+redirect.split("=")[1]).json();
  assert.equal(payload.id,"2104213943183155457");
@@ -33,5 +33,5 @@ test("Reject unrelated links, ambiguous shares and browser form submissions",asy
  for(const values of [[link,"https://x.com/a/status/222"],["https://evil.com/?next="+link],["https://x.com/home"],["http://x.com/x/status/123"]])
    assert.equal(sharedStatus(values),null);
  const response=await receiveShare({request:{mode:"navigate",headers:new Headers({"Sec-Fetch-Site":"cross-site"})}});
- assert.equal(response.headers.get("location"),home+"#share-x=invalid");
+ assert.equal(response.headers.get("location"),home+"?share-x=invalid");
 });
