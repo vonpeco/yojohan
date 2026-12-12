@@ -58,6 +58,28 @@ init()
 
 async function publish(ids){
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ async function addXTag(){
+   const find=async selector=>{
+     for(let i=0;i<30;i++){
+       const element=form.querySelector(selector)
+       if(element)return element
+       await sleep(50)
+     }
+   }
+   form.querySelector('.feed-more[aria-expanded="false"]')?.click()
+   const toggle=await find('.feed-tag-editor > button')
+   if(!toggle)return false
+   if(toggle.getAttribute('aria-expanded')==='false')toggle.click()
+   const input=await find('.feed-tag-input input')
+   if(!input||input.value)return false
+   if(!form.querySelector('[aria-label="Quitar etiqueta X"]')){
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'X')
+     input.dispatchEvent(new Event('input',{bubbles:true}))
+     const add=await find('.feed-tag-input button:enabled')
+     add?.click()
+   }
+   return !!await find('[aria-label="Quitar etiqueta X"]')
+ }
  const form=document.querySelector('.public-shell form.feed-composer-compact')
  const field=form?.querySelector('textarea[aria-label="Publicación"]')
  const send=form?.querySelector('button.feed-send')
@@ -88,10 +110,11 @@ async function publish(ids){
        const visibility=form.querySelector('.feed-visibility')
        if(visibility?.title==='Privado'){visibility.click();await sleep(200)}
        if(visibility?.title!=='Público')return report('Seleccioná visibilidad pública.')
+       if(!await addXTag()||field.value)return report('Pausa. Revisá la etiqueta #X y el editor antes de publicar.')
        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,url)
        field.dispatchEvent(new Event('input',{bubbles:true}))
        await sleep(200)
-       if(field.value!==url||send.disabled||send.textContent!=='Post'||visibility.title!=='Público'||!form.isConnected)
+       if(!form.querySelector('[aria-label="Quitar etiqueta X"]')||field.value!==url||send.disabled||send.textContent!=='Post'||visibility.title!=='Público'||!form.isConnected)
          return report('Revisá el editor antes de continuar.')
        await chrome.storage.local.set({[id]:{at:Date.now(),attempted:true}})
        send.click()

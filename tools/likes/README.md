@@ -6,3 +6,5 @@
 4. Dejá la pestaña abierta sin usar el editor hasta que termine. Reabrí la extensión para consultar el progreso. Si falla, revisá el Feed y recargá antes de reintentar. Comprueba cada enlace visible y recuerda los confirmados localmente. No elimina publicaciones.
 
 Para borrar la cola y el historial local, desinstalá la extensión. No requiere clave de API ni acceso a cookies. Depende del diseño de X y de yojohan. X puede restringir la recopilación automatizada. Revisá sus condiciones antes de usarla.
+
+Desde la versión 1.0.4 cada publicación nueva lleva la etiqueta #X. Si el editor no confirma la etiqueta, la importación se pausa.
