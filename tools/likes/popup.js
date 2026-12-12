@@ -24,6 +24,25 @@ async function init(){
  if(!ids.length)return
 
  if(!tab.url?.startsWith('https://')||new URL(tab.url).hostname==='x.com')return
+ chrome.storage.onChanged.addListener(changes=>{
+   if(changes.note)status.textContent=changes.note.newValue
+ })
+ const check=document.createElement('button')
+ check.textContent='Comprobar Feed sin publicar'
+ check.style.marginBottom='8px'
+ button.before(check)
+ check.onclick=async()=>{
+   try{
+     const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
+       const feed=document.querySelector('.public-shell .feed-timeline')
+       if(!feed)return null
+       return Array.from(feed.querySelectorAll('a.feed-x-source'),a=>a.pathname.split('/').pop())
+     }})
+     if(!result.result){status.textContent='Abrí el Feed público de yojohan.';return}
+     const found=ids.filter(id=>result.result.includes(id))
+     status.textContent=found.length+' de '+ids.length+' pendientes ya visibles. '+(found.length?'Se omitirán si siguen visibles.':'Revisá también los borradores.')
+   }catch{status.textContent='No pude comprobar el Feed.'}
+ }
  button.textContent='Publicar todos en '+new URL(tab.url).hostname
  button.disabled=false
  button.onclick=async()=>{
@@ -45,13 +64,24 @@ async function publish(ids){
  if(!field||!send||!document.querySelector('.feed-timeline'))return 'Abrí el Feed público de yojohan con permiso para publicar.'
  return navigator.locks.request('yojohan-x',{ifAvailable:true},async lock=>{
    if(!lock)return 'Ya hay una importación en curso.'
-   const report=async note=>{await chrome.storage.local.set({note});return note}
-   let count=0
-   for(const id of ids){
+   const panel=document.getElementById('yojohan-import')||document.createElement('div')
+   panel.id='yojohan-import'
+   panel.setAttribute('role','status')
+   panel.style.cssText='padding:12px;background:#282036;color:#eedfff;border-radius:10px;overflow-wrap:anywhere'
+   form.before(panel)
+   const report=async note=>{
+     panel.textContent=note
+     await chrome.storage.local.set({note})
+     return note
+   }
+   let count=0,held=0
+   for(const [index,id] of ids.entries()){
      const url='https://x.com/i/web/status/'+id
      const exists=()=>document.querySelector('.feed-timeline a.feed-x-source[href="'+url+'"]')
      if((await chrome.storage.local.get(id))[id]?.done)continue
+     const progress=(index+1)+' de '+ids.length+' · '+id
      if(!exists()){
+       if((await chrome.storage.local.get(id))[id]?.attempted){held++;continue}
        if(!form.isConnected||field.value||!send.disabled||send.textContent!=='Post'||field.disabled||
            form.querySelector('fieldset:disabled,.feed-anime,.feed-picker,.selected,[role="alert"]'))
          return report('Pausa. Abrí el Feed con el editor limpio y sin ediciones pendientes.')
@@ -63,14 +93,30 @@ async function publish(ids){
        await sleep(200)
        if(field.value!==url||send.disabled||send.textContent!=='Post'||visibility.title!=='Público'||!form.isConnected)
          return report('Revisá el editor antes de continuar.')
+       await chrome.storage.local.set({[id]:{at:Date.now(),attempted:true}})
        send.click()
-       for(let i=0;i<100&&!exists();i++)await sleep(300)
-       if(!exists())return report('Sin confirmación. Verificá el último post antes de reintentar.')
+       const start=Date.now()
+       let last=-1
+       while(true){
+         const seconds=Math.floor((Date.now()-start)/1000)
+         const error=form.querySelector('[role="alert"]')?.textContent
+         if(error)return report(progress+' · Pausa. '+error)
+         if(exists()&&!field.value&&send.textContent==='Post'&&!form.querySelector('fieldset:disabled'))break
+         if(seconds>=120||!form.isConnected){
+           return report(progress+(exists()?' · Publicado, editor todavía ocupado.':' · Sin confirmación. Revisá Feed y borradores antes de continuar.'))
+         }
+         if(seconds!==last){
+           await report(progress+' · '+(exists()?'Publicado, finalizando':'Esperando confirmación')+' · '+seconds+' s')
+           last=seconds
+         }
+         await sleep(500)
+       }
        count++
      }
      await chrome.storage.local.set({[id]:{done:true},note:count+' publicados.'})
      await sleep(1500)
    }
+   if(held)return report(count+' publicados. '+held+' sin confirmar. Revisá Feed y borradores. No se reenvió ningún enlace dudoso.')
    return report('Listo. '+count+' publicados. Se omitieron los repetidos.')
  })
 }
