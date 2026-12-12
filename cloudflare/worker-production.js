@@ -532,6 +532,13 @@ function mergeAccountChallenge(current,patch){
  }
  return {...current,name:patch.name,categories};
 }
+const ACCOUNT_STACKS_SLUG="stacks-fc349c5df3a1c0ed1c89f93df3793029";
+const stackPublicId=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+function validPublicStack(s,id){
+ const str=(v,n)=>typeof v==="string"&&v.length<=n;
+ const image=v=>{if(v==="")return true;try{const u=new URL(v);return str(v,2048)&&u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password;}catch{return false;}};
+ return exactBridge(s,["id","title","description","items"],["cover"])&&s.id===id&&str(s.title,200)&&!!s.title.trim()&&str(s.description,5000)&&Array.isArray(s.items)&&s.items.length<=500&&s.items.every(a=>exactBridge(a,["id","title","image","note","completed"],["format","year"])&&Number.isSafeInteger(a.id)&&a.id>0&&str(a.title,500)&&!!a.title.trim()&&image(a.image)&&str(a.note,5000)&&typeof a.completed==="boolean"&&(!Object.hasOwn(a,"format")||str(a.format,100))&&(!Object.hasOwn(a,"year")||Number.isInteger(a.year)&&a.year>=1900&&a.year<=2100))&&new Set(s.items.map(a=>a.id)).size===s.items.length&&(!Object.hasOwn(s,"cover")||s.items.some(a=>a.id===s.cover));
+}
 async function handleAccountBridge(request,env,url,origin){
  const denied=()=>json({error:"Acceso no autorizado"},403,origin);
  const unavailable=(code="BRIDGE_CONFIG",extra={})=>json({error:"Publicación desde cuenta no habilitada",code,...extra},503,origin);
@@ -564,6 +571,29 @@ async function handleAccountBridge(request,env,url,origin){
  if(!row)return denied();
  const b=await readMediaRequest(request,origin);
  if(b instanceof Response)return b;
+ if(["stackRead","stackPublish"].includes(b?.action)){
+  const stackWorkspace=env.ACCOUNT_PUBLIC_STACKS_WORKSPACE;
+  if(!/^[a-f0-9]{32}$/.test(stackWorkspace||"")||stackWorkspace===id)return unavailable("STACKS_CONFIG");
+  if(!stackPublicId(b.id)||!(b.action==="stackRead"?exactBridge(b,["action","id"]):exactBridge(b,["action","id","expected","value"])))return json({error:"Stack inválido"},400,origin);
+  if(b.action==="stackPublish"&&b.value!==null&&!validPublicStack(b.value,b.id))return json({error:"Stack inválido"},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_STACKS_SLUG,stackWorkspace).first();
+   if(!current)return unavailable("STACKS_DESTINATION");
+   const publication=JSON.parse(current.payload),stacks=publication.stacks;
+   if(!Array.isArray(stacks)||stacks.some(s=>!stackPublicId(s?.id))||new Set(stacks.map(s=>s.id)).size!==stacks.length)return unavailable("STACKS_FORMAT");
+   const existing=stacks.find(s=>s.id===b.id)??null;
+   if(b.action==="stackRead")return json({ok:true,stack:existing},200,origin);
+   if(JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"La publicación cambió. Reintentá."},409,origin);
+   if(JSON.stringify(existing)===JSON.stringify(b.value))return json({ok:true,stack:existing},200,origin);
+   publication.stacks=b.value===null?stacks.filter(s=>s.id!==b.id):existing?stacks.map(s=>s.id===b.id?b.value:s):[...stacks,b.value];
+   publication.updatedAt=new Date().toISOString();
+   const next=JSON.stringify(publication);
+   if(next.length>500000)return json({error:"La publicación supera el tamaño permitido."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(next,publication.updatedAt,ACCOUNT_STACKS_SLUG,stackWorkspace,current.payload).first();
+   if(saved)return json({ok:true,stack:b.value},200,origin);
+  }
+  return json({error:"Stacks públicos cambiaron mientras se guardaba."},409,origin);
+ }
  if(b?.action==="challengePublish"&&exactBridge(b,["action","expected","patch"])&&typeof b.patch?.id==="string"&&b.expected?.id===b.patch.id){
   for(let attempt=0;attempt<4;attempt++){
    const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();

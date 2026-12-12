@@ -152,3 +152,38 @@ test("challenge bridge updates only matching public fields and preserves history
  assert.equal((await call(patch,saved.challenges[0])).status,403);
  assert.equal(writes,1);
 });
+
+test("Stack publication uses the exact separate existing destination, preserves other lists and rejects stale or private payloads",async()=>{
+ const f=fixture(),stackSlug="stacks-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("yojohan:stacks:publication:v1:"+slug))),b=>b.toString(16).padStart(2,"0")).join("").slice(0,32);
+ const stackWorkspace="b".repeat(32),sid="44444444-4444-4444-8444-444444444444",otherId="55555555-5555-4555-8555-555555555555";
+ const item={id:43,title:"Ghost in the Shell",image:"https://cdn.myanimelist.net/images/anime/1/2.jpg",note:"Start here",completed:true};
+ const stack={id:sid,title:"Sci-fi",description:"A list",items:[item],cover:43},other={id:otherId,title:"Other",description:"",items:[]};
+ let payload=JSON.stringify({title:"Stacks",challenges:[],stacks:[other],extra:"preserve"}),writes=0;
+ const primary=f.env.AWC_DB;
+ f.env.AWC_DB={prepare(sql){return {bind(...args){if(sql.startsWith("SELECT")&&args[0]===slug)return primary.prepare(sql).bind(...args);return {async first(){
+  if(sql.startsWith("SELECT"))return args[0]===stackSlug&&args[1]===stackWorkspace?{payload}:null;
+  if(sql.startsWith("UPDATE")){if(args[2]!==stackSlug||args[3]!==stackWorkspace||args[4]!==payload)return null;payload=args[0];writes++;return {slug:stackSlug};}
+  throw Error("Unexpected SQL");
+ }}}}}};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const call=b=>worker.fetch(request(b),f.env);
+ const publish=(value,expected=null)=>call({action:"stackPublish",id:sid,expected,value});
+ assert.equal((await publish(stack)).status,503);
+ f.env.ACCOUNT_PUBLIC_STACKS_WORKSPACE=workspace;
+ assert.equal((await publish(stack)).status,503);
+ f.env.ACCOUNT_PUBLIC_STACKS_WORKSPACE="c".repeat(32);
+ assert.equal((await publish(stack)).status,503);
+ f.env.ACCOUNT_PUBLIC_STACKS_WORKSPACE=stackWorkspace;
+ assert.deepEqual(await (await call({action:"stackRead",id:sid})).json(),{ok:true,stack:null});
+ assert.equal((await publish({...stack,published:false})).status,400);
+ assert.equal((await publish({...stack,items:[{...item,completed:undefined}]})).status,400);
+ assert.equal((await publish({...stack,items:[{...item,image:"https://other.example/a.jpg"}]})).status,400);
+ assert.equal((await publish(stack)).status,200);
+ assert.deepEqual(JSON.parse(payload).stacks,[other,stack]);assert.equal(JSON.parse(payload).extra,"preserve");
+ assert.equal((await publish(null)).status,409);
+ assert.equal((await publish(stack,stack)).status,200);
+ assert.equal((await publish(null,stack)).status,200);
+ assert.deepEqual(JSON.parse(payload).stacks,[other]);assert.equal(writes,2);assert.equal(f.writes(),0);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
+ assert.equal((await publish(stack)).status,403);assert.equal(writes,2);
+});

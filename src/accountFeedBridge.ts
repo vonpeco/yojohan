@@ -18,6 +18,15 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
   return res;
  }
  return {
+  async readStack(id:string,signal?:AbortSignal){
+   const b=await (await request({action:"stackRead",id},signal)).json();
+   if(b.ok!==true||!(b.stack===null||b.stack?.id===id))throw Error("Stack público no confirmado.");
+   return b.stack;
+  },
+  async publishStack(id:string,expected:unknown,value:unknown,signal?:AbortSignal){
+   const b=await (await request({action:"stackPublish",id,expected,value},signal)).json();
+   if(b.ok!==true||JSON.stringify(canonical(b.stack))!==JSON.stringify(canonical(value)))throw Error("Publicación no confirmada.");
+  },
   async publishChallenge(expected:unknown,patch:{id:string;name:string;categories:unknown[]},signal?:AbortSignal){
    const b=await (await request({action:"challengePublish",expected,patch},signal)).json();
    if(b.ok!==true||!Array.isArray(b.publication?.challenges))throw Error("Publicación no confirmada.");
