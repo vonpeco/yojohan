@@ -50,7 +50,6 @@ export default function SharedTweet({publication,onPublished}:{
 }){
   const account=useGoogleAccount();
   const [token,setToken]=useState(readToken);
-  const [pending,setPending]=useState<string|null>(null);
   const [running,setRunning]=useState(false);
   const [retry,setRetry]=useState(0);
   const [canRetry,setCanRetry]=useState(false);
@@ -65,9 +64,20 @@ export default function SharedTweet({publication,onPublished}:{
     return()=>{window.removeEventListener("hashchange",update);window.removeEventListener("popstate",update);};
   },[]);
   useEffect(()=>{
-    if(token || !account.verified || !matchMedia("(display-mode: standalone)").matches){setPending(null);return;}
+    if(token || !account.verified || !matchMedia("(display-mode: standalone)").matches)return;
     let cancelled=false;
-    const check=()=>{void findPendingShare().then(value=>{if(!cancelled)setPending(value);}).catch(()=>{});};
+    // The explicit Android share action already authorizes this one public post.
+    // Recover a recent OS share automatically if the navigation lost its opaque token.
+    const check=()=>{
+      if(document.visibilityState!=="visible")return;
+      void findPendingShare().then(value=>{
+        if(cancelled||!value||active.current||readToken()||document.visibilityState!=="visible")return;
+        const url=new URL(location.href);
+        url.searchParams.set("share-x",value);
+        history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+        setToken(value);
+      }).catch(()=>{});
+    };
     check();
     window.addEventListener("focus",check);
     document.addEventListener("visibilitychange",check);
@@ -141,5 +151,5 @@ export default function SharedTweet({publication,onPublished}:{
       setRunning(false);
     });
   },[token,account.busy,account.verified,publication,onPublished,running,retry]);
-  return message||pending?<div className="feed-notice">{message&&<p role="status">{message}</p>}{pending&&!token&&<button type="button" disabled={running||!account.verified} onClick={()=>{const url=new URL(location.href);url.searchParams.set("share-x",pending);history.replaceState(history.state,"",url.pathname+url.search+url.hash);attempted.current=null;setToken(pending);}}>Publicar enlace de X pendiente con #X</button>}{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
+  return message?<div className="feed-notice"><p role="status">{message}</p>{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
 }

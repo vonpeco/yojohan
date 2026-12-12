@@ -20,3 +20,35 @@ test("the existing public UI is preserved and composer requires verified account
  assert.ok(main.includes('if(consumeAppReturn(sessionStorage)){location.replace(site+"/yojohan/");return;}'));
  assert.ok(main.indexOf("await checkDestination")<main.indexOf("if(consumeAppReturn"));
 });
+
+import {createAuthStorage,authStorageKey} from "../account-sync/destination/login/auth.mjs";
+const memoryStorage=()=>{
+ const values=new Map();
+ return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+};
+test("remembered Google session survives a new window and PKCE callback, while default is tab-only",()=>{
+ const first=memoryStorage(),second=memoryStorage(),local=memoryStorage();
+ const app=createAuthStorage(first,local),callback=createAuthStorage(second,local);
+ app.setItem(authStorageKey,"synthetic-session");
+ app.setItem(authStorageKey+"-code-verifier","synthetic-verifier");
+ first.setItem("unrelated-recovery-code","never-copy");
+ assert.equal(callback.getItem(authStorageKey),null);
+ app.setRemembered(true);
+ assert.equal(first.getItem(authStorageKey),null);
+ assert.equal(callback.getItem(authStorageKey),"synthetic-session");
+ assert.equal(callback.getItem(authStorageKey+"-code-verifier"),"synthetic-verifier");
+ assert.equal(local.getItem("unrelated-recovery-code"),null);
+ callback.setItem(authStorageKey,"refreshed-session");
+ assert.equal(app.getItem(authStorageKey),"refreshed-session");
+ callback.setRemembered(false);
+ assert.equal(local.getItem(authStorageKey),null);
+ assert.equal(callback.getItem(authStorageKey),"refreshed-session");
+ assert.equal(app.getItem(authStorageKey),null);
+});
+test("signout removal clears the remembered session for a new window",()=>{
+ const local=memoryStorage(),app=createAuthStorage(memoryStorage(),local);
+ app.setRemembered(true);
+ app.setItem(authStorageKey,"synthetic");
+ app.removeItem(authStorageKey);
+ assert.equal(createAuthStorage(memoryStorage(),local).getItem(authStorageKey),null);
+});

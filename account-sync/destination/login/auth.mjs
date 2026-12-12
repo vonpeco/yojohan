@@ -1,5 +1,26 @@
 export const site="https://vonpeco.github.io",redirectTo=site+"/yojohan/account/",worker="https://yojohan-account.madcapsoru.workers.dev",destination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
-export function clientOptions(storage){return {auth:{flowType:"pkce",detectSessionInUrl:true,persistSession:true,autoRefreshToken:true,storage,storageKey:"yojohan-account-destination-v1"}};}
+export const authStorageKey="yojohan-account-destination-v1";
+export function clientOptions(storage){return {auth:{flowType:"pkce",detectSessionInUrl:true,persistSession:true,autoRefreshToken:true,storage,storageKey:authStorageKey}};}
+
+// Explicit opt-in for personal devices; never store the recovery code here.
+const rememberKey=authStorageKey+"-remember-device";
+const authKeys=[authStorageKey,authStorageKey+"-code-verifier",authStorageKey+"-user"];
+export function createAuthStorage(temporary,persistent){
+ const remembered=()=>{try{return persistent.getItem(rememberKey)==="1";}catch{return false;}};
+ const current=()=>remembered()?persistent:temporary;
+ return {
+  getItem:key=>current().getItem(key),setItem:(key,value)=>current().setItem(key,value),removeItem:key=>current().removeItem(key),
+  remembered,
+  setRemembered(value){
+   if(value===remembered())return;
+   const from=current(),to=value?persistent:temporary;
+   // Move only Supabase-owned values; never copy unrelated app data.
+   for(const key of authKeys){const item=from.getItem(key);if(item===null)to.removeItem(key);else to.setItem(key,item);}
+   if(value)persistent.setItem(rememberKey,"1");else persistent.removeItem(rememberKey);
+   for(const key of authKeys)from.removeItem(key);
+  }
+ };
+}
 export async function checkDestination(auth,fetcher=fetch,{capabilities=false}={}){
  const {data,error}=await auth.getUser();
  if(error||!data?.user||data.user.is_anonymous===true)throw Error("No se pudo verificar Google.");
