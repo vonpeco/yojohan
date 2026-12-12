@@ -1,5 +1,6 @@
 // Pilot: private challenge-name edits live in a single encrypted, revisioned draft.
 // The verified imported records and their digest never change.
+import {validateBlueprint} from "./challenge-blueprint.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../src/rules.js";
 const format="yojohan-account-draft";
@@ -81,12 +82,41 @@ export function validAccountFeedDraft(id,v){
  if(v.animeId!==undefined&&(!Number.isSafeInteger(v.animeId)||v.animeId<=0)||v.animeTitle!==undefined&&(typeof v.animeTitle!=="string"||v.animeTitle.length>500)||v.episode!==undefined&&(!Number.isSafeInteger(v.episode)||v.episode<=0))return false;
  return !!(v.text.trim()||v.media||v.gallery?.length);
 }
+const newChallengeId=id=>typeof id==="string"&&/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+function validNewChallenge(c){
+ if(c?.blueprint!==undefined){try{validateBlueprint(c.blueprint);return exact(c,["id","createdAt","blueprint"])&&newChallengeId(c.id)&&validTimestamp(c.createdAt);}catch{return false;}}
+ return exact(c,["id","name","kind","description","createdAt","criteria",...(c?.kind==="annual"?["year"]:[])])&&newChallengeId(c.id)&&validName(c.name)&&validDescription(c.description)&&validTimestamp(c.createdAt)&&["annual","permanent"].includes(c.kind)&&
+ (c.kind==="annual"?Number.isInteger(c.year)&&c.year>=1900&&c.year<=2200:!Object.hasOwn(c,"year"))&&Array.isArray(c.criteria)&&c.criteria.length>=1&&c.criteria.length<=200&&c.criteria.every(k=>exact(k,["title","difficulty"])&&typeof k.title==="string"&&k.title===k.title.trim()&&k.title.length>0&&k.title.length<=500&&["easy","medium","hard"].includes(k.difficulty));
+}
+function withNewChallenges(projection,payload){
+ const list=payload.newChallenges??[];
+ if(!Array.isArray(list)||list.length>30||Object.hasOwn(payload,"newChallenges")&&payload.newChallenges===null)throw Error("Invalid new challenges");
+ for(const c of list){
+  if(!validNewChallenge(c)||projection.sections.challenges.some(r=>r.id===c.id)||projection.sections.criteriaPacks.some(r=>r.id===c.id+"-pack"))throw Error("Invalid new challenge");
+  if(c.blueprint){
+   const b=c.blueprint,groups=b.groups.map((g,i)=>({id:"g-"+(i+1),name:g.name,target:g.target}));
+   const info={id:c.id,name:b.name,kind:b.kind,description:b.description,...(b.kind==="annual"?{year:b.year}:{}),groups,rules:b.rules,warnings:b.warnings,status:"active",createdAt:c.createdAt,updatedAt:c.createdAt};
+   let order=0;
+   const criteria=b.groups.flatMap((g,i)=>g.criteria.map(k=>{order++;return {...structuredClone(k),id:c.id+"-c-"+order,order,group:groups[i].id,difficulty:[],notes:"",assignedAnimeIds:[],candidateAnimeIds:[],status:"not_started",validationResult:null};}));
+   projection.sections.challenges.push({id:c.id,payload:info});
+   projection.sections.criteriaPacks.push({id:c.id+"-pack",payload:{id:c.id+"-pack",challengeId:c.id,source:"custom",criteria}});
+   continue;
+  }
+  const {criteria,...info}=c;
+  projection.sections.challenges.push({id:c.id,payload:{...info,status:"active",updatedAt:c.createdAt}});
+  projection.sections.criteriaPacks.push({id:c.id+"-pack",payload:{id:c.id+"-pack",challengeId:c.id,source:"custom",criteria:criteria.map((k,i)=>({id:c.id+"-c-"+(i+1),title:k.title,sourceText:k.title,order:i+1,group:"Main",difficulty:[k.difficulty],notes:"",assignedAnimeIds:[],candidateAnimeIds:[],status:"not_started",validationMode:"manual",validationResult:null}))}});
+ }
+ return projection;
+}
+function challengeBaseline(state,payload){
+ return withNewChallenges(structuredClone(state.projection),payload);
+}
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
- const projection=structuredClone(state.projection),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides","newChallenges"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ const projection=challengeBaseline(state,payload),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
   seen.add(change.id);
@@ -236,7 +266,7 @@ export async function saveChallengeNameDraft({client,id,name,expectedRevision}){
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const target=current.projection.sections.challenges.find(r=>r.id===id);
  if(!target||typeof target.payload.name!=="string")throw Error("Unknown challenge");
- const base=state.projection.sections.challenges.find(r=>r.id===id).payload.name;
+ const base=challengeBaseline(state,current.payload).sections.challenges.find(r=>r.id===id).payload.name;
  const next={...current.payload,challengeNames:current.payload.challengeNames.filter(r=>r.id!==id)};
  if(name!==base)next.challengeNames.push({id,name});
  if(name===target.payload.name)return {ok:true,unchanged:true,...current};
@@ -397,7 +427,7 @@ export async function saveChallengeOrderDraft({client,ids,expectedRevision}){
  if(!Array.isArray(ids)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid order request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
- const base=state.projection.sections.challenges,rows=current.projection.sections.challenges;
+ const base=challengeBaseline(state,current.payload).sections.challenges,rows=current.projection.sections.challenges;
  if(!validOrder(ids,base))throw Error("Invalid challenge order");
  if(sameOrder(ids,rows.map(r=>r.id)))return {ok:true,unchanged:true,...current};
  const next={...current.payload};
@@ -415,7 +445,7 @@ export async function saveCriterionNotesDraft({client,packId,id,notes,expectedRe
  if(typeof packId!=="string"||typeof id!=="string"||!validNotes(notes)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid criterion request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
- const base=findCriterion(state.projection,packId,id),target=findCriterion(current.projection,packId,id);
+ const base=findCriterion(challengeBaseline(state,current.payload),packId,id),target=findCriterion(current.projection,packId,id);
  if(!base||!target)throw Error("Unknown or unsupported criterion");
  if(notes===target.notes)return {ok:true,unchanged:true,...current};
  const edits=(current.payload.criterionNotes??[]).filter(r=>r.packId!==packId||r.id!==id);
@@ -433,7 +463,7 @@ export async function saveCriterionAssignmentsDraft({client,packId,id,ids,expect
  if(typeof packId!=="string"||typeof id!=="string"||!validAnimeIds(ids)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid assignment request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
- const base=findCriterion(state.projection,packId,id),target=findCriterion(current.projection,packId,id);
+ const base=findCriterion(challengeBaseline(state,current.payload),packId,id),target=findCriterion(current.projection,packId,id);
  if(!canEditCriterionAssignments(base)||!canEditCriterionAssignments(target))throw Error("Unknown or protected criterion");
  if(sameOrder(ids,target.assignedAnimeIds))return {ok:true,unchanged:true,...current};
  const edits=(current.payload.criterionAssignments??[]).filter(r=>r.packId!==packId||r.id!==id);
@@ -482,6 +512,23 @@ export async function saveCriterionRuleValidationDraft({client,packId,id,evaluat
  const edits=previous.filter(r=>r.packId!==packId||r.id!==id);
  if(evaluate)edits.push({packId,id,ids:[...target.assignedAnimeIds],manualConfirmed,checkedAt:new Date().toISOString()});
  const next={...current.payload,criterionRuleValidations:edits};
+ projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function createAccountChallengeDraft({client,id,name,kind,year,description,criteria,blueprint,expectedRevision}){
+ const c=blueprint!==undefined?{id,createdAt:new Date().toISOString(),blueprint}:{id,name,kind,description,createdAt:new Date().toISOString(),criteria,...(kind==="annual"?{year}:{})};
+ if(!validNewChallenge(c)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid new challenge request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ if(current.projection.sections.challenges.some(r=>r.id===id))throw Error("Challenge already exists");
+ const next={...current.payload,newChallenges:[...(current.payload.newChallenges??[]),c]};
+ if(Object.hasOwn(next,"challengeOrder"))next.challengeOrder=[...next.challengeOrder,id];
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};

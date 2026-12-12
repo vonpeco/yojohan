@@ -213,3 +213,52 @@ test("owner can edit text, pin, unpin and remove one public post without rewriti
  f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
  assert.equal((await manage("delete",second)).status,403);
 });
+
+test("new public challenge append is owner-only, idempotent and preserves history and feed",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const id="custom-11111111-1111-4111-8111-111111111111";
+ const value={id,name:"New",description:"",year:2027,categories:[{id:id+"-easy",name:"Easy",criteria:[{id:id+"-c-1",order:1,title:"Watch an anime",status:"not_started",anime:[]}]}]};
+ const before=f.read(),send=value=>worker.fetch(request({action:"challengeCreate",value}),f.env);
+ assert.equal((await send({...value,id:"history"})).status,400);
+ assert.equal((await send({...value,notes:"Private"})).status,400);
+ assert.equal((await send({...value,categories:[]})).status,400);
+ assert.equal((await worker.fetch(request({action:"challengeCreate",value},{authorization:""}),f.env)).status,403);
+ assert.equal((await send(value)).status,200);
+ assert.equal((await send(value)).status,200);
+ assert.equal((await send({...value,name:"Conflict"})).status,409);
+ assert.equal(f.writes(),1);
+ const after=f.read();assert.deepEqual(after.challenges,[...before.challenges,value]);assert.deepEqual(after.feedPosts,before.feedPosts);assert.deepEqual(after.favorites,before.favorites);
+});
+
+test("dynamic challenge publication preserves independent category targets and rejects private fields",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const id="custom-11111111-1111-4111-8111-111111111111";
+ const value={id,name:"New",description:"",categories:[{id:id+"-g-1",name:"Mini-game: Cinema",target:1,criteria:[{id:id+"-c-1",order:1,title:"Watch a film",status:"not_started",anime:[]},{id:id+"-c-2",order:2,title:"Watch another film",status:"not_started",anime:[]}]}]};
+ const send=value=>worker.fetch(request({action:"challengeCreate",value}),f.env);
+ assert.equal((await send({...value,categories:[{...value.categories[0],target:3}]})).status,400);
+ assert.equal((await send({...value,rules:"Private rule source"})).status,400);
+ assert.equal((await send(value)).status,200);
+ assert.deepEqual(f.read().challenges.at(-1),value);
+});
+
+test("challenge AI analysis requires verified owner and an explicit binding, sends only source and does not write",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const source="Cinema challenge: watch one film.";
+ const body={action:"challengeAnalyze",source};
+ let calls=0;
+ const result={version:1,name:"Cinema",kind:"permanent",description:"",rules:"Generated",warnings:[],groups:[{name:"Films",target:1,criteria:[{title:"Watch a film",sourceText:"watch one film",validationMode:"manual",automaticRule:null,manualInstructions:""}]}]};
+ const env={...f.env,AI:{async run(model,input){calls++;assert.equal(model,"@cf/meta/llama-3.3-70b-instruct-fp8-fast");assert.equal(input.messages.length,2);assert.deepEqual(input.messages[1],{role:"user",content:source});assert.equal(input.response_format.type,"json_object");assert.equal(input.tools,undefined);return {response:result};}}};
+ assert.equal((await worker.fetch(request(body),f.env)).status,503);
+ assert.equal((await worker.fetch(request(body,{authorization:""}),env)).status,403);
+ assert.equal((await worker.fetch(request({...body,privateData:"secret"}),env)).status,400);
+ assert.equal((await worker.fetch(request({...body,source:"x".repeat(20001)}),env)).status,400);
+ assert.equal(calls,0);
+ const response=await worker.fetch(request(body),env);
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,blueprint:{...result,rules:source}});
+ assert.equal(calls,1);assert.equal(f.writes(),0);
+ const malformed={...env,AI:{run:async()=>({response:"not json"})}};
+ assert.equal((await worker.fetch(request(body),malformed)).status,502);
+});
