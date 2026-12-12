@@ -44,3 +44,12 @@ test("a placeholder public title cannot suppress recovered title and an unsafe p
  const item=projectOriginalChallenges(snapshot,[published],{1:{title:"Verified title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}}).challenges[0].categories[0].criteria[0];
  assert.deepEqual(item.anime,[{id:1,title:"Verified title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}]);
 });
+
+test("challenge projection can recover a cover from the other imported catalogs",()=>{
+ const snapshot=fixture();snapshot.projection.workspace.externalEntries=[];
+ snapshot.projection.sections={stacks:[{payload:{items:[{id:1,title:"Recovered from stack",image:"https://cdn.myanimelist.net/images/anime/1/2.jpg"}]}}]};
+ const before=structuredClone(snapshot);
+ const item=projectOriginalChallenges(snapshot,[]).challenges[0].categories[0].criteria[0];
+ assert.deepEqual(item.anime,[{id:1,title:"Recovered from stack",posterUrl:"https://cdn.myanimelist.net/images/anime/1/2.jpg"}]);
+ assert.deepEqual(snapshot,before);
+});
