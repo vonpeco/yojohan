@@ -1,4 +1,5 @@
 import ResponsiveNavigation from "./ResponsiveNavigation";
+import {loadChallengeAnimeCache,storeChallengeAnimeCache} from "./challengeAnimeCache.mjs";
 import {GoogleAccountButton,useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
 import {createAccountFeedBridge,publicFeedPost} from "./accountFeedBridge";
 import {projectOriginalChallenges,type CriterionEdit} from "../account-sync/destination/original-challenges.mjs";
@@ -175,19 +176,21 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const [challengeBusy,setChallengeBusy]=useState(false),[challengeBlocked,setChallengeBlocked]=useState(false),[challengeNotice,setChallengeNotice]=useState("");
   const challengeWrite=useRef(false);
   useEffect(()=>{if(!account.snapshot){setChallengeNotice("");setChallengeBlocked(false);}},[account.snapshot]);
-  const [recoveredAnime,setRecoveredAnime]=useState<Record<number,{title:string;posterUrl?:string}>>({});
+  const [recoveredAnime,setRecoveredAnime]=useState<Record<number,{title:string;posterUrl?:string}>>(loadChallengeAnimeCache);
+  const recoveredRef=useRef(recoveredAnime);
   const accountChallenges=useMemo(()=>{
     if(!account.snapshot||!publication)return null;
-    try{return projectOriginalChallenges(account.snapshot,publication.challenges,recoveredAnime);}catch{return null;}
-  },[account.snapshot,publication,recoveredAnime]);
+    try{return projectOriginalChallenges(account.snapshot,publication.challenges);}catch{return null;}
+  },[account.snapshot,publication]);
   const challenges=accountChallenges?.challenges??publication?.challenges??[];
   const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
   const originalChallenge=challenges.find(item=>item.id===currentChallengeId);
   const challenge=useMemo(()=>originalChallenge?{...originalChallenge,categories:originalChallenge.categories.map(cat=>({...cat,criteria:cat.criteria.map(k=>({...k,anime:k.anime.map(a=>({...a,title:a.title==="MAL #"+a.id?recoveredAnime[a.id]?.title??a.title:a.title,posterUrl:a.posterUrl??recoveredAnime[a.id]?.posterUrl}))}))}))}:undefined,[originalChallenge,recoveredAnime]);
-  const missingIds=[...new Set((challenge?.categories??[]).flatMap(cat=>cat.criteria.flatMap(k=>k.anime.filter(a=>!recoveredAnime[a.id]?.posterUrl&&(!a.posterUrl||a.title==="MAL #"+a.id)).map(a=>a.id))))].filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,100).join(",");
+  const missingIds=[...new Set((originalChallenge?.categories??[]).flatMap(cat=>cat.criteria.flatMap(k=>k.anime.filter(a=>!a.posterUrl||a.title==="MAL #"+a.id).map(a=>a.id))))].filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,100).join(",");
   const [recovering,setRecovering]=useState(false),[recoveryNotice,setRecoveryNotice]=useState(""),[recoveryRetry,setRecoveryRetry]=useState(0);
   useEffect(()=>{
-    if(section!=="challenges"||!missingIds){setRecovering(false);return;}
+    if(section!=="challenges"||!missingIds){setRecovering(false);setRecoveryNotice("");return;}
+    if(missingIds.split(",").every(id=>recoveredRef.current[Number(id)]?.posterUrl)){setRecovering(false);setRecoveryNotice("");return;}
     const controller=new AbortController();
     setRecovering(true);
     void (async()=>{
@@ -196,6 +199,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       setRecoveryNotice("");
       for(const id of missingIds.split(",").map(Number)){
         if(controller.signal.aborted)return;
+        if(recoveredRef.current[id]?.posterUrl)continue;
         for(const base of ["https://jikan.lucashdo.com/v1/anime/","https://api.jikan.moe/v4/anime/"]){
           if(controller.signal.aborted)return;
           const timeout=new AbortController();
@@ -216,10 +220,16 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
           }catch{if(controller.signal.aborted)return;}
           finally{clearTimeout(timer);controller.signal.removeEventListener("abort",abort);}
         }
+        if(controller.signal.aborted)return;
+        if(found[id]){
+          recoveredRef.current={...recoveredRef.current,[id]:found[id]};
+          setRecoveredAnime(recoveredRef.current);
+          storeChallengeAnimeCache(recoveredRef.current);
+        }
         if(!found[id]?.posterUrl)failures++;
         await new Promise(resolve=>setTimeout(resolve,1100));
       }
-      if(!controller.signal.aborted){setRecoveredAnime(old=>({...old,...found}));setRecoveryNotice(failures?failures+" portadas no disponibles en el catálogo.":"");setRecovering(false);}
+      if(!controller.signal.aborted){setRecoveryNotice(failures?failures+" portadas no disponibles en el catálogo.":"");setRecovering(false);}
     })();
     return()=>controller.abort();
   },[section,currentChallengeId,missingIds,recoveryRetry]);
