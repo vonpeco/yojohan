@@ -5,23 +5,56 @@ import avatar from "../avatar.png";
 import "./stories.css";
 
 const day=86400000;
-type Props={privateAccount?:boolean,posts:FeedPost[], render:(post:FeedPost)=>ReactNode};
+type Props={profile?:boolean,privateAccount?:boolean,posts:FeedPost[], render:(post:FeedPost)=>ReactNode};
 
-export function FeedStories({posts,render,privateAccount}:Props){
- const [now,setNow]=useState(Date.now);
+export function FeedStories({posts,render,privateAccount,profile}:Props){
+ const [,setNow]=useState(Date.now);
+ const now=Date.now();
  const [id,select]=useState("");
  const stories=posts.filter(p=>!p.draft&&p.tags?.includes("historia"))
    .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
  useEffect(()=>{
    const refresh=()=>setNow(Date.now());
    const next=Math.min(...stories.flatMap(p=>[Date.parse(p.createdAt),Date.parse(p.createdAt)+day]).filter(t=>t>now));
-   const timer=isFinite(next)?window.setTimeout(refresh,Math.max(0,next-Date.now())):undefined;
+   const timer=isFinite(next)?window.setTimeout(refresh,Math.min(2147483647,Math.max(0,next-Date.now()))):undefined;
    document.addEventListener("visibilitychange",refresh);
    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",refresh)};
  },[posts,now]);
  const active=stories.filter(p=>now>=Date.parse(p.createdAt)&&now<Date.parse(p.createdAt)+day);
  const index=active.findIndex(p=>p.id===id);
  useEffect(()=>{if(index<0&&id)select("")},[index,id]);
+ const [seen,setSeen]=useState<string[]>(()=>{
+   if(!profile)return [];
+   try{
+     const stored=JSON.parse(localStorage.getItem("vonpeco.storyViews")||"[]");
+     if(Array.isArray(stored))return stored.filter(v=>typeof v==="string");
+   }catch{ /* Storage may be disabled. */ }
+   return [];
+ });
+ const current=active[index];
+ const viewKey=(p:FeedPost)=>p.id+"@"+p.createdAt;
+ const currentKey=current&&viewKey(current);
+ useEffect(()=>{
+   if(!profile||!currentKey||seen.includes(currentKey))return;
+   const updated=[...seen.slice(-199),currentKey];
+   setSeen(updated);
+   try{localStorage.setItem("vonpeco.storyViews",JSON.stringify(updated))}catch{ /* Keep session state. */ }
+ },[currentKey,profile,seen]);
+ const viewer=current&&<Viewer key={id} post={current} index={index} total={active.length}
+   move={step=>select(step?active[index+step]?.id??"":"")}>{render(current)}</Viewer>;
+ if(profile){
+   const firstNew=active.find(p=>!seen.includes(viewKey(p)));
+   const url="https://myanimelist.net/profile/VonPeco";
+   const picture=<img src={avatar} alt=""/>;
+   if(!active.length)return <a className="public-profile-card" href={url} target="_blank" rel="noopener noreferrer">{picture}<strong>VonPeco</strong></a>;
+   return <div className="public-profile-card has-stories">
+     <button type="button" className={"profile-story"+(firstNew?" unseen":"")}
+       aria-label={firstNew?"Ver historias nuevas de VonPeco":"Volver a ver historias de VonPeco"}
+       onClick={()=>select((firstNew??active[0]).id)}>{picture}</button>
+     <a href={url} target="_blank" rel="noopener noreferrer"><strong>VonPeco</strong></a>
+     {viewer}
+   </div>
+ }
  if(!active.length)return null;
  return <section className="stories" aria-label="Historias">
    <strong>Historias</strong>
@@ -29,8 +62,7 @@ export function FeedStories({posts,render,privateAccount}:Props){
      <img src={privateAccount||p.spoiler?avatar:p.gallery?.[0]||(p.media?.kind==="image"?p.media.url:avatar)} alt="" referrerPolicy="no-referrer"/>
      <span>{p.spoiler?"Spoiler":p.animeTitle||"Historia "+(i+1)}</span>
    </button>)}</div>
-   {index>=0&&<Viewer key={id} post={active[index]} index={index} total={active.length}
-     move={step=>select(step?active[index+step]?.id??"":"")}>{render(active[index])}</Viewer>}
+   {viewer}
  </section>
 }
 

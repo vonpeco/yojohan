@@ -414,3 +414,20 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .public-identity .account-inline-access .account-entry-link{width:auto;min-height:32px;padding:5px 10px;border:1px solid var(--yo-border);border-radius:6px;background:transparent;color:var(--yo-violet-light);font:500 12px var(--yo-body);cursor:pointer}
 .account-inline-access small{font-size:11px;color:var(--yo-muted)}
 @media(max-width:620px){.public-identity .account-inline-access .account-entry-link{font-size:11px;padding:4px 8px}}
+
+.public-profile-card.has-stories>a{color:inherit;text-decoration:none}
+.public-profile-card button.profile-story{
+ display:block;width:85%;aspect-ratio:1;box-sizing:border-box;padding:3px;
+ border:0;border-radius:50%;background:#716d7a;cursor:pointer;
+}
+.public-profile-card button.profile-story.unseen{
+ background:conic-gradient(from 215deg,#ffca00,#ff6920,#ff005b,#d500ce,#ff005b,#ffca00);
+}
+.public-profile-card .profile-story img{width:100%;box-sizing:border-box;border:3px solid #191720}
+.profile-story:focus-visible{outline:2px solid white;outline-offset:3px}
+@media(max-width:900px){
+ .public-profile-block:has(.has-stories){display:block;margin-bottom:8px}
+ .public-profile-block:has(.has-stories) .public-profile-details{display:none}
+ .public-profile-card.has-stories{display:flex;width:92px;background:transparent;gap:4px}
+ .public-profile-card.has-stories strong{font-size:14px}
+}
