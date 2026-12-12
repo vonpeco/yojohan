@@ -24,3 +24,23 @@ test("previously validated criteria remain protected while new manual confirmati
  const edit=projectOriginalChallenges(snapshot,[]).challenges[0].categories[0].criteria[0].edit;
  assert.equal(edit.assignable,false);assert.equal(edit.manual,false);assert.equal(edit.reopenManual,true);
 });
+
+test("missing imported anime metadata preserves existing public covers by exact MAL ID",()=>{
+ const snapshot=fixture();snapshot.projection.workspace.externalEntries=[];
+ const published={id:"2027",name:"AWC 2027",categories:[{id:"2027-easy",name:"Easy",criteria:[{id:"criterion-1",title:"Watch an anime",order:1,status:"in_progress",anime:[{id:1,title:"Original title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}]}]}]};
+ const original=structuredClone(snapshot),publicBefore=structuredClone(published);
+ const item=projectOriginalChallenges(snapshot,[published]).challenges[0].categories[0].criteria[0];
+ assert.deepEqual(item.anime,[{id:1,title:"Original title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}]);
+ assert.deepEqual(item.edit.ids,[1]);assert.equal(item.status,"in_progress");
+ assert.deepEqual(snapshot,original);assert.deepEqual(published,publicBefore);
+ snapshot.projection.workspace.criteriaPacks[0].criteria[0].assignedAnimeIds=[2];
+ const next=projectOriginalChallenges(snapshot,[published],{2:{title:"Recovered title",posterUrl:"https://cdn.myanimelist.net/images/anime/2/2.jpg"}}).challenges[0].categories[0].criteria[0];
+ assert.deepEqual(next.anime,[{id:2,title:"Recovered title",posterUrl:"https://cdn.myanimelist.net/images/anime/2/2.jpg"}]);
+ assert.deepEqual(next.edit.ids,[2]);
+});
+test("a placeholder public title cannot suppress recovered title and an unsafe poster is ignored",()=>{
+ const snapshot=fixture();snapshot.projection.workspace.externalEntries=[];
+ const published={id:"2027",name:"AWC 2027",categories:[{id:"2027-easy",name:"Easy",criteria:[{id:"criterion-1",anime:[{id:1,title:"MAL #1",posterUrl:"https://other.example/1.jpg"}]}]}]};
+ const item=projectOriginalChallenges(snapshot,[published],{1:{title:"Verified title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}}).challenges[0].categories[0].criteria[0];
+ assert.deepEqual(item.anime,[{id:1,title:"Verified title",posterUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg"}]);
+});

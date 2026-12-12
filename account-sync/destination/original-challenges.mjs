@@ -1,15 +1,24 @@
 import {canEditCriterionAssignments,canConfirmManualCriterion,canEvaluateCriterionRule} from "./account-draft.mjs";
 
 // Same grouping as App.publishPublicSnapshot. Never publish or change the imported data.
-export function projectOriginalChallenges(snapshot,published){
+export function projectOriginalChallenges(snapshot,published,recovered={}){
  if(snapshot?.projection?.readOnly!==true||!Array.isArray(published))throw Error("Verified account required");
  const {workspace}=snapshot.projection;
  if(!Array.isArray(workspace.challenges)||!Array.isArray(workspace.criteriaPacks)||!Array.isArray(workspace.externalEntries))throw Error("Invalid challenge workspace");
  const byId=new Map(workspace.externalEntries.filter(e=>Number.isSafeInteger(e?.node?.id)).map(e=>[e.node.id,e.node]));
+ const publicAnime=new Map();
+ const validTitle=(title,id)=>typeof title==="string"&&title.trim()&&title!=="MAL #"+id;
+ const safePoster=value=>{try{const u=new URL(value);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password)return u.href;}catch{}};
+ for(const c of published)for(const cat of c.categories??[])for(const item of cat.criteria??[])for(const a of item.anime??[]){
+  if(!Number.isSafeInteger(a?.id)||a.id<=0)continue;
+  const prior=publicAnime.get(a.id)??{};
+  publicAnime.set(a.id,{title:validTitle(a.title,a.id)?a.title:prior.title,posterUrl:safePoster(a.posterUrl)??prior.posterUrl});
+ }
  const anime=id=>{
-  const node=byId.get(id);let posterUrl;
-  try{const u=new URL(node?.main_picture?.medium);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password)posterUrl=u.href;}catch{}
-  return {id,title:typeof node?.title==="string"?node.title:"MAL #"+id,...(posterUrl?{posterUrl}:{})};
+  const node=byId.get(id),prior=publicAnime.get(id),remote=recovered[id];
+  const title=[node?.title,prior?.title,remote?.title].find(t=>validTitle(t,id))??"MAL #"+id;
+  const posterUrl=safePoster(node?.main_picture?.medium)??prior?.posterUrl??safePoster(remote?.posterUrl);
+  return {id,title,...(posterUrl?{posterUrl}:{})};
  };
  const publicOnly=c=>({id:c.id,name:c.name,year:c.year,description:c.description,categories:c.categories.map(cat=>({id:cat.id,name:cat.name,criteria:cat.criteria.map(({id,order,title,sourceText,startDate,finishDate,status,anime})=>({id,order,title,sourceText,startDate,finishDate,status,anime}))}))});
  const publicById=new Map(published.map(c=>[c.id,publicOnly(c)])),result=[],seen=new Set(),order=workspace.challenges.map(c=>c.id);

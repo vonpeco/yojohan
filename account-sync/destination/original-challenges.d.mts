@@ -1,3 +1,3 @@
 export type CriterionEdit={packId:string;notes:string;ids:number[];assignable:boolean;manual:boolean;rule:boolean;mixed:boolean;reopenManual:boolean;reopenRule:boolean};
 export type ChallengeCard={id:string;name:string;year?:number;description?:string;editable?:boolean;categories:{id:string;name:string;criteria:{id:string;order:number;title:string;sourceText?:string;startDate?:string;finishDate?:string;status:"not_started"|"in_progress"|"completed"|"pending_validation";anime:{id:number;title:string;posterUrl?:string}[];edit?:CriterionEdit}[]}[]};
-export function projectOriginalChallenges(snapshot:unknown,published:ChallengeCard[]):{challenges:ChallengeCard[];order:string[]};
+export function projectOriginalChallenges(snapshot:unknown,published:ChallengeCard[],recovered?:Record<number,{title:string;posterUrl?:string}>):{challenges:ChallengeCard[];order:string[]};
