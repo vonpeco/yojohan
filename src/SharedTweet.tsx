@@ -4,6 +4,8 @@ import {createAccountFeedBridge,publicFeedPost} from "./accountFeedBridge";
 import type {Publication} from "./PublicPage";
 
 function readToken(){
+  const query=new URLSearchParams(location.search).get("share-x");
+  if(query && /^[a-z0-9-]+$/.test(query))return query;
   return location.hash.match(/^#share-x=([a-z0-9-]+)$/)?.[1]??null;
 }
 
@@ -22,11 +24,33 @@ async function readShare(token:string){
   return {id,remove:()=>cache.delete(key)};
 }
 
+async function findPendingShare(){
+  if(!("caches" in window))return null;
+  const cache=await caches.open("yojohan-share-v1");
+  const prefix=new URL("receive-x/",location.href).href;
+  let latest:{token:string;time:number}|null=null;
+  for(const request of await cache.keys()){
+    if(!request.url.startsWith(prefix))continue;
+    const token=request.url.slice(prefix.length);
+    if(!/^[a-z0-9-]+$/.test(token))continue;
+    const response=await cache.match(request);
+    if(!response)continue;
+    const {id,time}=await response.json().catch(()=>({}));
+    if(typeof id!=="string" || !/^[1-9]\d{0,19}$/.test(id) || typeof time!=="number" || Date.now()-time<0 || Date.now()-time>=300000){
+      await cache.delete(request);
+      continue;
+    }
+    if(!latest||time>latest.time)latest={token,time};
+  }
+  return latest?.token??null;
+}
+
 export default function SharedTweet({publication,onPublished}:{
   publication:Publication;onPublished:(value:Publication)=>void
 }){
   const account=useGoogleAccount();
   const [token,setToken]=useState(readToken);
+  const [pending,setPending]=useState<string|null>(null);
   const [running,setRunning]=useState(false);
   const [retry,setRetry]=useState(0);
   const [canRetry,setCanRetry]=useState(false);
@@ -36,9 +60,19 @@ export default function SharedTweet({publication,onPublished}:{
   useEffect(()=>{
     const update=()=>setToken(readToken());
     window.addEventListener("hashchange",update);
+    window.addEventListener("popstate",update);
     update();
-    return()=>window.removeEventListener("hashchange",update);
+    return()=>{window.removeEventListener("hashchange",update);window.removeEventListener("popstate",update);};
   },[]);
+  useEffect(()=>{
+    if(token || !account.verified || !matchMedia("(display-mode: standalone)").matches){setPending(null);return;}
+    let cancelled=false;
+    const check=()=>{void findPendingShare().then(value=>{if(!cancelled)setPending(value);}).catch(()=>{});};
+    check();
+    window.addEventListener("focus",check);
+    document.addEventListener("visibilitychange",check);
+    return()=>{cancelled=true;window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+  },[token,account.verified]);
   useEffect(()=>{
     if(!token || active.current || running || attempted.current===token)return;
     if(!account.verified && account.busy){
@@ -58,7 +92,10 @@ export default function SharedTweet({publication,onPublished}:{
     function finish(text:string){
       setMessage(text);
       if(readToken()===token){
-        history.replaceState(history.state,"",location.pathname+location.search);
+        const url=new URL(location.href);
+        url.searchParams.delete("share-x");
+        if(url.hash.startsWith("#share-x="))url.hash="";
+        history.replaceState(history.state,"",url.pathname+url.search+url.hash);
         setToken(null);
       }
     }
@@ -104,5 +141,5 @@ export default function SharedTweet({publication,onPublished}:{
       setRunning(false);
     });
   },[token,account.busy,account.verified,publication,onPublished,running,retry]);
-  return message?<div className="feed-notice"><p role="status">{message}</p>{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
+  return message||pending?<div className="feed-notice">{message&&<p role="status">{message}</p>}{pending&&!token&&<button type="button" disabled={running||!account.verified} onClick={()=>{const url=new URL(location.href);url.searchParams.set("share-x",pending);history.replaceState(history.state,"",url.pathname+url.search+url.hash);attempted.current=null;setToken(pending);}}>Publicar enlace de X pendiente con #X</button>}{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
 }
