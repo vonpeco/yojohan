@@ -3,7 +3,7 @@ import ResponsiveNavigation from "./ResponsiveNavigation";
 import {loadChallengeAnimeCache,storeChallengeAnimeCache} from "./challengeAnimeCache.mjs";
 import {GoogleAccountButton,useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
 import {createAccountFeedBridge,publicFeedPost} from "./accountFeedBridge";
-import {parseBlueprint,blueprintPrompt,type ChallengeBlueprint} from "../account-sync/destination/challenge-blueprint.mjs";
+import {parseBlueprint,validateBlueprint,blueprintPrompt,type ChallengeBlueprint} from "../account-sync/destination/challenge-blueprint.mjs";
 import {projectOriginalChallenges,type CriterionEdit} from "../account-sync/destination/original-challenges.mjs";
 import type {WorkspaceOperation} from "../account-sync/destination/session-lifecycle.mjs";
 import Stacks from "./Stacks";
@@ -82,17 +82,33 @@ function CriterionEditor({id,edit,save,catalog,disabled}:{id:string;edit:Criteri
  </fieldset></details>;
 }
 function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unknown>)=>Promise<void>;disabled:boolean}){
- const [open,setOpen]=useState(false),[source,setSource]=useState(""),[json,setJson]=useState(""),[preview,setPreview]=useState<ChallengeBlueprint|null>(null),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState("");
+ const [open,setOpen]=useState(false),[source,setSource]=useState(""),[json,setJson]=useState(""),[preview,setPreview]=useState<ChallengeBlueprint|null>(null),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState(""),[analyzing,setAnalyzing]=useState(false);
+ const analysisRef=useRef<AbortController|null>(null);
+ useEffect(()=>()=>analysisRef.current?.abort(),[]);
+ async function analyzeWithAI(){
+  if(disabled||analysisRef.current||!source.trim()||source.length>20000)return;
+  const controller=new AbortController();analysisRef.current=controller;setAnalyzing(true);setReviewed(false);setPreview(null);setNotice("Analizando reglas…");
+  const timeout=window.setTimeout(()=>controller.abort(),120000);
+  try{
+   const session=await getVerifiedFeedSession();
+   if(!session.draftEditsEnabled||controller.signal.aborted)throw Error("Sesión no autorizada");
+   const result=validateBlueprint(await createAccountFeedBridge(session.getAccessToken).analyzeChallenge(source,controller.signal));
+   if(!controller.signal.aborted){setJson(JSON.stringify(result,null,2));setPreview(result);setNotice("Análisis listo. Revisá la estructura antes de crear el challenge.");}
+  }catch{if(!controller.signal.aborted)setNotice("No se pudo analizar. La IA puede no estar habilitada o el resultado no ser compatible. Podés usar la importación de JSON.");}
+  finally{window.clearTimeout(timeout);if(analysisRef.current===controller){analysisRef.current=null;setAnalyzing(false);if(controller.signal.aborted)setNotice("Análisis cancelado o tiempo de espera agotado.");}}
+ }
  async function copyPrompt(){try{await navigator.clipboard.writeText(blueprintPrompt+source);setNotice("Instrucciones copiadas. Pegalas en tu chat de IA y traé el JSON generado.");}catch{setNotice("No se pudo copiar. Seleccioná el texto de instrucciones manualmente.");}}
  function analyze(){setReviewed(false);try{setPreview(parseBlueprint(json));setNotice("");}catch(e){setPreview(null);setNotice(e instanceof Error?e.message:"Formato inválido.");}}
  async function submit(){if(!preview||!reviewed||disabled)return;try{await create({id:"custom-"+crypto.randomUUID(),blueprint:preview});setOpen(false);setSource("");setJson("");setPreview(null);setReviewed(false);setNotice("");}catch{}}
- return <details className="challenge-edit" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>+ Challenge Builder</summary><fieldset disabled={disabled}>
- <label>Reglas originales<textarea aria-label="Reglas originales del challenge" value={source} maxLength={40000} onChange={e=>setSource(e.target.value)} rows={7} placeholder="Pegá las reglas originales de MAL…"/></label>
- <small>La conexión directa con IA todavía no está configurada. Por ahora podés copiar las instrucciones y usar tu chat de IA. No se envían datos de tu cuenta.</small>
+ return <details className="challenge-edit" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>+ Challenge Builder</summary><fieldset disabled={disabled||analyzing}>
+ <label>Reglas originales<textarea aria-label="Reglas originales del challenge" value={source} maxLength={40000} onChange={e=>{setSource(e.target.value);setPreview(null);setJson("");setReviewed(false);}} rows={7} placeholder="Pegá las reglas originales de MAL…"/></label>
+ <small>Al analizar, solo las reglas pegadas se envían a Cloudflare Workers AI. El análisis puede consumir cuota. Máximo 20.000 caracteres por análisis. No incluyas información privada.</small>
+ <button type="button" disabled={!source.trim()||source.length>20000||analyzing} onClick={()=>void analyzeWithAI()}>{analyzing?"Analizando…":"✦ Analizar challenge"}</button>
+ <details><summary>Importar JSON o usar otra IA</summary>
  <button type="button" disabled={!source.trim()} onClick={()=>void copyPrompt()}>Copiar instrucciones para IA</button>
  <details><summary>Ver instrucciones</summary><textarea readOnly value={blueprintPrompt+source} rows={5}/></details>
  <label>JSON generado<textarea aria-label="JSON del challenge" value={json} maxLength={100000} onChange={e=>{setJson(e.target.value);setPreview(null);setReviewed(false);}} rows={6}/></label>
- <button type="button" disabled={!json.trim()} onClick={analyze}>Revisar estructura</button>
+ <button type="button" disabled={!json.trim()} onClick={analyze}>Revisar estructura</button></details>
  {notice&&<small role="status">{notice}</small>}
  {preview&&<section aria-label="Vista previa del challenge"><h3>{preview.name}</h3><p>{preview.description}</p><details><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{preview.rules}</p></details>
  {preview.groups.map(g=><details key={g.name}><summary>{g.name} · objetivo {g.target}/{g.criteria.length}</summary><ol>{g.criteria.map((k,i)=><li key={i}><strong>{k.title}</strong> · {k.validationMode}<p>{k.sourceText}</p>{k.manualInstructions&&<p>{k.manualInstructions}</p>}{k.automaticRule!==null&&<pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(k.automaticRule,null,2)}</pre>}</li>)}</ol></details>)}
