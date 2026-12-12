@@ -118,18 +118,23 @@ async function publish(ids){
          return report('Revisá el editor antes de continuar.')
        await chrome.storage.local.set({[id]:{at:Date.now(),attempted:true}})
        send.click()
-       const start=Date.now()
-       let last=-1
+       let start=Date.now(),confirmed=false,last=-1
        while(true){
+         if(!confirmed&&exists()){
+           confirmed=true
+           start=Date.now()
+           last=-1
+           await chrome.storage.local.set({[id]:{done:true}})
+         }
          const seconds=Math.floor((Date.now()-start)/1000)
          const error=form.querySelector('[role="alert"]')?.textContent
          if(error)return report(progress+' · Pausa. '+error)
-         if(exists()&&!field.value&&send.textContent==='Post'&&!form.querySelector('fieldset:disabled'))break
-         if(seconds>=120||!form.isConnected){
-           return report(progress+(exists()?' · Publicado, editor todavía ocupado.':' · Sin confirmación. Revisá Feed y borradores antes de continuar.'))
+         if(confirmed&&form.isConnected&&!field.value&&send.textContent==='Post'&&!form.querySelector('fieldset:disabled'))break
+         if(seconds>=240||!form.isConnected){
+           return report(progress+(confirmed?' · Publicado. Cuando el editor esté libre, pulsá Publicar todos para seguir con los pendientes.':' · Sin confirmación. Revisá Feed y borradores antes de continuar.'))
          }
          if(seconds!==last){
-           await report(progress+' · '+(exists()?'Publicado, finalizando':'Esperando confirmación')+' · '+seconds+' s')
+           await report(progress+' · '+(confirmed?'Publicado. Esperando que el editor quede libre':'Esperando confirmación')+' · '+seconds+' s')
            last=seconds
          }
          await sleep(500)
