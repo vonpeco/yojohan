@@ -184,31 +184,45 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
   const originalChallenge=challenges.find(item=>item.id===currentChallengeId);
   const challenge=useMemo(()=>originalChallenge?{...originalChallenge,categories:originalChallenge.categories.map(cat=>({...cat,criteria:cat.criteria.map(k=>({...k,anime:k.anime.map(a=>({...a,title:a.title==="MAL #"+a.id?recoveredAnime[a.id]?.title??a.title:a.title,posterUrl:a.posterUrl??recoveredAnime[a.id]?.posterUrl}))}))}))}:undefined,[originalChallenge,recoveredAnime]);
-  const missingIds=[...new Set((challenge?.categories??[]).flatMap(cat=>cat.criteria.flatMap(k=>k.anime.filter(a=>!recoveredAnime[a.id]&&(!a.posterUrl||a.title==="MAL #"+a.id)).map(a=>a.id))))].filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,100).join(",");
-  const [recovering,setRecovering]=useState(false);
+  const missingIds=[...new Set((challenge?.categories??[]).flatMap(cat=>cat.criteria.flatMap(k=>k.anime.filter(a=>!recoveredAnime[a.id]?.posterUrl&&(!a.posterUrl||a.title==="MAL #"+a.id)).map(a=>a.id))))].filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,100).join(",");
+  const [recovering,setRecovering]=useState(false),[recoveryNotice,setRecoveryNotice]=useState(""),[recoveryRetry,setRecoveryRetry]=useState(0);
   useEffect(()=>{
     if(section!=="challenges"||!missingIds){setRecovering(false);return;}
     const controller=new AbortController();
     setRecovering(true);
     void (async()=>{
       const found:Record<number,{title:string;posterUrl?:string}>={};
+      let failures=0;
+      setRecoveryNotice("");
       for(const id of missingIds.split(",").map(Number)){
         if(controller.signal.aborted)return;
-        try{
-          const r=await fetch("https://jikan.lucashdo.com/v1/anime/"+id,{signal:controller.signal});
-          if(!r.ok)continue;
-          const {data}=await r.json();
-          if(data?.malId!==id||typeof data.title!=="string"||!data.title.trim())continue;
-          let posterUrl:string|undefined;
-          try{const u=new URL(data.imageUrl);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password)posterUrl=u.href;}catch{}
-          found[id]={title:data.title,...(posterUrl?{posterUrl}:{})};
-        }catch{if(controller.signal.aborted)return;}
-        await new Promise(resolve=>setTimeout(resolve,400));
+        for(const base of ["https://jikan.lucashdo.com/v1/anime/","https://api.jikan.moe/v4/anime/"]){
+          if(controller.signal.aborted)return;
+          const timeout=new AbortController();
+          const abort=()=>timeout.abort();
+          controller.signal.addEventListener("abort",abort,{once:true});
+          const timer=setTimeout(abort,6000);
+          try{
+            const r=await fetch(base+id,{signal:timeout.signal});
+            if(!r.ok)continue;
+            const {data}=await r.json();
+            if((data?.malId??data?.mal_id)!==id||typeof data.title!=="string"||!data.title.trim())continue;
+            let posterUrl:string|undefined;
+            for(const cover of [data.imageUrl,data.images?.medium,data.images?.large,data.images?.jpg?.image_url,data.images?.jpg?.large_image_url]){
+              try{const u=new URL(cover);if(u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password){posterUrl=u.href;break;}}catch{}
+            }
+            if(posterUrl){found[id]={title:data.title,posterUrl};break;}
+            found[id]={title:data.title};
+          }catch{if(controller.signal.aborted)return;}
+          finally{clearTimeout(timer);controller.signal.removeEventListener("abort",abort);}
+        }
+        if(!found[id]?.posterUrl)failures++;
+        await new Promise(resolve=>setTimeout(resolve,1100));
       }
-      if(!controller.signal.aborted){setRecoveredAnime(old=>({...old,...found}));setRecovering(false);}
+      if(!controller.signal.aborted){setRecoveredAnime(old=>({...old,...found}));setRecoveryNotice(failures?failures+" portadas no disponibles en el catálogo.":"");setRecovering(false);}
     })();
     return()=>controller.abort();
-  },[section,currentChallengeId,missingIds]);
+  },[section,currentChallengeId,missingIds,recoveryRetry]);
 
   async function saveChallenge(operation:WorkspaceOperation,input:Record<string,unknown>){
     if(!account.snapshot||!accountChallenges||challengeWrite.current||challengeBlocked)throw Error("Edición no disponible");
@@ -277,7 +291,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     {section==="feed"?<><header className="public-section-heading public-feed-heading"><h2>Feed</h2></header>{!postId&&(account.snapshot?<AccountFeedComposer catalog={stackCatalog} onPublished={setPublication}/>:(!account.enabled||account.verified)&&composer?.(setPublication))}{postId&&<div className="feed-shell"><button type="button" className="feed-chip" onClick={()=>{const u=new URL(window.location.href);u.searchParams.delete("post");window.history.replaceState(null,"",u);setPostId("")}}>← Volver al Feed</button>{!(publication.feedPosts??[]).some(p=>p.visibility!=="private"&&p.draft!==true&&p.id===postId)&&<p className="feed-empty">Esta publicación no está disponible.</p>}</div>}<FeedTimeline streamlined likesApi={API} slug={slug} key={postId} posts={(publication.feedPosts??[]).filter(p=>p.visibility!=="private"&&p.draft!==true&&(!postId||p.id===postId))}/></>:section==="stacks"?<Stacks key={account.snapshot?"account":"visitor"} editable={!!account.snapshot} catalog={stackCatalog} completed={accountCompleted} api={API} slug={slug} accountStorage={account.snapshot?{stacks:account.snapshot.projection.workspace.stacks,save:async(id,value)=>{const result=await account.workspace.edit("stackOverride",{id,value,expectedRevision:account.snapshot!.revision});if(!result.ok)throw Error("Conflict");},refresh:async()=>{await account.workspace.refresh();}}:undefined}/>:section==="favorites"?<><header className="public-section-heading"><h2>Favorites by Year</h2></header><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:12}}>{(publication.favorites??[]).slice().sort((a,b)=>b.year-a.year).map(item=><article key={item.year} style={{minWidth:0}}><h3>{item.year}</h3>{(item.winnerId?item.anime.filter(a=>a.id===item.winnerId):item.anime).map(a=><a key={a.id} href={"https://myanimelist.net/anime/"+a.id} target="_blank" rel="noopener noreferrer" style={{display:"block"}}>{a.posterUrl&&<img src={a.posterUrl} alt="" loading="lazy" style={{width:"100%",aspectRatio:"2/3",objectFit:"cover",borderRadius:6}}/>}<span>{a.title}</span></a>)}{!item.winnerId&&<small>Pending winner</small>}</article>)}</div>{!publication.favorites?.length&&<p>No hay favoritos publicados todavía.</p>}</>:section==="seasonal"?<SeasonalPlanner key={account.snapshot?"account":"visitor"} accountStorage={account.snapshot?{selections:account.snapshot.projection.workspace.seasonalPlanner,save:async(id,value)=>{const result=await account.workspace.edit("seasonalOverride",{id,value,expectedRevision:account.snapshot!.revision});if(!result.ok)throw Error("Conflict");},refresh:async()=>{await account.workspace.refresh();}}:undefined}/>:section==="history"?<AnimeHistory/>:section==="statistics"?<MalStatistics/>:section==="schedule"?<Schedule publicView/>:section==="ask"?<AskPeco api={API} slug={slug}/>:<>
     <header className="public-section-heading"><div><h2>Challenges</h2><p lang="en">My watching challenges</p></div><Trophy size={22} aria-hidden="true"/></header>
 
-    {account.snapshot&&<div className="public-filters"><button type="button" disabled={challengeBusy} onClick={()=>{if(challengeWrite.current)return;challengeWrite.current=true;setChallengeBusy(true);void account.workspace.refresh().then(()=>{setChallengeBlocked(false);setChallengeNotice("Challenges actualizados.");}).catch(()=>setChallengeNotice("No se pudieron actualizar los challenges.")).finally(()=>{challengeWrite.current=false;setChallengeBusy(false);});}}>Actualizar challenges</button>{challenge?.editable&&<button type="button" disabled={challengeBusy||challengeBlocked||recovering} onClick={()=>void publishChallenge()}>Actualizar challenge público</button>}{recovering&&<small role="status">Recuperando títulos y portadas…</small>}<small>Solo se publican los cambios del challenge seleccionado. Las notas privadas se conservan en tu cuenta.</small></div>}
+    {account.snapshot&&<div className="public-filters"><button type="button" disabled={challengeBusy} onClick={()=>{if(challengeWrite.current)return;challengeWrite.current=true;setChallengeBusy(true);void account.workspace.refresh().then(()=>{setChallengeBlocked(false);setChallengeNotice("Challenges actualizados.");}).catch(()=>setChallengeNotice("No se pudieron actualizar los challenges.")).finally(()=>{challengeWrite.current=false;setChallengeBusy(false);});}}>Actualizar challenges</button>{challenge?.editable&&<button type="button" disabled={challengeBusy||challengeBlocked||recovering} onClick={()=>void publishChallenge()}>Actualizar challenge público</button>}{recovering&&<small role="status">Recuperando títulos y portadas…</small>}{recoveryNotice&&!recovering&&<><small role="status">{recoveryNotice}</small><button type="button" onClick={()=>setRecoveryRetry(v=>v+1)}>Reintentar portadas</button></>}<small>Solo se publican los cambios del challenge seleccionado. Las notas privadas se conservan en tu cuenta.</small></div>}
     {account.snapshot&&!accountChallenges&&<p role="alert">No se pudieron verificar los challenges de la cuenta. Se conserva la vista publicada.</p>}{challengeNotice&&account.snapshot&&<p role="status">{challengeNotice}</p>}
     {challenges.length > 1 && <nav className="public-challenge-tabs" aria-label="Challenges">
       {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
