@@ -18,6 +18,13 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
   return res;
  }
  return {
+  async manageFeed(expected:FeedPost,operation:"edit"|"pin"|"unpin"|"delete",text:string|undefined,signal:AbortSignal){
+   const b=await (await request({action:"feedManage",operation,expected,...(operation==="edit"?{text}:{})},signal)).json();
+   if(b.ok!==true||!Array.isArray(b.publication?.feedPosts)||!Array.isArray(b.publication?.challenges))throw Error("Operación no confirmada.");
+   const saved=b.publication.feedPosts.find((p:FeedPost)=>p.id===expected.id);
+   if(operation==="delete"?!!saved:!saved||(operation==="edit"?saved.text!==text:saved.pinned!==(operation==="pin")))throw Error("Cambio no confirmado.");
+   return b.publication;
+  },
   async readStack(id:string,signal?:AbortSignal){
    const b=await (await request({action:"stackRead",id},signal)).json();
    if(b.ok!==true||!(b.stack===null||b.stack?.id===id))throw Error("Stack público no confirmado.");
