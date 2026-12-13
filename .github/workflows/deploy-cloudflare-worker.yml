@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Replace Worker code only, verify configuration and public read
+      - name: Deploy Worker code, ensure AI binding and verify unchanged existing settings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -78,8 +78,25 @@ jobs:
           form.append("worker.js",new Blob([source],{type:"application/javascript+module"}),"worker.js");
           // Content-only endpoint: never submit bindings, secrets, migrations or runtime settings.
           await api("/content","PUT",form);
-          const after=configuration(await api("/settings"));
-          if(before!==after)throw Error("Worker settings changed unexpectedly. Inspect configuration before another deploy.");
+          const current=await api("/settings");
+          if(before!==configuration(current))throw Error("Worker settings changed unexpectedly. Inspect configuration before another deploy.");
           await smoke();
-          console.log("Worker code deployed; visible binding configuration unchanged; both public reads passed. No configuration values logged.");
+          // Explicitly authorized addition of one binding only. Inherit all existing
+          // bindings server-side, including secrets whose values are not readable.
+          const named=current.bindings.find(b=>b.name==="AI");
+          if(named&&named.type!=="ai")throw Error("AI binding name already in use; refusing to replace.");
+          if(current.bindings.some(b=>b.type==="ai"&&b.name!=="AI"))throw Error("Another Workers AI binding exists; refusing to replace.");
+          if(!named){
+            const latest=await api("/settings");
+            if(configuration(latest)!==configuration(current))throw Error("Settings changed concurrently; refusing to patch.");
+            const patch=new FormData();
+            patch.append("settings",new Blob([JSON.stringify({bindings:[...current.bindings.map(b=>({name:b.name,type:"inherit"})),{name:"AI",type:"ai"}]})],{type:"application/json"}));
+            await api("/settings","PATCH",patch);
+          }
+          const final=await api("/settings");
+          if(final.bindings.filter(b=>b.name==="AI"&&b.type==="ai").length!==1)throw Error("AI binding not confirmed.");
+          const withoutAI=s=>({...s,bindings:s.bindings.filter(b=>b.name!=="AI")});
+          if(configuration(withoutAI(current))!==configuration(withoutAI(final)))throw Error("Unexpected configuration change; inspect before another deploy.");
+          await smoke();
+          console.log("Worker code deployed; AI binding confirmed, other visible settings unchanged, public reads passed. No configuration values logged.");
           JS
