@@ -14,7 +14,13 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
   const token=await getToken();
   if(signal?.aborted)throw Error("Operación cancelada.");
   const res=await fetch(endpoint,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"omit",cache:"no-store",redirect:"error",signal});
-  if(!res.ok)throw Error("El Worker no confirmó la operación ("+res.status+").");
+  if(!res.ok){
+   if("action" in payload&&payload.action==="challengeAnalyze"&&res.status===422){
+    const error=await res.json().catch(()=>null);
+    if(error?.code==="CHALLENGE_LEVELS_MISSING")throw Error("La IA no conservó las divisiones Easy, Medium y Hard. No se generó un challenge incompleto.");
+   }
+   throw Error("El Worker no confirmó la operación ("+res.status+").");
+  }
   return res;
  }
  return {
