@@ -262,3 +262,23 @@ test("challenge AI analysis requires verified owner and an explicit binding, sen
  const malformed={...env,AI:{run:async()=>({response:"not json"})}};
  assert.equal((await worker.fetch(request(body),malformed)).status,502);
 });
+
+test("AI cannot silently flatten explicit Easy Medium Hard difficulty groups, but unrelated challenges stay flexible",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const source="[b]Easy[/b]: 1 anime\n[b]Medium[/b]: 2 anime\n[b]Hard[/b]: 3 anime\nChoose from the shared list.";
+ const criterion={title:"Watch a movie",sourceText:"Watch a movie",validationMode:"manual",automaticRule:null,manualInstructions:""};
+ const flat={version:1,name:"Test",kind:"permanent",description:"",rules:"",warnings:[],groups:[{name:"Movies",target:1,criteria:[criterion]}]};
+ const complete={...flat,groups:["Easy","Medium","Hard"].map((name,i)=>({name,target:i+1,criteria:Array.from({length:3},(_,j)=>({...criterion,title:"Criterion "+j}))}))};
+ let calls=0;
+ const env={...f.env,AI:{async run(model,input){calls++;assert.equal(input.messages[1].content,source);assert.match(input.messages[0].content,/All three named groups are required/);if(calls===2)assert.match(input.messages[0].content,/first extraction omitted/);return {response:calls===1?flat:complete};}}};
+ const send=(env,source)=>worker.fetch(request({action:"challengeAnalyze",source}),env);
+ const response=await send(env,source);assert.equal(response.status,200);assert.deepEqual((await response.json()).blueprint.groups.map(g=>[g.name,g.target]),[["Easy",1],["Medium",2],["Hard",3]]);assert.equal(calls,2);
+ let failures=0;
+ const failure=await send({...env,AI:{run:async()=>{failures++;return {response:flat}}}},source);
+ assert.equal(failure.status,422);assert.equal((await failure.json()).code,"CHALLENGE_LEVELS_MISSING");assert.equal(failures,2);
+ let other=0;
+ const unchanged=await send({...env,AI:{run:async(model,input)=>{other++;assert.doesNotMatch(input.messages[0].content,/All three named groups are required/);return {response:flat}}}},"Cinema challenge: watch a film.");
+ assert.equal(unchanged.status,200);assert.equal(other,1);
+ assert.equal(f.writes(),0);
+});
