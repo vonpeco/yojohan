@@ -94,7 +94,7 @@ function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unkno
    if(!session.draftEditsEnabled||controller.signal.aborted)throw Error("Sesión no autorizada");
    const result=validateBlueprint(await createAccountFeedBridge(session.getAccessToken).analyzeChallenge(source,controller.signal));
    if(!controller.signal.aborted){setJson(JSON.stringify(result,null,2));setPreview(result);setNotice("Análisis listo. Revisá la estructura antes de crear el challenge.");}
-  }catch{if(!controller.signal.aborted)setNotice("No se pudo analizar. La IA puede no estar habilitada o el resultado no ser compatible. Podés usar la importación de JSON.");}
+  }catch(error){if(!controller.signal.aborted)setNotice(error instanceof Error&&error.message.startsWith("La IA no conservó")?error.message+" Podés volver a analizar o revisar un JSON.":"No se pudo analizar. La IA puede no estar habilitada o el resultado no ser compatible. Podés usar la importación de JSON.");}
   finally{window.clearTimeout(timeout);if(analysisRef.current===controller){analysisRef.current=null;setAnalyzing(false);if(controller.signal.aborted)setNotice("Análisis cancelado o tiempo de espera agotado.");}}
  }
  async function copyPrompt(){try{await navigator.clipboard.writeText(blueprintPrompt+source);setNotice("Instrucciones copiadas. Pegalas en tu chat de IA y traé el JSON generado.");}catch{setNotice("No se pudo copiar. Seleccioná el texto de instrucciones manualmente.");}}
