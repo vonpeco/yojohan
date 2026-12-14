@@ -682,6 +682,24 @@ async function handleAccountBridge(request,env,url,origin){
   }
   return json({error:"La publicación cambió mientras se guardaba."},409,origin);
  }
+ if(b?.action==="challengeReorder"){
+  const validIds=ids=>Array.isArray(ids)&&ids.length<=200&&ids.every(id=>typeof id==="string"&&id.length>0&&id.length<=200)&&new Set(ids).size===ids.length;
+  if(!exactBridge(b,["action","expected","ids"])||!validIds(b.expected)||!validIds(b.ids)||b.ids.length!==b.expected.length||!b.ids.every(id=>b.expected.includes(id)))return json({error:"Orden de challenges inválido."},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),challenges=publication.challenges;
+   if(!Array.isArray(challenges)||!validIds(challenges.map(c=>c?.id)))return unavailable("PUBLIC_CHALLENGES_FORMAT");
+   const currentIds=challenges.map(c=>c.id);
+   if(JSON.stringify(currentIds)===JSON.stringify(b.ids))return json({ok:true,publication},200,origin);
+   if(JSON.stringify(currentIds)!==JSON.stringify(b.expected))return json({error:"El orden público cambió. Actualizá antes de reintentar."},409,origin);
+   const byId=new Map(challenges.map(c=>[c.id,c]));
+   publication.challenges=b.ids.map(id=>byId.get(id));publication.updatedAt=new Date().toISOString();
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(JSON.stringify(publication),publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="challengeUnpublish"){
   if(!exactBridge(b,["action","expected"])||typeof b.expected?.id!=="string"||!b.expected.id||b.expected.id.length>200)return json({error:"Challenge inválido"},400,origin);
   for(let attempt=0;attempt<4;attempt++){
