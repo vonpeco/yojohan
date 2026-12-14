@@ -337,10 +337,12 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const tabs = nineties ? Object.keys(targets) : [...new Set((challenge?.categories ?? []).map(c => categoryParts(c.name).tab))];
   const currentTab = tabs.includes(selectedCategory) ? selectedCategory : tabs[0];
   const visibleCriteria = criteria.filter(item => categoryParts(item.categoryName).tab===currentTab && (selectedDifficulty === "all" || (selectedDifficulty === "pending_validation" ? item.status !== "completed" : item.status === selectedDifficulty)));
-  const scoped = nineties ? criteria.filter(c=>categoryParts(c.categoryName).tab===currentTab) : criteria;
-  const target = nineties ? targets[currentTab] ?? 0 : dynamic?(challenge?.categories??[]).reduce((n,c)=>n+(c.target??c.criteria.length),0):scoped.length;
+  // Dynamic groups can be alternatives or cumulative. Show the selected group's
+  // own goal, never imply that a sum of all group targets is a completion rule.
+  const scoped = nineties || dynamic ? criteria.filter(c=>categoryParts(c.categoryName).tab===currentTab) : criteria;
+  const target = nineties ? targets[currentTab] ?? 0 : dynamic?(challenge?.categories.find(c=>c.name===currentTab)?.target??scoped.length):scoped.length;
   const unselected = Math.max(0,target-scoped.length);
-  const completed = dynamic?(challenge?.categories??[]).reduce((n,c)=>n+Math.min(c.target??c.criteria.length,c.criteria.filter(k=>k.status==="completed").length),0):scoped.filter(item => item.status === "completed").length;
+  const completed = scoped.filter(item => item.status === "completed").length;
   const started = scoped.filter(item => item.status === "in_progress").length;
   const pending = scoped.filter(item => item.status === "pending_validation").length;
   const assigned = scoped.reduce((total, item) => total + item.anime.length, 0);
@@ -380,14 +382,14 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         {challenge.year && <span className="public-year">{challenge.year}</span>}
       </section>
 
-      {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de objetivos por categoría. Las condiciones globales requieren revisión manual.</small>}
+      {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de la categoría seleccionada. No se suman objetivos de categorías; las condiciones globales requieren revisión manual.</small>}
       {challenge.editable&&accountChallenges&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
       <section className="public-stats" aria-label="Challenge progress">
-        <article className="public-stat public-stat-featured"><span className="public-stat-label">PROGRESS</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
+        <article className="public-stat public-stat-featured"><span className="public-stat-label">{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>
         <article className="public-stat"><span className="public-stat-label">COMPLETED</span><strong>{completed}</strong><small>finished</small></article>
         <article className="public-stat"><span className="public-stat-label">IN PROGRESS</span><strong>{started + pending}</strong><small>{pending} pending validation</small></article>
-        <article className="public-stat"><span className="public-stat-label">ANIME ASSIGNED</span><strong>{assigned}</strong><small>in this challenge</small></article>
+        <article className="public-stat"><span className="public-stat-label">ANIME ASSIGNED</span><strong>{assigned}</strong><small>{dynamic ? "in this category" : "in this challenge"}</small></article>
       </section>
 
       {tabs.length>1&&<nav className="public-challenge-tabs" aria-label="Categorías">{tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return <button key={tab} type="button" aria-pressed={currentTab===tab} className={currentTab===tab?"active":""} onClick={()=>setSelectedCategory(tab)}>{nineties?tab.toUpperCase():tab} · {items.filter(c=>c.status==="completed").length}/{nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length}</button>})}</nav>}
