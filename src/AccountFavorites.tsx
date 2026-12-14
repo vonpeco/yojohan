@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import FavoritesByYear,{type Favorites,type FavoriteYear} from "./FavoritesByYear";
+import FavoritesByYear,{type Favorites} from "./FavoritesByYear";
 import {useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
 import {createAccountFeedBridge} from "./accountFeedBridge";
 import type {Publication} from "./PublicPage";
