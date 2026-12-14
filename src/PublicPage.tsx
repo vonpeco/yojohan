@@ -10,7 +10,8 @@ import {projectOriginalChallenges,type CriterionEdit} from "../account-sync/dest
 import type {WorkspaceOperation} from "../account-sync/destination/session-lifecycle.mjs";
 import Stacks from "./Stacks";
 import { Layers as StacksIcon } from "lucide-react";
-import { CalendarHeart, Trophy } from "lucide-react";
+import { CalendarHeart, Trophy, ChevronLeft, ChevronRight, Target, Grid2X2, CircleCheck, ChartNoAxesColumnIncreasing, Layers, CircleDashed, Tv, Hammer, GalleryVerticalEnd, Waypoints, ListChecks } from "lucide-react";
+import {challengeHeroArt} from "./challengeHeroArt";
 import { FeedIcon, ChallengesIcon, ScheduleIcon, SeasonalIcon, AskIcon, StatisticsIcon, HistoryIcon } from "./NavigationIcons";
 import { Brand, BRAND_TAGLINE } from "./Brand";
 import AskPeco from "./AskPeco";
@@ -24,6 +25,32 @@ import AnimeHistory from "./AnimeHistory";
 import SeasonalPlanner from "./SeasonalPlanner";
 import avatar from "../avatar.png";
 
+type CategoryChoice={id:string;label:string;completed:number;target:number};
+function CategoryPills({items,selected,onSelect}:{items:CategoryChoice[];selected:string|undefined;onSelect:(id:string)=>void}){
+ const rail=useRef<HTMLDivElement>(null);
+ const [edges,setEdges]=useState({left:false,right:false});
+ useEffect(()=>{
+  const el=rail.current;if(!el)return;
+  const measure=()=>setEdges({left:el.scrollLeft>2,right:el.scrollLeft+el.clientWidth<el.scrollWidth-2});
+  const observer=new ResizeObserver(measure);observer.observe(el);for(const child of Array.from(el.children))observer.observe(child);
+  el.addEventListener("scroll",measure,{passive:true});measure();
+  return()=>{observer.disconnect();el.removeEventListener("scroll",measure);};
+ },[items.length,selected]);
+ useEffect(()=>{
+  const el=rail.current,active=el?.querySelector<HTMLElement>('[aria-pressed="true"]');if(!el||!active)return;
+  const left=active.offsetLeft,right=left+active.offsetWidth;
+  if(left<el.scrollLeft||right>el.scrollLeft+el.clientWidth)el.scrollTo({left:Math.max(0,left-(el.clientWidth-active.offsetWidth)/2),behavior:"instant"});
+ },[selected,items.length]);
+ function move(direction:number){const el=rail.current;if(el)el.scrollBy({left:direction*Math.max(120,el.clientWidth*.75),behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});}
+ return <nav className="challenge-category-nav" aria-label="Categorías">
+  <button className="challenge-rail-arrow" type="button" aria-label="Categorías anteriores" disabled={!edges.left} onClick={()=>move(-1)}><ChevronLeft size={17} aria-hidden="true"/></button>
+  <div className="challenge-category-rail" ref={rail}>{items.map(item=>{
+   const name=item.label.toLowerCase(),Icon=name.includes("dart")?Target:name.includes("bingo")?Grid2X2:name.includes("plinko")?Waypoints:name.includes("whack")?Hammer:name.includes("tarot")?GalleryVerticalEnd:ListChecks;
+   return <button key={item.id} type="button" aria-pressed={selected===item.id} className={selected===item.id?"active":""} onClick={()=>onSelect(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span><small>{item.completed}/{item.target}</small></button>;
+  })}</div>
+  <button className="challenge-rail-arrow" type="button" aria-label="Más categorías" disabled={!edges.right} onClick={()=>move(1)}><ChevronRight size={17} aria-hidden="true"/></button>
+ </nav>;
+}
 type PublicAnime = { id: number; title: string; posterUrl?: string };
 type PublicCriterion = {
   id: string;
@@ -420,25 +447,25 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
     </nav>}
 
-    {challenge && <>
-      <section className="public-challenge-heading">
-        <div><p className="public-section-kicker">CURRENT CHALLENGE</p><h2>{challenge.name}</h2>{challenge.description && <p className="public-challenge-description">{challenge.description}</p>}</div>
-        {challenge.year && <span className="public-year">{challenge.year}</span>}
+    {challenge && <div className="challenge-visual">
+      <section className="public-challenge-heading challenge-hero-heading">
+        <img className="challenge-hero-art" src={challengeHeroArt} alt="" aria-hidden="true"/>
+        <div className="challenge-hero-copy"><p className="public-section-kicker">CURRENT CHALLENGE</p><div className="challenge-hero-title"><h2>{challenge.name}</h2>{challenge.year && <span className="public-year">{challenge.year}</span>}</div>{challenge.description && <p className="public-challenge-description">{challenge.description}</p>}</div>
       </section>
 
       {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de la categoría seleccionada. No se suman objetivos de categorías; las condiciones globales requieren revisión manual.</small>}
       {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} rules={challenge.rules??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
       <section className="public-stats" aria-label="Challenge progress">
-        <article className="public-stat public-stat-featured"><span className="public-stat-label">{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
-        <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>
-        <article className="public-stat"><span className="public-stat-label">COMPLETED</span><strong>{completed}</strong><small>finished</small></article>
-        <article className="public-stat"><span className="public-stat-label">IN PROGRESS</span><strong>{started + pending}</strong><small>{pending} pending validation</small></article>
-        <article className="public-stat"><span className="public-stat-label">ANIME ASSIGNED</span><strong>{assigned}</strong><small>{dynamic ? "in this category" : "in this challenge"}</small></article>
+        <article className="public-stat public-stat-featured"><span className="public-stat-label"><ChartNoAxesColumnIncreasing size={15} aria-hidden="true"/>{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
+        <article className="public-stat"><span className="public-stat-label"><Layers size={15} aria-hidden="true"/>CRITERIA</span><strong>{target}</strong><small>total</small></article>
+        <article className="public-stat"><span className="public-stat-label"><CircleCheck size={15} aria-hidden="true"/>COMPLETED</span><strong>{completed}</strong><small>finished</small></article>
+        <article className="public-stat"><span className="public-stat-label"><CircleDashed size={15} aria-hidden="true"/>IN PROGRESS</span><strong>{started + pending}</strong><small>{pending} pending validation</small></article>
+        <article className="public-stat"><span className="public-stat-label"><Tv size={15} aria-hidden="true"/>ANIME ASSIGNED</span><strong>{assigned}</strong><small>{dynamic ? "in this category" : "in this challenge"}</small></article>
       </section>
 
-      {tabs.length>1&&<nav className="public-challenge-tabs" aria-label="Categorías">{tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return <button key={tab} type="button" aria-pressed={currentTab===tab} className={currentTab===tab?"active":""} onClick={()=>setSelectedCategory(tab)}>{nineties?tab.toUpperCase():tab} · {items.filter(c=>c.status==="completed").length}/{nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length}</button>})}</nav>}
+      {tabs.length>1&&<CategoryPills key={challenge.id} selected={currentTab} onSelect={setSelectedCategory} items={tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return {id:tab,label:nineties?tab.toUpperCase():tab,completed:items.filter(c=>c.status==="completed").length,target:nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length};})}/>}
       <div className="public-list-heading"><div><p className="public-section-kicker">THE LINEUP</p></div><span>{visibleCriteria.length+optionalCatalogue.length} SHOWN</span></div>
-      <div className="public-filters" aria-label="Filtrar estado">
+      <div className="public-filters challenge-state-filters" aria-label="Filtrar estado">
         {[["all", "Todas"], ["not_started", "Sin empezar"], ["in_progress", "Empezadas"], ["completed", "Finalizadas"], ["pending_validation", "Pendientes"]].map(([value, label]) =>
           <button key={value} type="button" aria-pressed={selectedDifficulty === value} className={selectedDifficulty === value ? "active" : ""} onClick={() => setSelectedDifficulty(value)}>{label}</button>
         )}
@@ -471,7 +498,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       {optionalCatalogue.length>0&&<section className="public-category"><div className="public-category-heading"><h3>Consignas todavía no seleccionadas</h3><span>{optionalCatalogue.length} DISPONIBLES</span></div><p className="public-unassigned">{unselected>0?`Quedan ${unselected} lugares para elegir en ${currentTab}.`:"El cupo de esta dificultad ya está cubierto. Estas son opciones del catálogo, no requisitos pendientes."}</p><div className="public-grid">{optionalCatalogue.map(item=><article className="public-item" key={item.id}><div className="public-poster"><div className="public-no-poster">NO IMAGE</div></div><div className="public-item-content"><p className="public-criterion-number"><span>{String(item.id).padStart(2,"0")}</span> {item.title}</p><span className="public-status not_started"><i/>Sin seleccionar</span>{"detail" in item&&item.detail&&<p className="public-unassigned">{item.detail}</p>}</div></article>)}</div></section>}
       {nineties && unselected>0 && selectedDifficulty==="all" && <p className="public-empty">{unselected} consignas todavía por seleccionar.</p>}
       {!visibleCriteria.length&&!optionalCatalogue.length && !(nineties && unselected>0 && selectedDifficulty==="all") && <p className="public-empty">No hay consignas para este estado.</p>}
-    </>}
+    </div>}
     </>}
     </div></div>
     <footer className="public-footer"><span>yojohan. · <span lang="ja">四畳半</span></span><span>Actualizado {publication.updatedAt ? new Date(publication.updatedAt).toLocaleDateString("es-AR") : "recientemente"}</span></footer>
