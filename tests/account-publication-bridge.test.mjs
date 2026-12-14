@@ -311,3 +311,22 @@ test("unpublish requires verified owner, rejects stale copies and preserves unre
  assert.deepEqual(f.read().feedPosts,before.feedPosts);
  assert.deepEqual(f.read().favorites,before.favorites);
 });
+
+
+test("challenge reorder is owner-only, preserves full records and rejects invalid or stale orders",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const value={id:"custom-11111111-1111-4111-8111-111111111111",name:"New",description:"",categories:[{id:"custom-11111111-1111-4111-8111-111111111111-g-1",name:"Main",target:1,criteria:[{id:"custom-11111111-1111-4111-8111-111111111111-c-1",order:1,title:"Watch",status:"not_started",anime:[]}]}]};
+ assert.equal((await worker.fetch(request({action:"challengeCreate",value}),f.env)).status,200);
+ const before=f.read(),expected=before.challenges.map(c=>c.id),ids=[...expected].reverse(),body={action:"challengeReorder",expected,ids};
+ assert.equal((await worker.fetch(request(body,{authorization:""}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({...body,ids:[expected[0],expected[0]]}),f.env)).status,400);
+ assert.equal((await worker.fetch(request({...body,expected:[expected[0]],ids:[expected[0]]}),f.env)).status,409);
+ assert.equal((await worker.fetch(request(body),f.env)).status,200);
+ assert.deepEqual(f.read().challenges,[...before.challenges].reverse());
+ assert.deepEqual(f.read().feedPosts,before.feedPosts);
+ assert.deepEqual(f.read().favorites,before.favorites);
+ const writes=f.writes();
+ assert.equal((await worker.fetch(request(body),f.env)).status,200);
+ assert.equal(f.writes(),writes);
+});

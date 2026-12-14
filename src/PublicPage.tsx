@@ -1,4 +1,6 @@
 import SharedTweet from "./SharedTweet";
+import {NINETIES_CRITERIA} from "./ninetyCriteria";
+import {remainingCatalogue,orderedPublicIds,matchesCriterionFilter} from "./challengeLineup.mjs";
 import ResponsiveNavigation from "./ResponsiveNavigation";
 import {loadChallengeAnimeCache,storeChallengeAnimeCache} from "./challengeAnimeCache.mjs";
 import {GoogleAccountButton,useGoogleAccount,getVerifiedFeedSession} from "./GoogleAccount";
@@ -315,6 +317,19 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   }
   const challengePublishController=useRef<AbortController|null>(null);
   useEffect(()=>()=>challengePublishController.current?.abort(),[account.verified,!!account.snapshot,slug]);
+  const currentPublicOrder=publication?.challenges.map(c=>c.id)??[];
+  const desiredPublicOrder=orderedPublicIds(accountChallenges?.order??[],currentPublicOrder);
+  const orderMismatch=JSON.stringify(currentPublicOrder)!==JSON.stringify(desiredPublicOrder);
+  async function syncPublicOrder(){
+    if(!account.snapshot||!account.verified||!accountChallenges||!publication||!orderMismatch||challengeWrite.current||challengeBlocked)return;
+    const controller=new AbortController();challengePublishController.current=controller;challengeWrite.current=true;setChallengeBusy(true);
+    try{
+      const session=await getVerifiedFeedSession();if(!session.draftEditsEnabled||controller.signal.aborted)throw Error("Sesión no autorizada");
+      const next=await createAccountFeedBridge(session.getAccessToken).reorderChallenges(currentPublicOrder,desiredPublicOrder,controller.signal);
+      if(!controller.signal.aborted){setPublication(next);setChallengeNotice("Orden público sincronizado con tu cuenta.");}
+    }catch{if(!controller.signal.aborted)setChallengeNotice("No se confirmó el orden público. Actualizá y reintentá.");}
+    finally{challengeWrite.current=false;setChallengeBusy(false);challengePublishController.current=null;}
+  }
   async function unpublishChallenge(id:string){
     if(!account.snapshot||!account.verified||!accountChallenges||!publication||challengeWrite.current||challengeBlocked)return;
     const expected=publication.challenges.find(c=>c.id===id);
@@ -338,8 +353,13 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       const patch={id:challenge.id,name:challenge.name,categories:challenge.categories.map(cat=>({id:cat.id,criteria:cat.criteria.map(k=>({id:k.id,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
       const bridge=createAccountFeedBridge(session.getAccessToken);
       const value={id:challenge.id,name:challenge.name,description:challenge.description??"",...(challenge.year!==undefined?{year:challenge.year}:{}),categories:challenge.categories.map(cat=>({id:cat.id,name:cat.name,...(cat.target!==undefined?{target:cat.target}:{}),criteria:cat.criteria.map(k=>({id:k.id,order:k.order,title:k.title,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
-      const next=expected?await bridge.publishChallenge(expected,patch,controller.signal):await bridge.createChallenge(value,controller.signal);
+      const next:Publication=expected?await bridge.publishChallenge(expected,patch,controller.signal):await bridge.createChallenge(value,controller.signal);
       if(!controller.signal.aborted){setPublication(next);setChallengeNotice(expected?"Challenge público actualizado.":"Challenge publicado.");}
+      const ids=next.challenges.map(c=>c.id),desired=orderedPublicIds(accountChallenges?.order??[],ids);
+      if(!controller.signal.aborted&&JSON.stringify(ids)!==JSON.stringify(desired)){
+        try{const ordered=await bridge.reorderChallenges(ids,desired,controller.signal);if(!controller.signal.aborted)setPublication(ordered);}
+        catch{if(!controller.signal.aborted)setChallengeNotice("Challenge publicado. Falta sincronizar el orden público.");}
+      }
     }catch{if(!controller.signal.aborted)setChallengeNotice("No se confirmó la publicación. Tus cambios privados se conservaron. Recargá la página antes de reintentar.");}
     finally{challengeWrite.current=false;setChallengeBusy(false);challengePublishController.current=null;}
   }
@@ -357,12 +377,13 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const targets: Record<string, number> = {Easy:15, Medium:25, Hard:35};
   const tabs = nineties ? Object.keys(targets) : [...new Set((challenge?.categories ?? []).map(c => categoryParts(c.name).tab))];
   const currentTab = tabs.includes(selectedCategory) ? selectedCategory : tabs[0];
-  const visibleCriteria = criteria.filter(item => categoryParts(item.categoryName).tab===currentTab && (selectedDifficulty === "all" || (selectedDifficulty === "pending_validation" ? item.status !== "completed" : item.status === selectedDifficulty)));
+  const visibleCriteria = criteria.filter(item => categoryParts(item.categoryName).tab===currentTab && matchesCriterionFilter(item.status,selectedDifficulty));
   // Dynamic groups can be alternatives or cumulative. Show the selected group's
   // own goal, never imply that a sum of all group targets is a completion rule.
   const scoped = nineties || dynamic ? criteria.filter(c=>categoryParts(c.categoryName).tab===currentTab) : criteria;
   const target = nineties ? targets[currentTab] ?? 0 : dynamic?(challenge?.categories.find(c=>c.name===currentTab)?.target??scoped.length):scoped.length;
   const unselected = Math.max(0,target-scoped.length);
+  const optionalCatalogue=nineties&&(selectedDifficulty==="pending_validation"||selectedDifficulty==="not_started")?remainingCatalogue(NINETIES_CRITERIA,scoped):[];
   const completed = scoped.filter(item => item.status === "completed").length;
   const started = scoped.filter(item => item.status === "in_progress").length;
   const pending = scoped.filter(item => item.status === "pending_validation").length;
@@ -393,6 +414,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     {account.snapshot&&<div className="public-filters"><button type="button" disabled={challengeBusy} onClick={()=>{if(challengeWrite.current)return;challengeWrite.current=true;setChallengeBusy(true);void account.workspace.refresh().then(()=>{setChallengeBlocked(false);setChallengeNotice("Challenges actualizados.");}).catch(()=>setChallengeNotice("No se pudieron actualizar los challenges.")).finally(()=>{challengeWrite.current=false;setChallengeBusy(false);});}}>Actualizar challenges</button>{challenge?.editable&&<button type="button" disabled={challengeBusy||challengeBlocked||recovering} onClick={()=>void publishChallenge()}>{publication.challenges.some(c=>c.id===challenge.id)?"Actualizar challenge público":"Publicar challenge"}</button>}{recovering&&<small role="status">Recuperando títulos y portadas…</small>}{recoveryNotice&&!recovering&&<><small role="status">{recoveryNotice}</small><button type="button" onClick={()=>setRecoveryRetry(v=>v+1)}>Reintentar portadas</button></>}<small>Solo se publican los cambios del challenge seleccionado. Las notas privadas se conservan en tu cuenta.</small></div>}
     {account.verified&&account.snapshot&&accountChallenges&&<NewChallengeEditor disabled={challengeBusy||challengeBlocked} create={async input=>{await saveChallenge("createChallenge",input);setSelectedChallenge(String(input.id));setSelectedCategory("");setSelectedDifficulty("all");}}/>}
     {account.snapshot&&!accountChallenges&&<p role="alert">No se pudieron verificar los challenges de la cuenta. Se conserva la vista publicada.</p>}{challengeNotice&&account.snapshot&&<p role="status">{challengeNotice}</p>}
+    {account.verified&&accountChallenges&&orderMismatch&&<div className="public-filters"><button type="button" disabled={challengeBusy||challengeBlocked} onClick={()=>void syncPublicOrder()}>Sincronizar orden público</button><small>Usa el orden de edición, sin publicar challenges privados ni modificar sus datos.</small></div>}
     {account.verified&&accountChallenges&&archivedChallenges.length>0&&<details className="challenge-edit"><summary>Challenges eliminados ({archivedChallenges.length})</summary>{archivedChallenges.map(r=><div key={r.id}><strong>{String(r.payload.name??r.id)}</strong> <button type="button" disabled={challengeBusy||challengeBlocked} onClick={()=>void saveChallenge("challengeManagement",{id:r.id,archived:false}).then(()=>setSelectedChallenge(r.id)).catch(()=>{})}>Restaurar</button>{publication.challenges.some(c=>c.id===r.id)&&<button type="button" disabled={challengeBusy||challengeBlocked} onClick={()=>void unpublishChallenge(r.id)}>Retirar de la página pública</button>}</div>)}</details>}
     {challenges.length > 1 && <nav className="public-challenge-tabs" aria-label="Challenges">
       {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
@@ -415,7 +437,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       </section>
 
       {tabs.length>1&&<nav className="public-challenge-tabs" aria-label="Categorías">{tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return <button key={tab} type="button" aria-pressed={currentTab===tab} className={currentTab===tab?"active":""} onClick={()=>setSelectedCategory(tab)}>{nineties?tab.toUpperCase():tab} · {items.filter(c=>c.status==="completed").length}/{nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length}</button>})}</nav>}
-      <div className="public-list-heading"><div><p className="public-section-kicker">THE LINEUP</p></div><span>{visibleCriteria.length} SHOWN</span></div>
+      <div className="public-list-heading"><div><p className="public-section-kicker">THE LINEUP</p></div><span>{visibleCriteria.length+optionalCatalogue.length} SHOWN</span></div>
       <div className="public-filters" aria-label="Filtrar estado">
         {[["all", "Todas"], ["not_started", "Sin empezar"], ["in_progress", "Empezadas"], ["completed", "Finalizadas"], ["pending_validation", "Pendientes"]].map(([value, label]) =>
           <button key={value} type="button" aria-pressed={selectedDifficulty === value} className={selectedDifficulty === value ? "active" : ""} onClick={() => setSelectedDifficulty(value)}>{label}</button>
@@ -446,8 +468,9 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
           </div>
         </section>;
       })}
-      {nineties && unselected>0 && (selectedDifficulty==="all" || selectedDifficulty==="pending_validation") && <p className="public-empty">{unselected} consignas todavía por seleccionar.</p>}
-      {!visibleCriteria.length && !(nineties && unselected>0 && (selectedDifficulty==="all" || selectedDifficulty==="pending_validation")) && <p className="public-empty">No hay consignas para este estado.</p>}
+      {optionalCatalogue.length>0&&<section className="public-category"><div className="public-category-heading"><h3>Consignas todavía no seleccionadas</h3><span>{optionalCatalogue.length} DISPONIBLES</span></div><p className="public-unassigned">{unselected>0?`Quedan ${unselected} lugares para elegir en ${currentTab}.`:"El cupo de esta dificultad ya está cubierto. Estas son opciones del catálogo, no requisitos pendientes."}</p><div className="public-grid">{optionalCatalogue.map(item=><article className="public-item" key={item.id}><div className="public-poster"><div className="public-no-poster">NO IMAGE</div></div><div className="public-item-content"><p className="public-criterion-number"><span>{String(item.id).padStart(2,"0")}</span> {item.title}</p><span className="public-status not_started"><i/>Sin seleccionar</span>{"detail" in item&&item.detail&&<p className="public-unassigned">{item.detail}</p>}</div></article>)}</div></section>}
+      {nineties && unselected>0 && selectedDifficulty==="all" && <p className="public-empty">{unselected} consignas todavía por seleccionar.</p>}
+      {!visibleCriteria.length&&!optionalCatalogue.length && !(nineties && unselected>0 && selectedDifficulty==="all") && <p className="public-empty">No hay consignas para este estado.</p>}
     </>}
     </>}
     </div></div>
