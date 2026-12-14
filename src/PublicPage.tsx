@@ -1,6 +1,6 @@
 import SharedTweet from "./SharedTweet";
 import AccountFavorites from "./AccountFavorites";
-import {routeInfo,sectionFromLocation,sectionAddress,type PublicSection} from "./sectionRoutes.mjs";
+import {routeInfo,sectionFromLocation,sectionAddress,sectionPaths,type PublicSection} from "./sectionRoutes.mjs";
 import {NINETIES_CRITERIA} from "./ninetyCriteria";
 import {remainingCatalogue,orderedPublicIds,matchesCriterionFilter} from "./challengeLineup.mjs";
 import ResponsiveNavigation from "./ResponsiveNavigation";
@@ -223,7 +223,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const [postId,setPostId]=useState(()=>new URLSearchParams(window.location.search).get("post")||"");
   const [section,setSection]=useState<PublicSection>(()=>sectionFromLocation(window.location.pathname,import.meta.env.BASE_URL,window.location.search));
   useEffect(()=>{const onPop=()=>{setSection(sectionFromLocation(window.location.pathname,import.meta.env.BASE_URL,window.location.search));setPostId(new URLSearchParams(window.location.search).get("post")||"");};window.addEventListener("popstate",onPop);return()=>window.removeEventListener("popstate",onPop);},[]);
-  function navigateSection(id:PublicSection){const u=new URL(window.location.href);u.pathname=sectionAddress(import.meta.env.BASE_URL,slug,id);if(id!=="feed"){u.searchParams.delete("post");setPostId("");}if(id!=="stacks"){u.searchParams.delete("stack");u.searchParams.delete("stacks");}if(u.href!==window.location.href)window.history.pushState(null,"",u);setSection(id);}
+  function navigateSection(id:PublicSection){const u=new URL(window.location.href);u.pathname=sectionAddress(import.meta.env.BASE_URL,slug,id);if(slug!=="vonpeco-challenges")u.searchParams.set("section",sectionPaths[id]);else u.searchParams.delete("section");if(id!=="feed"){u.searchParams.delete("post");setPostId("");}if(id!=="stacks"){u.searchParams.delete("stack");u.searchParams.delete("stacks");}if(u.href!==window.location.href)window.history.pushState(null,"",u);setSection(id);}
   const [feedManageBusy,setFeedManageBusy]=useState(false),[feedManageNotice,setFeedManageNotice]=useState(""),[feedManageEnabled,setFeedManageEnabled]=useState(false);
   const feedManageRef=useRef<AbortController|null>(null);
   useEffect(()=>{
