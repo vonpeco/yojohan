@@ -276,6 +276,15 @@ test("challenge AI preserves each explicitly declared difficulty and exact targe
  const success=await send();assert.equal(success.status,200);
  assert.deepEqual((await success.json()).blueprint.groups.map(g=>[g.name,g.target,g.criteria.length]),[["Easy",15,51],["Medium",25,51],["Hard",35,51]]);
  const originalOutput=output;
+ output={...originalOutput,sharedCriteria:criteria,groups:groups.map(g=>({name:g.name,target:g.target,usesSharedCriteria:true,manualInstructions:g.name==="Easy"?"Earlier watches permitted":""}))};
+ const compact=await send();assert.equal(compact.status,200);
+ const expanded=(await compact.json()).blueprint;
+ assert.equal(Object.hasOwn(expanded,"sharedCriteria"),false);
+ assert.deepEqual(expanded.groups.map(g=>[g.name,g.target,g.criteria.length]),[["Easy",15,51],["Medium",25,51],["Hard",35,51]]);
+ assert.equal(expanded.groups[0].criteria[0].manualInstructions,"Earlier watches permitted");
+ assert.equal(expanded.groups[1].criteria[0].manualInstructions,"");
+ output={...output,sharedCriteria:criteria.slice(0,50)};
+ assert.equal((await send()).status,422);
  output={...originalOutput,groups:[groups[0]]};
  assert.equal((await send()).status,422);
  output={...originalOutput,groups:[groups[0],{...groups[1],target:24},groups[2]]};
