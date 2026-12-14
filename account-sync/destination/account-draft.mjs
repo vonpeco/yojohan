@@ -258,9 +258,10 @@ export function projectDraft(state){
  if(!Array.isArray(management)||management.length>200||Object.hasOwn(payload,"challengeManagement")&&payload.challengeManagement===null)throw Error("Invalid challenge management");
  const managed=new Set();
  for(const edit of management){
-  if(!exact(edit,["id",...["description","archived"].filter(k=>Object.hasOwn(edit,k))])||!byId.has(edit.id)||managed.has(edit.id)||Object.hasOwn(edit,"description")&&!validDescription(edit.description)||Object.hasOwn(edit,"archived")&&typeof edit.archived!=="boolean")throw Error("Invalid challenge management");
+  if(!exact(edit,["id",...["name","description","archived"].filter(k=>Object.hasOwn(edit,k))])||!byId.has(edit.id)||managed.has(edit.id)||Object.hasOwn(edit,"name")&&!validName(edit.name)||Object.hasOwn(edit,"description")&&!validDescription(edit.description)||Object.hasOwn(edit,"archived")&&typeof edit.archived!=="boolean")throw Error("Invalid challenge management");
   managed.add(edit.id);const target=byId.get(edit.id).payload;
-  if(Object.hasOwn(edit,"description"))target.description=edit.description;
+  if(Object.hasOwn(edit,"name")){target.name=edit.name;target.accountManagedName=true;}
+  if(Object.hasOwn(edit,"description")){target.description=edit.description;target.accountManagedDescription=true;}
   if(edit.archived===true)target.accountArchived=true;
  }
  projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
@@ -547,15 +548,15 @@ export async function createAccountChallengeDraft({client,id,name,kind,year,desc
  return {ok:true,...after};
 }
 
-export async function saveChallengeManagementDraft({client,id,description,archived,expectedRevision}){
- if(typeof id!=="string"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||description===undefined&&archived===undefined||description!==undefined&&!validDescription(description)||archived!==undefined&&typeof archived!=="boolean")throw Error("Invalid challenge management request");
+export async function saveChallengeManagementDraft({client,id,name,description,archived,expectedRevision}){
+ if(typeof id!=="string"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||name===undefined&&description===undefined&&archived===undefined||name!==undefined&&!validName(name)||description!==undefined&&!validDescription(description)||archived!==undefined&&typeof archived!=="boolean")throw Error("Invalid challenge management request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const target=current.projection.sections.challenges.find(r=>r.id===id)?.payload;
  if(!target)throw Error("Unknown challenge");
- if((description===undefined||description===(target.description??""))&&(archived===undefined||archived===(target.accountArchived===true)))return {ok:true,unchanged:true,...current};
+ if((name===undefined||name===target.name)&&(description===undefined||description===(target.description??""))&&(archived===undefined||archived===(target.accountArchived===true)))return {ok:true,unchanged:true,...current};
  const previous=current.payload.challengeManagement??[],prior=previous.find(r=>r.id===id)??{id};
- const change={...prior,...(description===undefined?{}:{description}),...(archived===undefined?{}:{archived})};
+ const change={...prior,...(name===undefined?{}:{name}),...(description===undefined?{}:{description}),...(archived===undefined?{}:{archived})};
  const next={...current.payload,challengeManagement:[...previous.filter(r=>r.id!==id),change]};
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  return commitNewFeedDraft(client,current,next,expectedRevision);
