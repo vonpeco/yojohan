@@ -262,3 +262,23 @@ test("challenge AI analysis requires verified owner and an explicit binding, sen
  const malformed={...env,AI:{run:async()=>({response:"not json"})}};
  assert.equal((await worker.fetch(request(body),malformed)).status,502);
 });
+
+
+test("challenge AI preserves each explicitly declared difficulty and exact targets without writing",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const source="1990s challenge: choose from a shared pool of 51 criteria. Easy: 15 / Medium: 25 / Hard: 35";
+ const criteria=Array.from({length:51},(_,i)=>({title:"Criterion "+(i+1),sourceText:"Requirement "+(i+1),validationMode:"manual",automaticRule:null,manualInstructions:""}));
+ const groups=[["Easy",15],["Medium",25],["Hard",35]].map(([name,target])=>({name,target,criteria}));
+ let output={version:1,name:"1990s",kind:"permanent",description:"",rules:source,warnings:["Alternative tracks"],groups};
+ const env={...f.env,AI:{run:async(_model,input)=>{assert.match(input.messages[0].content,/distinct group for EACH named level/);return {response:output};}}};
+ const send=()=>worker.fetch(request({action:"challengeAnalyze",source}),env);
+ const success=await send();assert.equal(success.status,200);
+ assert.deepEqual((await success.json()).blueprint.groups.map(g=>[g.name,g.target,g.criteria.length]),[["Easy",15,51],["Medium",25,51],["Hard",35,51]]);
+ const originalOutput=output;
+ output={...originalOutput,groups:[groups[0]]};
+ assert.equal((await send()).status,422);
+ output={...originalOutput,groups:[groups[0],{...groups[1],target:24},groups[2]]};
+ assert.equal((await send()).status,422);
+ assert.equal(f.writes(),0);
+});
