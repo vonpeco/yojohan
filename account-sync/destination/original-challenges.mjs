@@ -29,7 +29,7 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   if(c.status==="abandoned"||c.accountArchived===true)continue;
   const existing=publicById.get(c.id);
   // Preserve already published historical cards and dates exactly.
-  if(c.status!=="active"&&existing){result.push({...existing,name:c.name,description:c.description??existing.description});continue;}
+  if(c.status!=="active"&&existing){result.push({...existing,...((snapshot.projection.managedChallengeNames??[]).includes(c.id)?{name:c.name}:{}),...(c.accountManagedDescription===true?{description:c.description}:{})});continue;}
   const packs=workspace.criteriaPacks.filter(p=>p.challengeId===c.id);
   const historical=packs.filter(p=>p.source==="historical_bbcode");
   const editable=c.status==="active"&&!historical.length;
