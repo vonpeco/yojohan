@@ -352,3 +352,21 @@ test("new challenge keeps original digest and order, supports edits and rejects 
  assert.equal(confirmed.projection.workspace.challenges.find(c=>c.id===id).name,"Renamed");
  assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+
+import {saveChallengeManagementDraft} from "../account-sync/destination/account-draft.mjs";
+test("challenge management preserves originals, supports rename, private removal and restore with revision checks",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const updated=await saveChallengeManagementDraft({client:f.client,id:"a",name:"Edited A",description:"New description",expectedRevision:0});
+ assert.equal(updated.ok,true);assert.equal(updated.projection.workspace.challenges.find(c=>c.id==="a").description,"New description");
+ assert.equal(updated.projection.workspace.challenges.find(c=>c.id==="a").name,"Edited A");
+ const removed=await saveChallengeManagementDraft({client:f.client,id:"a",archived:true,expectedRevision:1});
+ assert.equal(removed.projection.workspace.challenges.find(c=>c.id==="a").accountArchived,true);
+ assert.equal((await saveChallengeManagementDraft({client:f.client,id:"a",archived:false,expectedRevision:1})).conflict,true);
+ const restored=await saveChallengeManagementDraft({client:f.client,id:"a",archived:false,expectedRevision:2});
+ assert.equal(restored.projection.workspace.challenges.find(c=>c.id==="a").accountArchived,undefined);
+ assert.equal(restored.projection.workspace.challenges.find(c=>c.id==="a").name,"Edited A");
+ assert.equal(restored.projection.workspace.challenges.find(c=>c.id==="b").name,"B");
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});

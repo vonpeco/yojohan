@@ -44,6 +44,11 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
    if(b.ok!==true||!Array.isArray(b.publication?.challenges)||!b.publication.challenges.some((c:{id:string})=>c.id===value.id&&JSON.stringify(canonical(c))===JSON.stringify(canonical(value))))throw Error("Publicación no confirmada.");
    return b.publication;
   },
+  async unpublishChallenge(expected:{id:string},signal?:AbortSignal){
+   const b=await (await request({action:"challengeUnpublish",expected},signal)).json();
+   if(b.ok!==true||!Array.isArray(b.publication?.challenges)||b.publication.challenges.some((c:{id:string})=>c.id===expected.id))throw Error("Retiro no confirmado.");
+   return b.publication;
+  },
   async publishChallenge(expected:unknown,patch:{id:string;name:string;categories:unknown[]},signal?:AbortSignal){
    const b=await (await request({action:"challengePublish",expected,patch},signal)).json();
    if(b.ok!==true||!Array.isArray(b.publication?.challenges))throw Error("Publicación no confirmada.");

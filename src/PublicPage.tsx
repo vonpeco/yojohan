@@ -119,10 +119,17 @@ function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unkno
  <button type="button" disabled={!reviewed} onClick={()=>void submit()}>Crear challenge privado</button></section>}
  </fieldset></details>;
 }
-function ChallengeNameEditor({id,name,save,disabled}:{id:string;name:string;save:ChallengeSave;disabled:boolean}){
- const [draft,setDraft]=useState(name);
- useEffect(()=>setDraft(name),[name]);
- return <details className="challenge-edit"><summary>Editar challenge</summary><label>Nombre<input aria-label="Nombre del challenge" value={draft} maxLength={200} disabled={disabled} onChange={e=>setDraft(e.target.value)}/></label><button type="button" disabled={disabled||!draft.trim()||draft.trim()===name} onClick={()=>void save("challengeName",{id,name:draft.trim()}).catch(()=>{})}>Guardar nombre</button></details>;
+function ChallengeNameEditor({id,name,description,rules,save,disabled,onUnpublish}:{id:string;name:string;description:string;rules:string;save:ChallengeSave;disabled:boolean;onUnpublish?:()=>void}){
+ const [draft,setDraft]=useState(name),[desc,setDesc]=useState(description),[ruleText,setRuleText]=useState(rules);
+ useEffect(()=>{setDraft(name);setDesc(description);setRuleText(rules);},[name,description,rules]);
+ return <details className="challenge-edit"><summary>Editar challenge</summary><fieldset disabled={disabled}>
+ <label>Nombre<input aria-label="Nombre del challenge" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)}/></label>
+ <label>Descripción<textarea aria-label="Descripción del challenge" value={desc} maxLength={5000} onChange={e=>setDesc(e.target.value)}/></label>
+ <label>Reglas generales<textarea aria-label="Reglas generales del challenge" value={ruleText} maxLength={20000} onChange={e=>setRuleText(e.target.value)} rows={6}/></label><small>Editar el texto no cambia automáticamente las consignas ni invalida el progreso anterior.</small>
+ <button type="button" disabled={!draft.trim()||draft.trim()===name&&desc===description&&ruleText===rules} onClick={()=>void save("challengeManagement",{id,...(draft.trim()===name?{}:{name:draft.trim()}),...(desc===description?{}:{description:desc}),...(ruleText===rules?{}:{rules:ruleText})}).catch(()=>{})}>Guardar cambios</button>
+ {onUnpublish&&<button type="button" onClick={onUnpublish}>Retirar de la página pública</button>}
+ <button type="button" onClick={()=>{if(window.confirm("Eliminar este challenge de tu lista privada? Podés recuperarlo desde Challenges eliminados. La publicación pública se retira por separado."))void save("challengeManagement",{id,archived:true}).catch(()=>{});}}>Eliminar challenge</button>
+ </fieldset></details>;
 }
 function AccountFeedComposer({catalog,onPublished}:{catalog:{id:number;title:string}[];onPublished:(publication:Publication)=>void}){
  const account=useGoogleAccount(),[blocked,setBlocked]=useState(false),[refreshing,setRefreshing]=useState(false),[notice,setNotice]=useState("");
@@ -246,6 +253,8 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     try{return projectOriginalChallenges(account.snapshot,publication.challenges);}catch{return null;}
   },[account.snapshot,publication]);
   const challenges=accountChallenges?.challenges??publication?.challenges??[];
+  const managedRows=account.snapshot?.projection.sections.challenges??[];
+  const archivedChallenges=managedRows.filter(r=>r.payload.accountArchived===true);
   const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
   const originalChallenge=challenges.find(item=>item.id===currentChallengeId);
   const challenge=useMemo(()=>originalChallenge?{...originalChallenge,categories:originalChallenge.categories.map(cat=>({...cat,criteria:cat.criteria.map(k=>({...k,anime:k.anime.map(a=>({...a,title:a.title==="MAL #"+a.id?recoveredAnime[a.id]?.title??a.title:a.title,posterUrl:a.posterUrl??recoveredAnime[a.id]?.posterUrl}))}))}))}:undefined,[originalChallenge,recoveredAnime]);
@@ -306,6 +315,17 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   }
   const challengePublishController=useRef<AbortController|null>(null);
   useEffect(()=>()=>challengePublishController.current?.abort(),[account.verified,!!account.snapshot,slug]);
+  async function unpublishChallenge(id:string){
+    if(!account.snapshot||!account.verified||!accountChallenges||!publication||challengeWrite.current||challengeBlocked)return;
+    const expected=publication.challenges.find(c=>c.id===id);
+    if(!expected||!window.confirm("Retirar este challenge de la página pública? No se elimina el respaldo privado. Restaurarlo en tu lista no vuelve a publicarlo automáticamente."))return;
+    const controller=new AbortController();challengePublishController.current=controller;challengeWrite.current=true;setChallengeBusy(true);
+    try{const session=await getVerifiedFeedSession();if(!session.draftEditsEnabled||controller.signal.aborted)throw Error("Sesión no autorizada");
+      const next=await createAccountFeedBridge(session.getAccessToken).unpublishChallenge(expected,controller.signal);
+      if(!controller.signal.aborted){setPublication(next);setChallengeNotice("Challenge retirado de la página pública.");}
+    }catch{if(!controller.signal.aborted)setChallengeNotice("No se confirmó el retiro público. Actualizá la página y reintentá.");}
+    finally{challengeWrite.current=false;setChallengeBusy(false);challengePublishController.current=null;}
+  }
   async function publishChallenge(){
     if(!account.snapshot||!account.verified||!challenge?.editable||!publication||challengeWrite.current||challengeBlocked)return;
     const expected=publication.challenges.find(c=>c.id===challenge.id);
@@ -373,6 +393,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     {account.snapshot&&<div className="public-filters"><button type="button" disabled={challengeBusy} onClick={()=>{if(challengeWrite.current)return;challengeWrite.current=true;setChallengeBusy(true);void account.workspace.refresh().then(()=>{setChallengeBlocked(false);setChallengeNotice("Challenges actualizados.");}).catch(()=>setChallengeNotice("No se pudieron actualizar los challenges.")).finally(()=>{challengeWrite.current=false;setChallengeBusy(false);});}}>Actualizar challenges</button>{challenge?.editable&&<button type="button" disabled={challengeBusy||challengeBlocked||recovering} onClick={()=>void publishChallenge()}>{publication.challenges.some(c=>c.id===challenge.id)?"Actualizar challenge público":"Publicar challenge"}</button>}{recovering&&<small role="status">Recuperando títulos y portadas…</small>}{recoveryNotice&&!recovering&&<><small role="status">{recoveryNotice}</small><button type="button" onClick={()=>setRecoveryRetry(v=>v+1)}>Reintentar portadas</button></>}<small>Solo se publican los cambios del challenge seleccionado. Las notas privadas se conservan en tu cuenta.</small></div>}
     {account.verified&&account.snapshot&&accountChallenges&&<NewChallengeEditor disabled={challengeBusy||challengeBlocked} create={async input=>{await saveChallenge("createChallenge",input);setSelectedChallenge(String(input.id));setSelectedCategory("");setSelectedDifficulty("all");}}/>}
     {account.snapshot&&!accountChallenges&&<p role="alert">No se pudieron verificar los challenges de la cuenta. Se conserva la vista publicada.</p>}{challengeNotice&&account.snapshot&&<p role="status">{challengeNotice}</p>}
+    {account.verified&&accountChallenges&&archivedChallenges.length>0&&<details className="challenge-edit"><summary>Challenges eliminados ({archivedChallenges.length})</summary>{archivedChallenges.map(r=><div key={r.id}><strong>{String(r.payload.name??r.id)}</strong> <button type="button" disabled={challengeBusy||challengeBlocked} onClick={()=>void saveChallenge("challengeManagement",{id:r.id,archived:false}).then(()=>setSelectedChallenge(r.id)).catch(()=>{})}>Restaurar</button>{publication.challenges.some(c=>c.id===r.id)&&<button type="button" disabled={challengeBusy||challengeBlocked} onClick={()=>void unpublishChallenge(r.id)}>Retirar de la página pública</button>}</div>)}</details>}
     {challenges.length > 1 && <nav className="public-challenge-tabs" aria-label="Challenges">
       {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
     </nav>}
@@ -384,7 +405,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       </section>
 
       {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de la categoría seleccionada. No se suman objetivos de categorías; las condiciones globales requieren revisión manual.</small>}
-      {challenge.editable&&accountChallenges&&account.snapshot&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} save={saveChallenge} disabled={challengeBusy||challengeBlocked}/>}
+      {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} rules={challenge.rules??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label">{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>

@@ -682,6 +682,22 @@ async function handleAccountBridge(request,env,url,origin){
   }
   return json({error:"La publicación cambió mientras se guardaba."},409,origin);
  }
+ if(b?.action==="challengeUnpublish"){
+  if(!exactBridge(b,["action","expected"])||typeof b.expected?.id!=="string"||!b.expected.id||b.expected.id.length>200)return json({error:"Challenge inválido"},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),challenges=publication.challenges;
+   if(!Array.isArray(challenges))return unavailable("PUBLIC_CHALLENGES_FORMAT");
+   const matches=challenges.filter(c=>c?.id===b.expected.id);
+   if(!matches.length)return json({ok:true,publication},200,origin);
+   if(matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(b.expected))return json({error:"El challenge público cambió. Actualizá antes de retirarlo."},409,origin);
+   publication.challenges=challenges.filter(c=>c.id!==b.expected.id);publication.updatedAt=new Date().toISOString();
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(JSON.stringify(publication),publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="challengePublish"&&exactBridge(b,["action","expected","patch"])&&typeof b.patch?.id==="string"&&b.expected?.id===b.patch.id){
   for(let attempt=0;attempt<4;attempt++){
    const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();

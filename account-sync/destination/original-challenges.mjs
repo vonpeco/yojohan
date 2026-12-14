@@ -26,10 +26,11 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
  for(const c of workspace.challenges){
   if(typeof c.id!=="string"||typeof c.name!=="string"||seen.has(c.id))throw Error("Invalid challenge");
   seen.add(c.id);
-  if(c.status==="abandoned")continue;
+  if(c.status==="abandoned"||c.accountArchived===true)continue;
   const existing=publicById.get(c.id);
   // Preserve already published historical cards and dates exactly.
-  if(c.status!=="active"&&existing){result.push(existing);continue;}
+  const managedExisting=()=>({...existing,...((snapshot.projection.managedChallengeNames??[]).includes(c.id)?{name:c.name}:{}),...(c.accountManagedDescription===true?{description:c.description}:{}),...(c.accountManagedRules===true?{rules:c.rules}:{})});
+  if(c.status!=="active"&&existing){result.push(managedExisting());continue;}
   const packs=workspace.criteriaPacks.filter(p=>p.challengeId===c.id);
   const historical=packs.filter(p=>p.source==="historical_bbcode");
   const editable=c.status==="active"&&!historical.length;
@@ -45,8 +46,8 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   }))})).filter(c=>c.criteria.length);
   // If a newer published criterion is absent from the backup, don't replace the challenge.
   const privateIds=new Set(categories.flatMap(cat=>cat.criteria.map(k=>k.id)));
-  if(existing?.categories.some(cat=>cat.criteria.some(k=>!privateIds.has(k.id)))){result.push(existing);continue;}
-  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(dynamic?{rules:c.rules,warnings:c.warnings}:{}),...(editable?{editable:true}:{})});
+  if(existing?.categories.some(cat=>cat.criteria.some(k=>!privateIds.has(k.id)))){result.push(managedExisting());continue;}
+  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(dynamic||c.accountManagedRules===true?{rules:c.rules,warnings:c.warnings}:{}),...(editable?{editable:true}:{})});
  }
  for(const c of published)if(!seen.has(c.id))result.push(publicById.get(c.id));
  return {challenges:result,order};
