@@ -29,7 +29,7 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   if(c.status==="abandoned"||c.accountArchived===true)continue;
   const existing=publicById.get(c.id);
   // Preserve already published historical cards and dates exactly.
-  if(c.status!=="active"&&existing){result.push({...existing,...((snapshot.projection.managedChallengeNames??[]).includes(c.id)?{name:c.name}:{}),...(c.accountManagedDescription===true?{description:c.description}:{})});continue;}
+  if(c.status!=="active"&&existing){result.push({...existing,...((snapshot.projection.managedChallengeNames??[]).includes(c.id)?{name:c.name}:{}),...(c.accountManagedDescription===true?{description:c.description}:{}),...(c.accountManagedRules===true?{rules:c.rules}:{})});continue;}
   const packs=workspace.criteriaPacks.filter(p=>p.challengeId===c.id);
   const historical=packs.filter(p=>p.source==="historical_bbcode");
   const editable=c.status==="active"&&!historical.length;
@@ -46,7 +46,7 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
   // If a newer published criterion is absent from the backup, don't replace the challenge.
   const privateIds=new Set(categories.flatMap(cat=>cat.criteria.map(k=>k.id)));
   if(existing?.categories.some(cat=>cat.criteria.some(k=>!privateIds.has(k.id)))){result.push(existing);continue;}
-  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(dynamic?{rules:c.rules,warnings:c.warnings}:{}),...(editable?{editable:true}:{})});
+  result.push({id:c.id,name:c.name,year:c.year,description:c.description,categories,...(dynamic||c.accountManagedRules===true?{rules:c.rules,warnings:c.warnings}:{}),...(editable?{editable:true}:{})});
  }
  for(const c of published)if(!seen.has(c.id))result.push(publicById.get(c.id));
  return {challenges:result,order};
