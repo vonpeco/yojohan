@@ -330,3 +330,19 @@ test("challenge reorder is owner-only, preserves full records and rejects invali
  assert.equal((await worker.fetch(request(body),f.env)).status,200);
  assert.equal(f.writes(),writes);
 });
+
+
+test("favorites publication is authorized, revision checked and isolated from challenges and feed",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const before=f.read(),value=[{year:2025,winnerId:1,anime:[{id:1,title:"Example"}]}];
+ const body={action:"favoritesPublish",expected:before.favorites,value};
+ assert.equal((await worker.fetch(request(body,{authorization:""}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({...body,value:[{...value[0],winnerId:2}]}),f.env)).status,400);
+ assert.equal((await worker.fetch(request({...body,expected:[]}),f.env)).status,409);
+ assert.equal(f.writes(),0);
+ assert.equal((await worker.fetch(request(body),f.env)).status,200);
+ assert.deepEqual(f.read().favorites,value);
+ assert.deepEqual(f.read().challenges,before.challenges);
+ assert.deepEqual(f.read().feedPosts,before.feedPosts);
+});
