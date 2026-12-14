@@ -119,13 +119,14 @@ function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unkno
  <button type="button" disabled={!reviewed} onClick={()=>void submit()}>Crear challenge privado</button></section>}
  </fieldset></details>;
 }
-function ChallengeNameEditor({id,name,description,save,disabled,onUnpublish}:{id:string;name:string;description:string;save:ChallengeSave;disabled:boolean;onUnpublish?:()=>void}){
- const [draft,setDraft]=useState(name),[desc,setDesc]=useState(description);
- useEffect(()=>{setDraft(name);setDesc(description);},[name,description]);
+function ChallengeNameEditor({id,name,description,rules,save,disabled,onUnpublish}:{id:string;name:string;description:string;rules:string;save:ChallengeSave;disabled:boolean;onUnpublish?:()=>void}){
+ const [draft,setDraft]=useState(name),[desc,setDesc]=useState(description),[ruleText,setRuleText]=useState(rules);
+ useEffect(()=>{setDraft(name);setDesc(description);setRuleText(rules);},[name,description,rules]);
  return <details className="challenge-edit"><summary>Editar challenge</summary><fieldset disabled={disabled}>
  <label>Nombre<input aria-label="Nombre del challenge" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)}/></label>
  <label>Descripción<textarea aria-label="Descripción del challenge" value={desc} maxLength={5000} onChange={e=>setDesc(e.target.value)}/></label>
- <button type="button" disabled={!draft.trim()||draft.trim()===name&&desc===description} onClick={()=>void save("challengeManagement",{id,name:draft.trim(),description:desc}).catch(()=>{})}>Guardar cambios</button>
+ <label>Reglas generales<textarea aria-label="Reglas generales del challenge" value={ruleText} maxLength={20000} onChange={e=>setRuleText(e.target.value)} rows={6}/></label><small>Editar el texto no cambia automáticamente las consignas ni invalida el progreso anterior.</small>
+ <button type="button" disabled={!draft.trim()||draft.trim()===name&&desc===description&&ruleText===rules} onClick={()=>void save("challengeManagement",{id,...(draft.trim()===name?{}:{name:draft.trim()}),...(desc===description?{}:{description:desc}),...(ruleText===rules?{}:{rules:ruleText})}).catch(()=>{})}>Guardar cambios</button>
  {onUnpublish&&<button type="button" onClick={onUnpublish}>Retirar de la página pública</button>}
  <button type="button" onClick={()=>{if(window.confirm("Eliminar este challenge de tu lista privada? Podés recuperarlo desde Challenges eliminados. La publicación pública se retira por separado."))void save("challengeManagement",{id,archived:true}).catch(()=>{});}}>Eliminar challenge</button>
  </fieldset></details>;
@@ -404,7 +405,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       </section>
 
       {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de la categoría seleccionada. No se suman objetivos de categorías; las condiciones globales requieren revisión manual.</small>}
-      {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
+      {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} rules={challenge.rules??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label">{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label">CRITERIA</span><strong>{target}</strong><small>total</small></article>
