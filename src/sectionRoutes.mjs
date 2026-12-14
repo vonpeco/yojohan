@@ -11,9 +11,9 @@ export function routeInfo(pathname,base){
 export function sectionFromLocation(pathname,base,search){
  const route=routeInfo(pathname,base);
  if(route.section)return route.section;
- const q=new URLSearchParams(search);return q.has("stack")||q.has("stacks")?"stacks":"feed";
+ const q=new URLSearchParams(search);return (route.slug!=="vonpeco-challenges"?byPath.get(q.get("section")):undefined)??(q.has("stack")||q.has("stacks")?"stacks":"feed");
 }
 export function sectionAddress(base,slug,section){
  if(!Object.hasOwn(sectionPaths,section))throw Error("Unknown section");
- return base+(slug==="vonpeco-challenges"?"":"share/"+encodeURIComponent(slug)+"/")+sectionPaths[section]+"/";
+ return slug==="vonpeco-challenges"?base+sectionPaths[section]+"/":base+"share/"+encodeURIComponent(slug)+"/";
 }
