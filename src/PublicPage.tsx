@@ -88,14 +88,15 @@ function NewChallengeEditor({create,disabled}:{create:(input:Record<string,unkno
  async function analyzeWithAI(){
   if(disabled||analysisRef.current||!source.trim()||source.length>20000)return;
   const controller=new AbortController();analysisRef.current=controller;setAnalyzing(true);setReviewed(false);setPreview(null);setNotice("Analizando reglas…");
-  const timeout=window.setTimeout(()=>controller.abort(),120000);
+  let timedOut=false;
+  const timeout=window.setTimeout(()=>{timedOut=true;controller.abort();},240000);
   try{
    const session=await getVerifiedFeedSession();
    if(!session.draftEditsEnabled||controller.signal.aborted)throw Error("Sesión no autorizada");
    const result=validateBlueprint(await createAccountFeedBridge(session.getAccessToken).analyzeChallenge(source,controller.signal));
    if(!controller.signal.aborted){setJson(JSON.stringify(result,null,2));setPreview(result);setNotice("Análisis listo. Revisá la estructura antes de crear el challenge.");}
   }catch{if(!controller.signal.aborted)setNotice("No se pudo analizar. La IA puede no estar habilitada o el resultado no ser compatible. Podés usar la importación de JSON.");}
-  finally{window.clearTimeout(timeout);if(analysisRef.current===controller){analysisRef.current=null;setAnalyzing(false);if(controller.signal.aborted)setNotice("Análisis cancelado o tiempo de espera agotado.");}}
+  finally{window.clearTimeout(timeout);if(analysisRef.current===controller){analysisRef.current=null;setAnalyzing(false);if(controller.signal.aborted)setNotice(timedOut?"La IA superó el límite de respuesta. Tus reglas siguen aquí; podés reintentar sin volver a pegarlas.":"Análisis cancelado. Tus reglas se conservaron.");}}
  }
  async function copyPrompt(){try{await navigator.clipboard.writeText(blueprintPrompt+source);setNotice("Instrucciones copiadas. Pegalas en tu chat de IA y traé el JSON generado.");}catch{setNotice("No se pudo copiar. Seleccioná el texto de instrucciones manualmente.");}}
  function analyze(){setReviewed(false);try{setPreview(parseBlueprint(json));setNotice("");}catch(e){setPreview(null);setNotice(e instanceof Error?e.message:"Formato inválido.");}}
