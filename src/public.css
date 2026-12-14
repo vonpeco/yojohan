@@ -414,3 +414,76 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .public-identity .account-inline-access .account-entry-link{width:auto;min-height:32px;padding:5px 10px;border:1px solid var(--yo-border);border-radius:6px;background:transparent;color:var(--yo-violet-light);font:500 12px var(--yo-body);cursor:pointer}
 .account-inline-access small{font-size:11px;color:var(--yo-muted)}
 @media(max-width:620px){.public-identity .account-inline-access .account-entry-link{font-size:11px;padding:4px 8px}}
+
+
+/* Challenge detail: compact violet dashboard. Scoped to Challenges only. */
+.public-shell .public-challenge-tabs{scrollbar-width:none;overscroll-behavior-x:contain}
+.public-shell .public-challenge-tabs::-webkit-scrollbar{display:none}
+.public-shell .challenge-visual{min-width:0;isolation:isolate}
+.public-shell .challenge-hero-heading{position:relative;isolation:isolate;overflow:hidden;min-height:110px;display:flex;align-items:center;padding:17px 0 18px;margin:0 0 8px}
+.challenge-hero-art{position:absolute;z-index:-2;right:0;top:0;height:100%;width:min(54%,340px);object-fit:cover;object-position:right center;opacity:.78;mask-image:linear-gradient(90deg,transparent 0%,#000 30%,#000 84%,transparent 100%)}
+.challenge-hero-heading::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#100e15 0%,#100e15 34%,transparent 72%),linear-gradient(0deg,#100e15,transparent 24%,transparent 90%,#100e15)}
+.challenge-hero-copy{position:relative;min-width:0;max-width:78%}
+.challenge-hero-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.public-shell .challenge-hero-title h2{font-size:clamp(23px,3vw,30px);line-height:1.15;overflow-wrap:anywhere}
+.public-shell .challenge-hero-title .public-year{font-size:12px;padding:3px 8px;border-radius:6px;border-color:#51405f;background:#211a2e;color:#dfc9fa}
+.challenge-visual .public-challenge-description{margin:7px 0 0;line-height:1.45}
+.public-shell .challenge-visual .public-stats{display:grid;grid-template-columns:1.2fr repeat(4,minmax(0,1fr));gap:7px;background:none;border:0;border-radius:0;overflow:visible;margin:8px 0 20px}
+.public-shell .challenge-visual .public-stat{min-width:0;min-height:80px;padding:10px 9px;border:1px solid #383044;border-radius:9px;background:linear-gradient(145deg,#1b1723,#14111a)}
+.public-shell .challenge-visual .public-stat-featured{background:linear-gradient(125deg,#30223f,#20192b);border-color:#79569c;grid-column:auto}
+.public-shell .challenge-visual .public-stat-label{display:flex;align-items:center;gap:5px;letter-spacing:.15px;font-size:9px;line-height:1.2;min-height:17px;color:#c1b7cc;overflow-wrap:anywhere}
+.challenge-visual .public-stat-label svg{color:#bc98ed;flex-shrink:0;stroke-width:1.7}
+.public-shell .challenge-visual .public-stat strong{font-size:25px;margin-top:5px;color:#c6a2f1;line-height:1.1}
+.public-shell .challenge-visual .public-stat>small{color:#a59bb1;font-size:9px;margin-top:4px}
+.challenge-visual .public-progress-track{height:5px;margin-top:8px;background:#45334f}
+.challenge-visual .public-progress-track i{background:linear-gradient(90deg,#9865d0,#d0a3ff)}
+.challenge-category-nav{display:flex;align-items:center;gap:5px;min-width:0;margin:0 0 18px}
+.challenge-category-rail{display:flex;align-items:center;gap:7px;flex:1;min-width:0;position:relative;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain;padding:4px 2px}
+.challenge-category-rail::-webkit-scrollbar{display:none}
+.public-shell .challenge-category-rail button{display:flex;align-items:center;gap:7px;flex:0 0 auto;min-height:35px;border:1px solid #4b3b5e;border-radius:999px;background:#191521;color:#ded5e9;padding:7px 11px;white-space:nowrap;font:500 12px/1.2 var(--yo-body);cursor:pointer}
+.challenge-category-rail button svg{color:#b998e7;flex-shrink:0}
+.challenge-category-rail button small{font-size:11px;color:#b6a8c8;white-space:nowrap}
+.public-shell .challenge-category-rail button.active{background:linear-gradient(120deg,#50336e,#352346);color:#f3e8ff;border-color:#aa7bdf;box-shadow:inset 0 0 9px #b47aee22;font-weight:600}
+.challenge-category-rail button.active small{color:#e1cafb}
+.public-shell .challenge-category-rail button:not(.active):hover{background:#2b2138;border-color:#8363aa}
+.public-shell .challenge-rail-arrow{display:grid;place-items:center;flex:0 0 23px;width:23px;height:33px;padding:0;color:#c8a6f5;background:transparent;border:0;border-radius:6px;cursor:pointer}
+.public-shell .challenge-rail-arrow:disabled{opacity:.23;cursor:default}
+.public-shell .challenge-rail-arrow:not(:disabled):hover{background:#2e233b}
+.challenge-visual .public-list-heading{border-top:1px solid #3a3047;padding-top:11px;margin-bottom:7px}
+.public-shell .challenge-visual .challenge-state-filters{display:flex;gap:3px;border:1px solid #3b3148;border-radius:8px;background:#17131e;padding:3px;margin:0 0 18px;overflow-x:auto;scrollbar-width:none}
+.challenge-state-filters::-webkit-scrollbar{display:none}
+.public-shell .challenge-state-filters button{flex:1 0 auto;min-height:30px;border:1px solid transparent;border-radius:5px;padding:5px 8px;font-size:12px;color:#bbb2c8;background:transparent;white-space:nowrap}
+.public-shell .challenge-state-filters button.active{background:#423057;border:1px solid #6d4e8d;color:#f1e5ff;font-weight:600}
+.public-shell .challenge-visual .public-category-heading{border-bottom:1px solid #31283c;padding-bottom:7px;margin-bottom:10px}
+.public-shell .challenge-visual .public-grid{gap:13px 9px}
+.public-shell .challenge-visual .public-item{min-width:0;min-height:0;display:flex;flex-direction:column;gap:0;padding:0;border:1px solid #382e43;border-radius:8px;background:#19151f;overflow:hidden;box-shadow:none;transition:border-color .15s}
+.public-shell .challenge-visual .public-item:hover{border-color:#80609e;opacity:1;transform:none}
+.public-shell .challenge-visual .public-poster{flex:none;width:100%;aspect-ratio:3/4.25;border-radius:0;box-shadow:none;margin:0;background:#211c2a}
+.public-shell .challenge-visual .public-item-content{width:100%;min-width:0;padding:8px;gap:4px;overflow-wrap:anywhere}
+.public-shell .challenge-visual .public-criterion-number{margin:0;font-size:11px;line-height:1.35}
+.public-shell .challenge-visual .public-anime-title{font-size:12px;line-height:1.35}
+.public-shell .challenge-visual .public-status{margin-top:auto;padding:3px 6px;border:1px solid #4b3e58;border-radius:999px;font-size:8px;line-height:1.3;color:#bab0c9;letter-spacing:0}
+.public-shell .challenge-visual .public-status.completed{background:#31233f;color:#d5b4f6;border-color:#62477c}
+.challenge-visual .public-status.completed i{background:#c7a3ed}
+.challenge-visual .public-status.pending_validation{color:#e2ba87}
+.challenge-visual .public-status.in_progress{color:#c5b4ef}
+.challenge-visual .public-item .challenge-edit{width:100%;min-width:0;margin-top:3px}
+.challenge-visual .public-item .challenge-edit summary{font-size:11px;color:#c2a5e4;cursor:pointer;overflow-wrap:anywhere}
+.challenge-visual .public-item .challenge-edit :is(input,textarea,button,fieldset){max-width:100%;min-width:0;box-sizing:border-box}
+@media(min-width:901px){.public-shell .challenge-visual .public-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:900px){.public-shell .challenge-visual .public-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:620px){
+ .public-shell .challenge-hero-heading{min-height:100px;padding:14px 0}
+ .challenge-hero-art{width:60%;opacity:.55}
+ .challenge-hero-copy{max-width:82%}
+ .public-shell .challenge-visual .public-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:14px}
+ .public-shell .challenge-visual .public-stat-featured{grid-column:span 2}
+ .public-shell .challenge-visual .public-stat{min-height:65px;padding:8px 10px}
+ .public-shell .challenge-visual .public-stat strong{font-size:22px}
+ .public-shell .challenge-category-rail button{font-size:12px;min-height:36px}
+ .challenge-category-nav{gap:2px;margin-bottom:13px}
+ .public-shell .challenge-rail-arrow{flex-basis:19px;width:19px}
+ .public-shell .challenge-visual .public-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .public-shell .challenge-state-filters button{font-size:11px;padding:5px 8px}
+}
+@media(prefers-reduced-motion:reduce){.challenge-visual *{scroll-behavior:auto!important;transition:none!important}}
