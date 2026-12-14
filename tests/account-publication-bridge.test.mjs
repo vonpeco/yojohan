@@ -295,3 +295,19 @@ test("challenge AI preserves each explicitly declared difficulty and exact targe
  assert.equal((await send()).status,422);
  assert.equal(f.writes(),0);
 });
+
+
+test("unpublish requires verified owner, rejects stale copies and preserves unrelated publication sections",async t=>{
+ const f=fixture(),original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async()=>Response.json({userId:owner,destination,draftEditsEnabled:true});
+ const before=f.read(),expected=before.challenges[0],body={action:"challengeUnpublish",expected};
+ assert.equal((await worker.fetch(request(body,{authorization:""}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({...body,expected:{...expected,name:"stale"}}),f.env)).status,409);
+ assert.equal(f.writes(),0);
+ assert.equal((await worker.fetch(request(body),f.env)).status,200);
+ assert.equal((await worker.fetch(request(body),f.env)).status,200);
+ assert.equal(f.writes(),1);
+ assert.deepEqual(f.read().challenges,[]);
+ assert.deepEqual(f.read().feedPosts,before.feedPosts);
+ assert.deepEqual(f.read().favorites,before.favorites);
+});
