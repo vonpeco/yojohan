@@ -26,10 +26,10 @@ export function projectOriginalChallenges(snapshot,published,recovered={}){
  for(const c of workspace.challenges){
   if(typeof c.id!=="string"||typeof c.name!=="string"||seen.has(c.id))throw Error("Invalid challenge");
   seen.add(c.id);
-  if(c.status==="abandoned")continue;
+  if(c.status==="abandoned"||c.accountArchived===true)continue;
   const existing=publicById.get(c.id);
   // Preserve already published historical cards and dates exactly.
-  if(c.status!=="active"&&existing){result.push(existing);continue;}
+  if(c.status!=="active"&&existing){result.push({...existing,name:c.name,description:c.description??existing.description});continue;}
   const packs=workspace.criteriaPacks.filter(p=>p.challengeId===c.id);
   const historical=packs.filter(p=>p.source==="historical_bbcode");
   const editable=c.status==="active"&&!historical.length;
