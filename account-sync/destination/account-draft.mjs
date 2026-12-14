@@ -115,7 +115,7 @@ export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides","newChallenges","challengeManagement"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides","newChallenges","challengeManagement","favoriteYears"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=challengeBaseline(state,payload),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -263,6 +263,15 @@ export function projectDraft(state){
   if(Object.hasOwn(edit,"description")){target.description=edit.description;target.accountManagedDescription=true;}
   if(Object.hasOwn(edit,"rules")){target.rules=edit.rules;target.accountManagedRules=true;}
   if(edit.archived===true)target.accountArchived=true;
+ }
+ const favoriteEdits=payload.favoriteYears??[];
+ if(!Array.isArray(favoriteEdits)||favoriteEdits.length>300||Object.hasOwn(payload,"favoriteYears")&&payload.favoriteYears===null)throw Error("Invalid favorite edits");
+ const favoriteSeen=new Set();
+ for(const edit of favoriteEdits){
+  if(!exact(edit,["year","value"])||!validFavoriteYear(edit.year,edit.value)||favoriteSeen.has(edit.year))throw Error("Invalid favorite year");
+  favoriteSeen.add(edit.year);
+  projection.workspace.favorites??={};
+  projection.workspace.favorites[String(edit.year)]=structuredClone(edit.value);
  }
  projection.managedChallengeNames=payload.challengeNames.map(r=>r.id);
  projection.workspace.criteriaPacks=projection.sections.criteriaPacks.map(r=>r.payload);
@@ -560,6 +569,19 @@ export async function saveChallengeManagementDraft({client,id,name,description,r
  const change={...prior,...(description===undefined?{}:{description}),...(rules===undefined?{}:{rules}),...(archived===undefined?{}:{archived})};
  const next={...current.payload,challengeManagement:[...previous.filter(r=>r.id!==id),change]};
  if(name!==undefined){const base=challengeBaseline(state,current.payload).sections.challenges.find(r=>r.id===id).payload.name;next.challengeNames=current.payload.challengeNames.filter(r=>r.id!==id);if(name!==base)next.challengeNames.push({id,name});}
+ projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
+ return commitNewFeedDraft(client,current,next,expectedRevision);
+}
+
+function validFavoriteYear(year,value){
+ return Number.isInteger(year)&&year>=1900&&year<=2200&&exact(value,["candidateIds","winnerId"])&&validAnimeIds(value.candidateIds)&&(value.winnerId===null||value.candidateIds.includes(value.winnerId));
+}
+export async function saveFavoriteYearDraft({client,year,value,expectedRevision}){
+ if(!validFavoriteYear(year,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid favorite year");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ if(JSON.stringify(current.projection.workspace.favorites?.[String(year)])===JSON.stringify(value))return {ok:true,unchanged:true,...current};
+ const next={...current.payload,favoriteYears:[...(current.payload.favoriteYears??[]).filter(r=>r.year!==year),{year,value:structuredClone(value)}]};
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  return commitNewFeedDraft(client,current,next,expectedRevision);
 }
