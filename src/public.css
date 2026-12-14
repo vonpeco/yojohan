@@ -113,7 +113,7 @@
 @media(max-width:560px){
   .public-shell{padding:11px 10px 20px}
   .public-hero{min-height:145px;margin:12px 0;padding:19px 14px 35px}
-  .public-hero h1{max-width:78%;font-size:24px}
+  .public-hero h1{max-width:100%;font-size:24px}
   .public-hero-art{right:-17px;top:17px;width:85px;height:85px;opacity:.32}
   .public-hero-footer{padding:8px 14px}
   .public-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
@@ -420,9 +420,7 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .public-shell .public-challenge-tabs{scrollbar-width:none;overscroll-behavior-x:contain}
 .public-shell .public-challenge-tabs::-webkit-scrollbar{display:none}
 .public-shell .challenge-visual{min-width:0;isolation:isolate}
-.public-shell .challenge-hero-heading{position:relative;isolation:isolate;overflow:hidden;min-height:110px;display:flex;align-items:center;padding:17px 0 18px;margin:0 0 8px}
-.challenge-hero-art{position:absolute;z-index:-2;right:0;top:0;height:100%;width:min(54%,340px);object-fit:cover;object-position:right center;opacity:.78;mask-image:linear-gradient(90deg,transparent 0%,#000 30%,#000 84%,transparent 100%)}
-.challenge-hero-heading::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#100e15 0%,#100e15 34%,transparent 72%),linear-gradient(0deg,#100e15,transparent 24%,transparent 90%,#100e15)}
+.public-shell .challenge-hero-heading{position:relative;isolation:isolate;overflow:hidden;min-height:0;display:flex;align-items:center;padding:14px 0 12px;margin:0 0 4px}
 .challenge-hero-copy{position:relative;min-width:0;max-width:78%}
 .challenge-hero-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .public-shell .challenge-hero-title h2{font-size:clamp(23px,3vw,30px);line-height:1.15;overflow-wrap:anywhere}
@@ -473,9 +471,8 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 @media(min-width:901px){.public-shell .challenge-visual .public-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:900px){.public-shell .challenge-visual .public-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:620px){
- .public-shell .challenge-hero-heading{min-height:100px;padding:14px 0}
- .challenge-hero-art{width:60%;opacity:.55}
- .challenge-hero-copy{max-width:82%}
+ .public-shell .challenge-hero-heading{min-height:0;padding:12px 0}
+ .challenge-hero-copy{max-width:100%}
  .public-shell .challenge-visual .public-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:14px}
  .public-shell .challenge-visual .public-stat-featured{grid-column:span 2}
  .public-shell .challenge-visual .public-stat{min-height:65px;padding:8px 10px}
