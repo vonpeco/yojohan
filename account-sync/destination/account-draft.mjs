@@ -258,9 +258,10 @@ export function projectDraft(state){
  if(!Array.isArray(management)||management.length>200||Object.hasOwn(payload,"challengeManagement")&&payload.challengeManagement===null)throw Error("Invalid challenge management");
  const managed=new Set();
  for(const edit of management){
-  if(!exact(edit,["id",...["description","archived"].filter(k=>Object.hasOwn(edit,k))])||!byId.has(edit.id)||managed.has(edit.id)||Object.hasOwn(edit,"description")&&!validDescription(edit.description)||Object.hasOwn(edit,"archived")&&typeof edit.archived!=="boolean")throw Error("Invalid challenge management");
+  if(!exact(edit,["id",...["description","rules","archived"].filter(k=>Object.hasOwn(edit,k))])||!byId.has(edit.id)||managed.has(edit.id)||Object.hasOwn(edit,"description")&&!validDescription(edit.description)||Object.hasOwn(edit,"rules")&&(typeof edit.rules!=="string"||edit.rules.length>20000)||Object.hasOwn(edit,"archived")&&typeof edit.archived!=="boolean")throw Error("Invalid challenge management");
   managed.add(edit.id);const target=byId.get(edit.id).payload;
   if(Object.hasOwn(edit,"description")){target.description=edit.description;target.accountManagedDescription=true;}
+  if(Object.hasOwn(edit,"rules")){target.rules=edit.rules;target.accountManagedRules=true;}
   if(edit.archived===true)target.accountArchived=true;
  }
  projection.managedChallengeNames=payload.challengeNames.map(r=>r.id);
@@ -548,15 +549,15 @@ export async function createAccountChallengeDraft({client,id,name,kind,year,desc
  return {ok:true,...after};
 }
 
-export async function saveChallengeManagementDraft({client,id,name,description,archived,expectedRevision}){
- if(typeof id!=="string"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||name===undefined&&description===undefined&&archived===undefined||name!==undefined&&!validName(name)||description!==undefined&&!validDescription(description)||archived!==undefined&&typeof archived!=="boolean")throw Error("Invalid challenge management request");
+export async function saveChallengeManagementDraft({client,id,name,description,rules,archived,expectedRevision}){
+ if(typeof id!=="string"||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||name===undefined&&description===undefined&&rules===undefined&&archived===undefined||name!==undefined&&!validName(name)||description!==undefined&&!validDescription(description)||rules!==undefined&&(typeof rules!=="string"||rules.length>20000)||archived!==undefined&&typeof archived!=="boolean")throw Error("Invalid challenge management request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const target=current.projection.sections.challenges.find(r=>r.id===id)?.payload;
  if(!target)throw Error("Unknown challenge");
- if((name===undefined||name===target.name)&&(description===undefined||description===(target.description??""))&&(archived===undefined||archived===(target.accountArchived===true)))return {ok:true,unchanged:true,...current};
+ if((name===undefined||name===target.name)&&(description===undefined||description===(target.description??""))&&(rules===undefined||rules===(target.rules??""))&&(archived===undefined||archived===(target.accountArchived===true)))return {ok:true,unchanged:true,...current};
  const previous=current.payload.challengeManagement??[],prior=previous.find(r=>r.id===id)??{id};
- const change={...prior,...(description===undefined?{}:{description}),...(archived===undefined?{}:{archived})};
+ const change={...prior,...(description===undefined?{}:{description}),...(rules===undefined?{}:{rules}),...(archived===undefined?{}:{archived})};
  const next={...current.payload,challengeManagement:[...previous.filter(r=>r.id!==id),change]};
  if(name!==undefined){const base=challengeBaseline(state,current.payload).sections.challenges.find(r=>r.id===id).payload.name;next.challengeNames=current.payload.challengeNames.filter(r=>r.id!==id);if(name!==base)next.challengeNames.push({id,name});}
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
