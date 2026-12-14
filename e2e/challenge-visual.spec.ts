@@ -8,8 +8,7 @@ for(const viewport of [{width:1280,height:850},{width:390,height:844}]){
   await page.goto("/share/vonpeco-challenges");
   await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Challenges",exact:true}).click();
   await expect(page.getByRole("heading",{name:"AWC 2025",exact:true})).toBeVisible();
-  await expect(page.locator(".challenge-hero-art")).toHaveJSProperty("complete",true);
-  await expect.poll(()=>page.locator(".challenge-hero-art").evaluate((el:HTMLImageElement)=>el.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator(".challenge-hero-art")).toHaveCount(0);
   const nav=page.getByRole("navigation",{name:"Categorías"});
   const rail=nav.locator(".challenge-category-rail");
   await expect(nav.getByRole("button",{name:/Darts/})).toHaveAttribute("aria-pressed","true");
