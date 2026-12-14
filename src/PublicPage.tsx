@@ -39,9 +39,9 @@ function CategoryPills({items,selected,onSelect}:{items:CategoryChoice[];selecte
  useEffect(()=>{
   const el=rail.current,active=el?.querySelector<HTMLElement>('[aria-pressed="true"]');if(!el||!active)return;
   const left=active.offsetLeft,right=left+active.offsetWidth;
-  if(left<el.scrollLeft||right>el.scrollLeft+el.clientWidth)el.scrollTo({left:Math.max(0,left-(el.clientWidth-active.offsetWidth)/2),behavior:"instant"});
+  if(left<el.scrollLeft||right>el.scrollLeft+el.clientWidth)el.scrollTo({left:Math.max(0,left-(el.clientWidth-active.offsetWidth)/2),behavior:"auto"});
  },[selected,items.length]);
- function move(direction:number){const el=rail.current;if(el)el.scrollBy({left:direction*Math.max(120,el.clientWidth*.75),behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});}
+ function move(direction:number){const el=rail.current;if(el)el.scrollBy({left:direction*Math.max(120,el.clientWidth*.75),behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});}
  return <nav className="challenge-category-nav" aria-label="Categorías">
   <button className="challenge-rail-arrow" type="button" aria-label="Categorías anteriores" disabled={!edges.left} onClick={()=>move(-1)}><ChevronLeft size={17} aria-hidden="true"/></button>
   <div className="challenge-category-rail" ref={rail}>{items.map(item=>{
