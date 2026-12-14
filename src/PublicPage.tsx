@@ -11,7 +11,6 @@ import type {WorkspaceOperation} from "../account-sync/destination/session-lifec
 import Stacks from "./Stacks";
 import { Layers as StacksIcon } from "lucide-react";
 import { CalendarHeart, Trophy, ChevronLeft, ChevronRight, Target, Grid2X2, CircleCheck, ChartNoAxesColumnIncreasing, Layers, CircleDashed, Tv, Hammer, GalleryVerticalEnd, Waypoints, ListChecks } from "lucide-react";
-import {challengeHeroArt} from "./challengeHeroArt";
 import { FeedIcon, ChallengesIcon, ScheduleIcon, SeasonalIcon, AskIcon, StatisticsIcon, HistoryIcon } from "./NavigationIcons";
 import { Brand, BRAND_TAGLINE } from "./Brand";
 import AskPeco from "./AskPeco";
@@ -447,14 +446,13 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       {challenges.map(item => <button key={item.id} type="button" aria-pressed={currentChallengeId === item.id} className={currentChallengeId === item.id ? "active" : ""} onClick={() => {setSelectedChallenge(item.id);setSelectedCategory("");setSelectedDifficulty("all");}}>{item.name}</button>)}
     </nav>}
 
-    {challenge && <div className="challenge-visual">
+    {challenge && <div className="challenge-visual" key={"detail:"+challenge.id}>
       <section className="public-challenge-heading challenge-hero-heading">
-        <img className="challenge-hero-art" src={challengeHeroArt} alt="" aria-hidden="true"/>
         <div className="challenge-hero-copy"><p className="public-section-kicker">CURRENT CHALLENGE</p><div className="challenge-hero-title"><h2>{challenge.name}</h2>{challenge.year && <span className="public-year">{challenge.year}</span>}</div>{challenge.description && <p className="public-challenge-description">{challenge.description}</p>}</div>
       </section>
 
       {account.snapshot&&challenge.rules&&<details className="challenge-edit"><summary>Reglas generales</summary><p style={{whiteSpace:"pre-wrap"}}>{challenge.rules}</p>{challenge.warnings?.map((w,i)=><p key={i}>{w}</p>)}</details>}{dynamic&&<small>Progreso de la categoría seleccionada. No se suman objetivos de categorías; las condiciones globales requieren revisión manual.</small>}
-      {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} rules={challenge.rules??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
+      {account.verified&&accountChallenges&&account.snapshot&&managedRows.some(r=>r.id===challenge.id)&&<ChallengeNameEditor key={"editor:"+challenge.id} id={challenge.id} name={challenge.name} description={challenge.description??""} rules={challenge.rules??""} save={saveChallenge} disabled={challengeBusy||challengeBlocked} onUnpublish={publication.challenges.some(c=>c.id===challenge.id)?()=>void unpublishChallenge(challenge.id):undefined}/>}
       <section className="public-stats" aria-label="Challenge progress">
         <article className="public-stat public-stat-featured"><span className="public-stat-label"><ChartNoAxesColumnIncreasing size={15} aria-hidden="true"/>{dynamic ? (currentTab ?? "CATEGORY") + " PROGRESS" : "PROGRESS"}</span><strong>{progress}<small>%</small></strong><div className="public-progress-track"><i style={{width: progress + "%"}}/></div></article>
         <article className="public-stat"><span className="public-stat-label"><Layers size={15} aria-hidden="true"/>CRITERIA</span><strong>{target}</strong><small>total</small></article>
@@ -463,7 +461,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
         <article className="public-stat"><span className="public-stat-label"><Tv size={15} aria-hidden="true"/>ANIME ASSIGNED</span><strong>{assigned}</strong><small>{dynamic ? "in this category" : "in this challenge"}</small></article>
       </section>
 
-      {tabs.length>1&&<CategoryPills key={challenge.id} selected={currentTab} onSelect={setSelectedCategory} items={tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return {id:tab,label:nineties?tab.toUpperCase():tab,completed:items.filter(c=>c.status==="completed").length,target:nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length};})}/>}
+      {tabs.length>1&&<CategoryPills key={"categories:"+challenge.id} selected={currentTab} onSelect={setSelectedCategory} items={tabs.map(tab=>{const items=criteria.filter(c=>categoryParts(c.categoryName).tab===tab);return {id:tab,label:nineties?tab.toUpperCase():tab,completed:items.filter(c=>c.status==="completed").length,target:nineties?targets[tab]:dynamic?(challenge.categories.find(c=>c.name===tab)?.target??items.length):items.length};})}/>}
       <div className="public-list-heading"><div><p className="public-section-kicker">THE LINEUP</p></div><span>{visibleCriteria.length+optionalCatalogue.length} SHOWN</span></div>
       <div className="public-filters challenge-state-filters" aria-label="Filtrar estado">
         {[["all", "Todas"], ["not_started", "Sin empezar"], ["in_progress", "Empezadas"], ["completed", "Finalizadas"], ["pending_validation", "Pendientes"]].map(([value, label]) =>
