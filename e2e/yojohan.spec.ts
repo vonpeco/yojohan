@@ -62,6 +62,10 @@ test("public deep links resolve the brand and existing PWA identity", async ({ p
   await expect(tagline).toBeVisible();
   for(const viewport of [{width:1280,height:900},{width:390,height:844},{width:320,height:800}]){
    await page.setViewportSize(viewport);
+   const mark=brand.locator(".brand-mark");
+   await expect(mark).toHaveCSS("width","55px");
+   await expect(mark).toHaveCSS("height","55px");
+   await expect(mark).toHaveCSS("margin-top","3px");
    const title=await brand.locator(".brand-copy b").boundingBox();
    const caption=await tagline.boundingBox();
    expect(title).not.toBeNull();
