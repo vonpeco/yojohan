@@ -16,7 +16,7 @@ import Stacks from "./Stacks";
 import { Layers as StacksIcon } from "lucide-react";
 import { CalendarHeart, Trophy, ChevronLeft, ChevronRight, Target, Grid2X2, CircleCheck, ChartNoAxesColumnIncreasing, Layers, CircleDashed, Tv, Hammer, GalleryVerticalEnd, Waypoints, ListChecks, MapPin, Cake, CalendarDays } from "lucide-react";
 import { FeedIcon, ChallengesIcon, ScheduleIcon, SeasonalIcon, AskIcon, StatisticsIcon, HistoryIcon } from "./NavigationIcons";
-import { Brand, BRAND_TAGLINE } from "./Brand";
+import { Brand } from "./Brand";
 import AskPeco from "./AskPeco";
 import Schedule from "./Schedule";
 import AnimeFeed, { FeedTimeline, type FeedPost } from "./AnimeFeed";
@@ -422,8 +422,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const progress = target ? Math.min(100,Math.round(completed / target * 100)) : 0;
 
   const identity = <header className="public-identity">
-    <div className="brand"><Brand /></div>
-    <p lang="en">{BRAND_TAGLINE}</p>
+    <div className="brand"><Brand tagline /></div>
     <GoogleAccountButton />{publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}
   </header>;
 
