@@ -44,6 +44,11 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
    if(b.ok!==true||!Array.isArray(b.publication?.challenges)||!b.publication.challenges.some((c:{id:string})=>c.id===value.id&&JSON.stringify(canonical(c))===JSON.stringify(canonical(value))))throw Error("Publicación no confirmada.");
    return b.publication;
   },
+  async publishSeasonal(expected:unknown,value:unknown,signal?:AbortSignal){
+   const b=await (await request({action:"seasonalPublish",expected,value},signal)).json();
+   if(b.ok!==true||!Array.isArray(b.publication?.challenges)||JSON.stringify(canonical(b.publication.seasonalPlanner))!==JSON.stringify(canonical(value)))throw Error("Selección pública no confirmada.");
+   return b.publication;
+  },
   async publishFavorites(expected:unknown[],value:unknown[],signal?:AbortSignal){
    const b=await (await request({action:"favoritesPublish",expected,value},signal)).json();
    if(b.ok!==true||!Array.isArray(b.publication?.favorites)||JSON.stringify(canonical(b.publication.favorites))!==JSON.stringify(canonical(value)))throw Error("Favoritos no confirmados.");
