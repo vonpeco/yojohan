@@ -103,13 +103,15 @@ test("public profile details sit below avatar and above navigation",async({page}
  await page.goto("./share/vonpeco-challenges");
  const avatar=page.locator(".public-profile-card"),details=page.locator(".public-profile-details"),nav=page.getByRole("navigation",{name:"Secciones"});
  await expect(details).toBeVisible();
- await expect(details.locator("dt")).toHaveText(["Birthday","Location","Joined MyAnimeList"]);
- await expect(details.locator("dd")).toHaveText(["Nov 02","Shimogamo Yusuiso","Sep 29, 2014"]);
+ await expect(details.locator("dt")).toHaveText(["Location","Birthday","Joined MAL"]);
+ await expect(details.locator("dd")).toHaveText(["Shimogamo Yusuiso","Nov 02","Sep 29, 2014"]);
  await expect(details.locator(":scope > div").first()).toHaveCSS("padding-top","3px");
  const a=(await avatar.boundingBox())!,d=(await details.boundingBox())!,n=(await nav.boundingBox())!;
  expect(a.y+a.height).toBeLessThanOrEqual(d.y);
  expect(d.y+d.height).toBeLessThanOrEqual(n.y);
- expect(d.width).toBeCloseTo(a.width,1);
+ expect(a.width-d.width).toBeCloseTo(14,1);
+ await expect(details.locator("dt svg")).toHaveCount(3);
+ await expect(details.locator(":scope > div").nth(1)).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
  await page.setViewportSize({width:390,height:844});
  await expect(details).toBeHidden();
  await expect(nav).toBeVisible();
