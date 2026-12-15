@@ -432,3 +432,27 @@ test("owner can publish additional official 90s criteria and categories without 
  assert.deepEqual(saved.challenges[1],original.challenges[1]);assert.deepEqual(saved.feedPosts,original.feedPosts);assert.deepEqual(saved.favorites,original.favorites);
  assert.equal((await call()).status,409);assert.equal(writes,1);
 });
+
+test("seasonal publication is owner-only, revision checked, and preserves all other public sections",async()=>{
+ const f=fixture(),original={challenges:[{id:"history"}],feedPosts:[{id:"post"}],favorites:[{year:2025}],stacks:[{id:"stack"}]};
+ let payload=JSON.stringify(original),writes=0;
+ f.env.AWC_DB={prepare(sql){return {bind(...args){return {async first(){
+  if(sql.startsWith("SELECT"))return args[0]===slug&&args[1]===workspace?{payload}:null;
+  if(sql.startsWith("UPDATE")){if(args[2]!==slug||args[3]!==workspace||args[4]!==payload)return null;payload=args[0];writes++;return {slug};}
+  throw Error("Unexpected SQL");
+ }}}}}};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const value={"2027-winter-11":{anime:{id:11,title:"Anime",cover:"",type:"TV",episodes:12,date:"2027-01"},choice:"planning",year:2027,season:"winter"}};
+ const send=(v=value,expected=null)=>worker.fetch(request({action:"seasonalPublish",value:v,expected}),f.env);
+ assert.equal((await worker.fetch(request({action:"seasonalPublish",value,expected:null},{authorization:""}),f.env)).status,403);
+ for(const change of [v=>v["2027-winter-11"].notes="private",v=>v["2027-winter-11"].anime.cover="https://other.example/a",v=>v["2027-winter-11"].anime.id=12,v=>v["2027-winter-11"].choice="invalid"]){const bad=structuredClone(value);change(bad);assert.equal((await send(bad)).status,400);}
+ assert.equal(writes,0);
+ assert.equal((await send()).status,200);assert.equal(writes,1);
+ const after=JSON.parse(payload);assert.deepEqual(after.seasonalPlanner,value);
+ for(const key of Object.keys(original))assert.deepEqual(after[key],original[key]);
+ assert.equal((await send()).status,200);assert.equal(writes,1);
+ const changed=structuredClone(value);changed["2027-winter-11"].choice="considering";
+ assert.equal((await send(changed)).status,409);assert.equal(writes,1);
+ assert.equal((await send(changed,value)).status,200);assert.equal(writes,2);
+ assert.equal((await send({},changed)).status,200);assert.deepEqual(JSON.parse(payload).seasonalPlanner,{});
+});
