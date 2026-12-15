@@ -354,11 +354,11 @@ export async function saveFeedTextDraft({client,id,text,expectedRevision}){
  return {ok:true,...after};
 }
 
-async function commitNewFeedDraft(client,current,next,expectedRevision){
+async function commitNewFeedDraft(client,current,next,expectedRevision,readOptions){
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
- const after=projectDraft(await readAccountWithOrder(client));
+ const after=projectDraft(await readAccountWithOrder(client,readOptions));
  if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
  return {ok:true,...after};
 }
@@ -588,12 +588,12 @@ export async function saveFavoriteYearDraft({client,year,value,expectedRevision}
 
 export async function saveFavoriteYearsDraft({client,edits,expectedRevision}){
  if(!Array.isArray(edits)||!edits.length||edits.length>300||new Set(edits.map(e=>e?.year)).size!==edits.length||!edits.every(e=>exact(e,["year","value"])&&validFavoriteYear(e.year,e.value))||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid favorite years");
- const state=await readAccountWithOrder(client),current=projectDraft(state);
+ const state=await readAccountWithOrder(client,{pageSize:50}),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const changes=edits.filter(e=>JSON.stringify(current.projection.workspace.favorites?.[String(e.year)])!==JSON.stringify(e.value));
  if(!changes.length)return {ok:true,unchanged:true,...current};
  const years=new Set(changes.map(e=>e.year));
  const next={...current.payload,favoriteYears:[...(current.payload.favoriteYears??[]).filter(r=>!years.has(r.year)),...structuredClone(changes)]};
  projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
- return commitNewFeedDraft(client,current,next,expectedRevision);
+ return commitNewFeedDraft(client,current,next,expectedRevision,{pageSize:50});
 }
