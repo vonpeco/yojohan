@@ -514,3 +514,11 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .account-recovery-form{display:grid;gap:7px;padding:10px;border:1px solid var(--yo-border);border-radius:8px;max-width:260px;box-sizing:border-box;text-align:left}
 .account-recovery-form label{font-size:12px;color:var(--yo-muted)}
 .account-recovery-form input[type=password]{min-width:0;width:100%;box-sizing:border-box;padding:7px 8px;background:var(--yo-control);color:inherit;border:1px solid var(--yo-border);border-radius:5px;font:inherit}
+
+/* Keep the profile/navigation rail independent of the feed and other sections. */
+@media(min-width:901px){
+ .public-shell .public-layout{align-items:start;min-width:0}
+ .public-shell .public-sidebar{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-gutter:stable;z-index:2}
+ .public-shell .public-sidebar>.public-profile-block,.public-shell .public-sidebar>.public-section-nav{flex-shrink:0}
+ .public-shell .public-section-content{min-width:0;isolation:isolate}
+}
