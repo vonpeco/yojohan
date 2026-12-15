@@ -399,9 +399,9 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 }
 
 /* Compact profile facts between the avatar and public navigation. */
-.public-profile-block{display:grid;gap:8px;min-width:0}
-.public-profile-details{margin:0;min-width:0;border-radius:6px;overflow:hidden;font-size:11px;line-height:1.45}
-.public-profile-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:6px;padding:8px;background:#191720}
+.public-profile-block{display:grid;gap:4px;min-width:0}
+.public-profile-details{margin:0;min-width:0;border-radius:5px;overflow:hidden;font-size:11px;line-height:1.25}
+.public-profile-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:5px;padding:3px 6px;background:#191720}
 .public-profile-details>div:nth-child(even){background:#15131c}
 .public-profile-details dt{font-weight:600;color:#ddd5e6}
 .public-profile-details dd{margin:0;text-align:right;color:#c2bacd;overflow-wrap:anywhere}
