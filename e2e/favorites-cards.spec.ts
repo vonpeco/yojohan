@@ -99,3 +99,39 @@ test("public favorites share annual tile styling without exposing editing contro
  await page.setViewportSize({width:390,height:844});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+
+test("manual inclusion by MAL ID supports the same compilation in separate years",async({page})=>{
+ const data=[{node:{id:123,title:"Compilation OVA",media_type:"ova",start_date:"1985-01-01",end_date:"1989-01-01"},list_status:{status:"completed",score:9}}];
+ await page.route("**/api/animelist?**",r=>r.fulfill({json:{data,paging:{}}}));
+ await page.goto("./");
+ const nav=page.getByRole("navigation",{name:"Navegación principal"});
+ await nav.getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ for(const year of [1985,1986]){
+  await page.getByRole("textbox",{name:"Año manual",exact:true}).fill(String(year));
+  await page.getByRole("button",{name:"Abrir año",exact:true}).click();
+  const editor=page.getByRole("region",{name:"Favoritos de "+year});
+  await expect(editor.getByRole("article",{name:"Compilation OVA"})).toHaveCount(0);
+  const details=editor.locator(".fy-manual-add");
+  if(!await details.evaluate(e=>(e as HTMLDetailsElement).open))await details.locator("summary").click();
+  await editor.getByRole("textbox",{name:"MAL ID o enlace"}).fill(year===1985?"123":"https://myanimelist.net/anime/123/Compilation");
+  await editor.getByRole("button",{name:"Buscar ID",exact:true}).click();
+  await editor.getByRole("button",{name:"Agregar candidata",exact:true}).click();
+  const card=editor.getByRole("article",{name:"Compilation OVA"});
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Inclusión manual · MAL: 1989")).toBeVisible();
+  await card.getByRole("button",{name:"Elegir ganador: Compilation OVA"}).click();
+  await expect(card.getByRole("button",{name:"Quitar ganador: Compilation OVA"})).toHaveAttribute("aria-pressed","true");
+  await editor.getByRole("button",{name:"Cerrar",exact:true}).click();
+ }
+ await page.reload();
+ await nav.getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ for(const year of [1985,1986]){
+  await page.getByRole("button",{name:new RegExp(year+".*Compilation OVA")}).click();
+  const editor=page.getByRole("region",{name:"Favoritos de "+year});
+  await expect(editor.getByRole("button",{name:"Quitar ganador: Compilation OVA"})).toHaveAttribute("aria-pressed","true");
+  await editor.getByRole("button",{name:"Cerrar",exact:true}).click();
+ }
+ await page.getByRole("button",{name:/1989.*Pending/}).click();
+ await expect(page.getByRole("region",{name:"Favoritos de 1989"}).getByRole("button",{name:"Elegir ganador: Compilation OVA"})).toHaveAttribute("aria-pressed","false");
+});
