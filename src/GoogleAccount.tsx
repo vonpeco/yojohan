@@ -170,6 +170,6 @@ export function GoogleAccountButton(){
   {!account.verified&&!account.busy&&<label className="account-remember"><input type="checkbox" checked={keepLogin} onChange={e=>setKeepLogin(e.target.checked)}/>Mantener sesión en este dispositivo</label>}
   {account.error&&<small role="status">{account.error}</small>}
   {account.verified&&account.snapshot&&account.trusted&&<details className="account-device-options"><summary>Dispositivo</summary><button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>{if(window.confirm("Olvidar este dispositivo? Necesitarás tu clave para volver a abrir la cuenta."))void account.forgetDevice();}}>Olvidar este dispositivo</button></details>}
-  {needsRecovery&&<>{account.trusted&&<button type="button" className="account-entry-link" disabled={unlocking} onClick={account.retryDevice}>Reintentar acceso</button>}<details className="account-device-options"><summary>Recuperar acceso</summary>{recoveryForm}</details></>}
+  {needsRecovery&&<>{account.trusted&&<button type="button" className="account-entry-link" disabled={unlocking} onClick={account.retryDevice}>Reintentar acceso</button>}<details className="account-device-options" id="account-recovery-options"><summary>Recuperar acceso</summary>{recoveryForm}</details></>}
  </div>;
 }

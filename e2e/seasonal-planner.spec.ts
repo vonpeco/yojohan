@@ -86,7 +86,7 @@ test("published seasonal choices are visible without login and cannot be changed
  await expect(page.getByRole("button",{name:"VonPeco’s selection (1)"})).toBeVisible();
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toBeDisabled();
- await expect(page.getByRole("button",{name:"Publish choices (all seasons)"})).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Publish choices",exact:true})).toHaveCount(0);
  await expect(page.locator(".seasonal-card")).toHaveCount(1);
  await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.locator(".seasonal-card")).toHaveCount(2);
