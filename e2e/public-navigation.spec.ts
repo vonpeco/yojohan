@@ -108,3 +108,33 @@ test("X posts use the direct light player without an intermediate video", async 
     expect(viewportBounds.x + viewportBounds.width).toBeLessThanOrEqual(width);
   }
 });
+
+
+test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",async({page})=>{
+ await page.setViewportSize({width:1440,height:650});
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:Array.from({length:24},(_,i)=>({id:"scroll-"+i,text:"Feed entry "+i+" "+(i%2===0?"https://x.com/example/status/1234567890":"https://youtu.be/M7lc1UVf-VE"),createdAt:"2025-01-01T00:00:00Z",visibility:"public",spoiler:false}))}}}));
+ await page.route("https://platform.twitter.com/**",r=>r.fulfill({contentType:"text/html",body:"<title>Mock X</title>"}));
+ await page.goto("/feed/");
+ const rail=page.locator(".public-sidebar");
+ const content=page.locator(".public-section-content");
+ await expect(rail).toBeVisible();
+ await expect(page.locator("article.feed-post")).toHaveCount(24);
+ await expect(rail).toHaveCSS("position","sticky");
+ await page.evaluate(()=>window.scrollTo(0,400));
+ await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
+ const before=(await rail.boundingBox())!;
+ await page.evaluate(()=>window.scrollTo(0,900));
+ await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
+ const after=(await rail.boundingBox())!;
+ expect(after.x).toBeCloseTo(before.x,0);
+ expect(after.x+after.width).toBeLessThan((await content.boundingBox())!.x);
+ expect(after.y+after.height).toBeLessThanOrEqual(650-16+1);
+ expect(await rail.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
+ await rail.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await expect.poll(()=>rail.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+ expect(await page.evaluate(()=>window.scrollY)).toBe(900);
+ await expect(rail.getByRole("button",{name:"Favorites by Year",exact:true})).toBeInViewport();
+ await page.setViewportSize({width:390,height:844});
+ await expect(rail.locator("nav")).toHaveCSS("position","fixed");
+ await expect(rail.locator(".public-profile-card")).toBeHidden();
+});
