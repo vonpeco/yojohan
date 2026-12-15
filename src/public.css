@@ -367,7 +367,7 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 /* Public profile now occupies the left rail; no global MAL banner. */
 .public-sidebar{min-width:0;display:flex;flex-direction:column;gap:30px}
 .public-profile-card{display:flex;flex-direction:column;align-items:center;gap:7px;background:#191720;color:var(--yo-violet);border-radius:7px;padding:8px;text-decoration:none}
-.public-profile-card img{display:block;width:85%;aspect-ratio:1;border-radius:50%;object-fit:cover;object-position:center 30%}
+.public-profile-card img{display:block;width:75%;aspect-ratio:1;border-radius:50%;object-fit:cover;object-position:center 30%}
 .public-profile-card strong{font:600 27px/1.15 var(--yo-heading);overflow-wrap:anywhere}
 @media(min-width:901px){.public-layout{margin-top:18px}.public-sidebar{position:sticky;top:16px}.public-sidebar .public-section-nav{position:static}.public-section-content{padding-top:8px}}
 @media(max-width:900px){.public-sidebar{display:contents}.public-profile-card{display:none}.public-shell .public-section-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.public-shell .public-section-nav button{font-size:10px;gap:4px}.public-shell .public-section-nav button span{white-space:nowrap}}
@@ -399,9 +399,9 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 }
 
 /* Compact profile facts between the avatar and public navigation. */
-.public-profile-block{display:grid;gap:8px;min-width:0}
-.public-profile-details{margin:0;min-width:0;border-radius:6px;overflow:hidden;font-size:11px;line-height:1.45}
-.public-profile-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:6px;padding:8px;background:#191720}
+.public-profile-block{display:grid;gap:4px;min-width:0}
+.public-profile-details{margin:0;min-width:0;border-radius:5px;overflow:hidden;font-size:11px;line-height:1.25}
+.public-profile-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:5px;padding:3px 6px;background:#191720}
 .public-profile-details>div:nth-child(even){background:#15131c}
 .public-profile-details dt{font-weight:600;color:#ddd5e6}
 .public-profile-details dd{margin:0;text-align:right;color:#c2bacd;overflow-wrap:anywhere}
