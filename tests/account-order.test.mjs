@@ -429,3 +429,22 @@ test("official optional criteria are selected and assigned atomically without ch
  assert.deepEqual(medium.projection.workspace.criteriaPacks.find(p=>p.id==="90s-medium").criteria[0].assignedAnimeIds,[44]);
  assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {importSeasonalChoicesDraft} from "../account-sync/destination/account-draft.mjs";
+test("seasonal recovery imports missing browser choices atomically and preserves existing account selections",async()=>{
+ const f=fixture(),entry=(id,choice)=>({choice,year:2027,season:"winter",anime:{id,title:"Anime "+id,cover:"",type:"TV",episodes:12,studios:"",source:"",synopsis:"",date:"",genres:""}});
+ const original={collection:"seasonalPlanner",id:"2027-winter-3",payload:{value:entry(3,"planning")}};
+ f.imported.push(original);f.rows.push({...structuredClone(original),sequence:3,revision:1,deletedAt:null});
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ await saveChallengeNameDraft({client:f.client,id:"a",name:"Changed A",expectedRevision:0});
+ const selections={"2027-winter-3":entry(3,"skipping"),"2027-winter-4":entry(4,"considering"),"2027-winter-5":entry(5,"planning")};
+ assert.equal((await importSeasonalChoicesDraft({client:f.client,selections,expectedRevision:0})).conflict,true);
+ await assert.rejects(importSeasonalChoicesDraft({client:f.client,selections:{bad:entry(4,"planning")},expectedRevision:1}),/Invalid/);
+ const result=await importSeasonalChoicesDraft({client:f.client,selections,expectedRevision:1});
+ assert.equal(result.revision,2);
+ assert.deepEqual(result.projection.workspace.seasonalPlanner,{"2027-winter-3":entry(3,"planning"),"2027-winter-4":entry(4,"considering"),"2027-winter-5":entry(5,"planning")});
+ assert.equal(result.projection.workspace.challenges.find(c=>c.id==="a").name,"Changed A");
+ assert.equal((await importSeasonalChoicesDraft({client:f.client,selections,expectedRevision:2})).unchanged,true);
+ assert.equal(revision,2);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
