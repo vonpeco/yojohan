@@ -5,21 +5,15 @@ import avatar from "../avatar.png";
 import "./anime-feed.css";
 import {readFeedImage, uploadFeedImage, type CloudImage} from "./feedMedia";
 import type {AccountMedia} from "./accountFeedBridge";
+import {youtubeVideo,youtubeTextParts,youtubeEmbed,type YouTubeVideo} from "./feedYouTube.mjs";
 export type FeedPost = {id:string;text:string;createdAt:string;visibility:"private"|"public";spoiler:boolean;pinned?:boolean;draft?:boolean;customDate?:boolean;tags?:string[];gallery?:string[];cloudGallery?:CloudImage[];animeId?:number;animeTitle?:string;episode?:number;media?:{kind:"image"|"video";url:string}|CloudImage};
-function youtubeId(value:string) {
- try {
-  const u=new URL(value); if(u.protocol!=="https:")return null;
-  const host=u.hostname.toLowerCase();
-  const parts=u.pathname.split("/").filter(Boolean);
-  const id=host==="youtu.be"?parts[0]:["youtube.com","www.youtube.com","m.youtube.com","www.youtube-nocookie.com"].includes(host)?(u.pathname==="/watch"?u.searchParams.get("v"):["embed","shorts","live"].includes(parts[0])?parts[1]:null):null;
-  return id&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:null;
- } catch {return null;}
-}
-function YouTubePreview({id}:{id:string}) {
+function YouTubePreview({video}:{video:YouTubeVideo}) {
  const [playing,setPlaying]=useState(false);
  const [thumbnail,setThumbnail]=useState("maxresdefault");
- const watch="https://www.youtube.com/watch?v="+id;
- return <div className="feed-youtube">{playing?<iframe title="Video de YouTube" src={"https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1"} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen/>:<button type="button" className="feed-youtube-preview" aria-label="Reproducir video de YouTube" onClick={()=>setPlaying(true)}><img src={"https://i.ytimg.com/vi/"+id+"/"+thumbnail+".jpg"} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={e=>{if(thumbnail!=="hqdefault"&&e.currentTarget.naturalWidth<320)setThumbnail(thumbnail==="maxresdefault"?"mqdefault":"hqdefault")}} onError={()=>{if(thumbnail!=="hqdefault")setThumbnail(thumbnail==="maxresdefault"?"mqdefault":"hqdefault")}}/><span className="feed-youtube-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button>}<a className="feed-youtube-source" href={watch} target="_blank" rel="noopener noreferrer">youtube.com ↗</a></div>;
+ const [imageFailed,setImageFailed]=useState(false);
+ const id=video.id;
+ const fallback=()=>{if(thumbnail==="maxresdefault")setThumbnail("mqdefault");else if(thumbnail==="mqdefault")setThumbnail("hqdefault");else setImageFailed(true);};
+ return <div className="feed-youtube">{playing?<iframe title="Video de YouTube" src={youtubeEmbed(video,window.location.origin)} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen/>:<button type="button" className="feed-youtube-preview" aria-label="Reproducir video de YouTube" onClick={()=>setPlaying(true)}>{!imageFailed&&<img src={"https://i.ytimg.com/vi/"+id+"/"+thumbnail+".jpg"} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={e=>{if(thumbnail!=="hqdefault"&&e.currentTarget.naturalWidth<320)fallback();}} onError={fallback}/>}<span className="feed-youtube-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button>}<div className="feed-youtube-actions"><a className="feed-youtube-source" href={video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">Ver en YouTube ↗</a>{playing&&<button type="button" className="feed-chip" onClick={()=>setPlaying(false)}>Cerrar reproductor</button>}</div>{playing&&<small className="feed-youtube-help">Si el video no se reproduce aquí, podés abrirlo directamente en YouTube.</small>}</div>;
 }
 function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMedia}:{
  image:CloudImage;api:string;syncCode?:string;slug?:string;postId?:string;preview?:boolean;accountMedia?:AccountMedia
@@ -58,8 +52,8 @@ function Media({post,api,syncCode,slug}:{post:FeedPost;api?:string;syncCode?:str
  }
  if(m.kind==="cloudinary")return null;
  if(!/^https:\/\//i.test(m.url))return null;
- const id=youtubeId(m.url);
- if(id)return <YouTubePreview key={id} id={id}/>;
+ const video=youtubeVideo(m.url);
+ if(video)return <YouTubePreview key={video.id+":"+video.start} video={video}/>;
  return m.kind==="video"?<><video className="feed-media" src={m.url} controls preload="none" playsInline/><a className="feed-anime" href={m.url} target="_blank" rel="noopener noreferrer">Abrir video ↗</a></>:<img className="feed-media" src={m.url} alt="Imagen adjunta" loading="lazy" referrerPolicy="no-referrer"/>;
 }
 function splitXPost(text: string) {
@@ -126,8 +120,11 @@ function PostContent({post,api,syncCode,slug,privateAccount=false}:{post:FeedPos
  const [mediaAllowed,setMediaAllowed]=useState(false);
  const xPost=splitXPost(post.text);
  const comment=xPost?.comment??post.text;
- const text=comment&&<p className="feed-text">{comment}</p>;
- const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id} url={xPost.url}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/></>;
+ const parts=youtubeTextParts(comment);
+ const attached=post.media&&post.media.kind!=="cloudinary"?youtubeVideo(post.media.url):null;
+ const videos=[...new Map(parts.flatMap(p=>p.video&&p.video.id!==attached?.id?[[p.video.id,p.video] as const]:[])).values()];
+ const text=comment&&<p className="feed-text">{parts.map((part,i)=>part.video?<a key={i} className="feed-inline-link" href={part.video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">{part.text}</a>:<span key={i}>{part.text}</span>)}</p>;
+ const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id} url={xPost.url}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
  return post.spoiler
   ? <details onToggle={e=>setRevealed(e.currentTarget.open)}><summary>Mostrar spoiler</summary>{text}{revealed&&media}</details>
   : <>{text}{media}</>;
