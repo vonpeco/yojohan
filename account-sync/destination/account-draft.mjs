@@ -1,5 +1,6 @@
 // Pilot: private challenge-name edits live in a single encrypted, revisioned draft.
 // The verified imported records and their digest never change.
+import {NINETIES_CRITERIA,NINETIES_TARGETS} from "../../src/ninetyCatalogue.mjs";
 import {validateBlueprint} from "./challenge-blueprint.mjs";
 import {readAccountWithOrder} from "./account-order.mjs";
 import {evaluateAutomaticRule,evaluateMixedRule} from "../../src/rules.js";
@@ -108,14 +109,42 @@ function withNewChallenges(projection,payload){
  }
  return projection;
 }
+function withNinetiesSelections(projection,payload){
+ const list=payload.ninetiesSelections??[];
+ if(!Array.isArray(list)||list.length>75||Object.hasOwn(payload,"ninetiesSelections")&&payload.ninetiesSelections===null)throw Error("Invalid nineties selection");
+ if(!list.length)return projection;
+ const challenge=projection.sections.challenges.find(r=>r.id==="90s-decade")?.payload;
+ if(challenge?.status!=="active")throw Error("Inactive nineties challenge");
+ for(const item of list){
+  if(!exact(item,["level","criterionId"])||!Object.hasOwn(NINETIES_TARGETS,item.level)||!Number.isSafeInteger(item.criterionId))throw Error("Invalid nineties selection");
+  const source=NINETIES_CRITERIA.find(k=>k.id===item.criterionId);
+  if(!source)throw Error("Unknown official criterion");
+  const level=item.level,title="90's Decade — "+level[0].toUpperCase()+level.slice(1),id="90s-"+source.id;
+  const packs=projection.sections.criteriaPacks.filter(r=>r.payload.challengeId==="90s-decade");
+  const current=packs.flatMap(r=>r.payload.criteria.filter(k=>!k.retired&&k.difficulty?.includes(level)));
+  if(current.length>=NINETIES_TARGETS[level]||current.some(k=>k.id===id||k.title===source.title))throw Error("Difficulty full or criterion already selected");
+  const matching=packs.filter(r=>r.payload.source==="official_90s_catalog"&&(r.payload.title===title||r.id==="90s-"+level));
+  if(matching.length>1)throw Error("Ambiguous official pack");
+  let pack=matching[0];
+  if(!pack){
+   const packId="90s-"+level;
+   if(projection.sections.criteriaPacks.some(r=>r.id===packId))throw Error("Conflicting official pack");
+   pack={id:packId,payload:{id:packId,challengeId:"90s-decade",title,source:"official_90s_catalog",criteria:[]}};
+   projection.sections.criteriaPacks.push(pack);
+  }
+  if(pack.payload.criteria.some(k=>k.id===id))throw Error("Protected criterion");
+  pack.payload.criteria.push({id,order:source.id-1,sourceText:source.title,title:source.title,group:source.group,difficulty:[level],validationMode:"manual",automaticRule:null,manualInstructions:source.detail??"",status:"not_started",validationResult:null,assignedAnimeIds:[],notes:"",evidenceIds:[]});
+ }
+ return projection;
+}
 function challengeBaseline(state,payload){
- return withNewChallenges(structuredClone(state.projection),payload);
+ return withNinetiesSelections(withNewChallenges(structuredClone(state.projection),payload),payload);
 }
 export function projectDraft(state){
  if(!state?.projection||!state.metadata)throw Error("Verified account required");
  const draft=state.draft;
  const payload=draft?.payload??{format,version:1,baseSha256:state.metadata.sha256,challengeNames:[]};
- if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides","newChallenges","challengeManagement","favoriteYears"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
+ if(!exact(payload,["format","version","baseSha256","challengeNames",...["stackMetadata","feedText","seasonalChoices","askReplies","challengeOrder","criterionNotes","criterionAssignments","criterionManualValidations","criterionRuleValidations","newFeedDrafts","seasonalOverrides","stackOverrides","feedDraftOverrides","newChallenges","challengeManagement","favoriteYears","ninetiesSelections"].filter(k=>Object.hasOwn(payload,k))])||payload.format!==format||payload.version!==1||payload.baseSha256!==state.metadata.sha256||!Array.isArray(payload.challengeNames))throw Error("Invalid draft baseline");
  const projection=challengeBaseline(state,payload),byId=new Map(projection.sections.challenges.map(r=>[r.id,r])),seen=new Set();
  for(const change of payload.challengeNames){
   if(!exact(change,["id","name"])||!byId.has(change.id)||seen.has(change.id)||!validName(change.name))throw Error("Invalid draft edit");
@@ -471,6 +500,25 @@ export async function saveCriterionNotesDraft({client,packId,id,notes,expectedRe
  const edits=(current.payload.criterionNotes??[]).filter(r=>r.packId!==packId||r.id!==id);
  if(notes!==base.notes)edits.push({packId,id,notes});
  const next={...current.payload,criterionNotes:edits};
+ const saved=await client.saveDraft(expectedRevision,next);
+ if(saved?.conflict===true)return {ok:false,conflict:true};
+ if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
+ const after=projectDraft(await readAccountWithOrder(client));
+ if(after.revision!==saved.revision||JSON.stringify(after.payload)!==JSON.stringify(next))return {ok:false,conflict:true};
+ return {ok:true,...after};
+}
+
+export async function selectNinetiesCriterionDraft({client,level,criterionId,ids,expectedRevision}){
+ if(!Object.hasOwn(NINETIES_TARGETS,level)||!Number.isSafeInteger(criterionId)||!validAnimeIds(ids)||ids.length!==1||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid official criterion request");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const next={...current.payload,ninetiesSelections:[...(current.payload.ninetiesSelections??[]),{level,criterionId}]};
+ const base=challengeBaseline(state,next);
+ const id="90s-"+criterionId;
+ const matches=base.sections.criteriaPacks.filter(r=>r.payload.challengeId==="90s-decade"&&r.payload.criteria.some(k=>k.id===id&&k.difficulty?.includes(level)));
+ if(matches.length!==1)throw Error("Unverified official criterion");
+ next.criterionAssignments=[...(current.payload.criterionAssignments??[]),{packId:matches[0].id,id,ids:[...ids]}];
+ projectDraft({...state,draft:{revision:expectedRevision+1,payload:next}});
  const saved=await client.saveDraft(expectedRevision,next);
  if(saved?.conflict===true)return {ok:false,conflict:true};
  if(saved?.ok!==true||saved.revision!==expectedRevision+1)throw Error("Unconfirmed draft save");
