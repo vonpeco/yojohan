@@ -64,7 +64,7 @@ jobs:
           if(await smoke(custom,true)){console.log("Both origins already pass; no Worker changes needed.");process.exit(0);}
           const previous=execFileSync("git",["show","a30f72d84eb63d42e46010b4e8f040d35b19683b:account-sync/destination/worker-candidate.mjs"],{encoding:"utf8"});
           const next=await readFile("account-sync/destination/worker-candidate.mjs","utf8");
-          const response=await api("/content");
+          const response=await api(""); // Cloudflare Download Worker Script endpoint; /content is upload-only.
           if(!(response.headers.get("Content-Type")||"").includes("multipart/form-data"))throw Error("Unrecognized live module format; refusing replacement.");
           const form=await response.formData();
           const modules=[...form.entries()].filter(([,v])=>typeof v!=="string"&&/javascript/.test(v.type));
