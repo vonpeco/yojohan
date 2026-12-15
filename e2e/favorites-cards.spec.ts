@@ -76,3 +76,26 @@ test("mobile year tap brings the editor into view and close returns to the year"
  await year.click();
  await expect(editor.getByRole("textbox",{name:"Buscar anime"})).toBeInViewport();
 });
+
+test("public favorites share annual tile styling without exposing editing controls",async({page})=>{
+ await page.setViewportSize({width:1280,height:900});
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[],favorites:[
+ {year:2024,winnerId:101,anime:[{id:101,title:"Winner anime",posterUrl:"https://example.com/winner.png"},{id:102,title:"Other candidate"}]},
+ {year:2025,winnerId:null,anime:[{id:103,title:"First candidate"},{id:104,title:"Second candidate"}]}
+ ]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("https://example.com/winner.png",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"><rect width="100" height="150" fill="purple"/></svg>'}));
+ await page.goto("/share/vonpeco-challenges");
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Favorites by Year",exact:true}).click();
+ const cards=page.locator(".fy-year-grid > .fy-year-card");
+ await expect(cards).toHaveCount(2);
+ await expect(cards.first()).toHaveAttribute("aria-label","2025");
+ await expect(cards.first().locator(".fy-year-caption")).toHaveText("2 candidates");
+ await expect(cards.last().locator(".fy-year-caption")).toHaveText("Winner anime");
+ await expect(cards.last().getByRole("link",{name:"Winner anime"})).toHaveAttribute("href","https://myanimelist.net/anime/101");
+ await expect(cards.last().getByRole("link",{name:"Other candidate"})).toHaveCount(0);
+ await expect(cards.last()).toHaveCSS("background-color","rgb(33, 28, 43)");
+ await expect(page.getByRole("button",{name:/Guardar cambios|Publicar \/ actualizar favoritos|PNG ·/})).toHaveCount(0);
+ await page.setViewportSize({width:390,height:844});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
