@@ -9,9 +9,9 @@ import {createSessionLifecycle,type WorkspaceSession,type WorkspaceSnapshot} fro
 type WorkspaceAccess=WorkspaceSession;
 const unavailable=async()=>{throw Error("Account unavailable");};
 const lockedWorkspace:WorkspaceAccess={unlock:unavailable,refresh:unavailable,edit:unavailable,lock:()=>{}};
-type Account={snapshot:WorkspaceSnapshot|null;workspace:WorkspaceAccess;enabled:boolean;verified:boolean;busy:boolean;error:string;login:(remember?:boolean)=>Promise<void>;logout:()=>Promise<void>;trusted:boolean;forgetDevice:()=>Promise<void>};
+type Account={snapshot:WorkspaceSnapshot|null;workspace:WorkspaceAccess;enabled:boolean;verified:boolean;busy:boolean;error:string;login:(remember?:boolean)=>Promise<void>;logout:()=>Promise<void>;trusted:boolean;forgetDevice:()=>Promise<void>;retryDevice:()=>void};
 const noop=async()=>{};
-const defaultAccount:Account={snapshot:null,workspace:lockedWorkspace,enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop,trusted:false,forgetDevice:noop};
+const defaultAccount:Account={snapshot:null,workspace:lockedWorkspace,enabled:false,verified:false,busy:false,error:"",login:noop,logout:noop,trusted:false,forgetDevice:noop,retryDevice:()=>{}};
 const AccountContext=createContext<Account>(defaultAccount);
 let clientPromise:Promise<SupabaseClient>|null=null;
 const authStorage=()=>createAuthStorage(sessionStorage,localStorage);
@@ -41,6 +41,7 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
  const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
  const [deviceOwner,setDeviceOwner]=useState<string|null>(null),[trusted,setTrusted]=useState(false),[restoring,setRestoring]=useState(false);
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(enabled),[error,setError]=useState("");
+ const [restoreAttempt,setRestoreAttempt]=useState(0);
  useEffect(()=>{
   if(!enabled)return;
   let closed=false,generation=0,verifiedOwner:string|null=null,unsubscribe:()=>void=()=>{},removePageListeners:()=>void=()=>{};
@@ -82,22 +83,22 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
   if(!deviceOwner||!verified)return;
   let cancelled=false;const epoch=snapshotEpoch.current;
   const active=()=>!cancelled&&epoch===snapshotEpoch.current&&!signingOut.current;
-  setRestoring(true);
+  setRestoring(true);setError("");
   void (async()=>{
    try{
     const key=await loadDeviceKey(deviceOwner);
     if(!active())return;
     setTrusted(!!key);
     if(!key)return;
-    // Existing consent to remember this personal device also keeps Google signed in.
-    try{authStorage().setRemembered(true);}catch{/* Continue using the current tab. */}
+    // Restoring a device key must not override the current Google session preference.
     const result=await lifecycle.unlock(getVerifiedFeedSession,undefined);
     if(active())setSnapshot(result);
-   }catch{if(active())setError("No se pudo abrir el dispositivo recordado. Usá tu clave de recuperación.");}
+   }catch{if(active())setError("No se pudo abrir la sesión recordada. Reintentá antes de volver a ingresar la clave.");}
    finally{if(active())setRestoring(false);}
   })();
   return()=>{cancelled=true;};
- },[deviceOwner,verified,lifecycle]);
+ },[deviceOwner,verified,lifecycle,restoreAttempt]);
+ function retryDevice(){if(verified&&deviceOwner&&trusted&&!snapshot&&!busy&&!restoring){setRestoring(true);setError("");setRestoreAttempt(n=>n+1);}}
  async function forgetDevice(){
   if(!verified||!deviceOwner||busy||restoring)return;
   setRestoring(true);setError("");
@@ -130,18 +131,45 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
   edit:async(operation,input)=>{const epoch=snapshotEpoch.current,result=await lifecycle.edit(operation,input);if(epoch!==snapshotEpoch.current)throw Error("Session changed");if(result.ok)setSnapshot(result);return result;},
   lock:()=>{snapshotEpoch.current++;lifecycle.lock();setSnapshot(null);}
  }:lockedWorkspace;
- return <AccountContext.Provider value={{snapshot:verified?snapshot:null,workspace,enabled,verified,busy:busy||restoring,error,login,logout,trusted,forgetDevice}}>{children}</AccountContext.Provider>;
+ return <AccountContext.Provider value={{snapshot:verified?snapshot:null,workspace,enabled,verified,busy:busy||restoring,error,login,logout,trusted,forgetDevice,retryDevice}}>{children}</AccountContext.Provider>;
 }
 export function GoogleAccountButton(){
  const account=useGoogleAccount();
- const [remember,setRemember]=useState(()=>matchMedia("(display-mode: standalone)").matches);
- const [keepLogin,setKeepLogin]=useState(()=>matchMedia("(display-mode: standalone)").matches);
- const [showKey,setShowKey]=useState(false),[unlocking,setUnlocking]=useState(false),[unlockError,setUnlockError]=useState("");
+ // A personal device can keep the login and the separate non-extractable key.
+ // The owner can opt out before OAuth, including on a shared browser.
+ const [keepLogin,setKeepLogin]=useState(true);
+ const [remember,setRemember]=useState(false);
+ const [unlocking,setUnlocking]=useState(false),[unlockError,setUnlockError]=useState("");
  const key=useRef<HTMLInputElement>(null);
- useEffect(()=>{if(!account.verified){setShowKey(false);setRemember(matchMedia("(display-mode: standalone)").matches);setUnlockError("");if(key.current)key.current.value="";}},[account.verified]);
- async function unlock(){const code=key.current?.value.trim()??"";if(!code||unlocking)return;if(key.current)key.current.value="";setUnlocking(true);setUnlockError("");
-  try{await account.workspace.unlock(code,remember);setShowKey(false);}catch{setUnlockError("No se pudo activar la edición. Revisá tu clave de cuenta.");}finally{setUnlocking(false);}
+ useEffect(()=>{
+  if(account.verified){setRemember(authStorage().remembered());}
+  else {setUnlockError("");if(key.current)key.current.value="";}
+ },[account.verified,account.trusted]);
+ async function unlock(){
+  const code=key.current?.value.trim()??"";
+  if(!code||unlocking||account.busy)return;
+  if(key.current)key.current.value="";
+  setUnlocking(true);setUnlockError("");
+  try{await account.workspace.unlock(code,remember);}
+  catch{setUnlockError("No se pudo abrir la cuenta. Revisá la clave o reintentá.");}
+  finally{setUnlocking(false);}
  }
  if(!account.enabled)return null;
- return <div className="account-inline-access"><button type="button" className="account-entry-link" disabled={account.busy} onClick={()=>void (account.verified?account.logout():account.login(keepLogin))}>{account.verified?"Cerrar sesión":account.busy?"Comprobando…":"Iniciar sesión con Google"}</button>{!account.verified&&!account.busy&&<label style={{display:"flex",alignItems:"center",gap:6}}><input type="checkbox" checked={keepLogin} onChange={e=>setKeepLogin(e.target.checked)}/>Mantener sesión en este dispositivo</label>}{account.error&&<small role="status">{account.error}</small>}{account.verified&&account.trusted&&<button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>{if(window.confirm("Olvidar este dispositivo? Necesitarás tu clave para volver a activar la edición."))void account.forgetDevice();}}>Olvidar este dispositivo</button>}{account.verified&&account.busy&&!account.snapshot&&<small role="status">Recuperando edición…</small>}{account.verified&&!account.busy&&!account.snapshot&&<><button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>setShowKey(v=>!v)}>{showKey?"Cancelar":"Activar edición"}</button>{showKey&&<form onSubmit={e=>{e.preventDefault();void unlock();}}><label htmlFor="account-edit-key">Clave de recuperación</label><input id="account-edit-key" type="password" ref={key} required autoComplete="off" spellCheck={false} disabled={unlocking||account.busy}/><label style={{display:"flex",alignItems:"center",gap:6}}><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={unlocking||account.busy}/>Recordar este dispositivo</label><small>Solo en tu navegador personal.</small><button type="submit" className="account-entry-link" disabled={unlocking||account.busy}>{unlocking?"Abriendo…":"Activar"}</button>{unlockError&&<small role="alert">{unlockError}</small>}</form>}</>}</div>;
+ const opening=account.busy&&!account.snapshot;
+ const needsRecovery=account.verified&&!account.snapshot&&!account.busy;
+ const recoveryForm=<form className="account-recovery-form" onSubmit={e=>{e.preventDefault();void unlock();}}>
+  <small>Solo necesitás la clave una vez en cada dispositivo personal. Después, ingresás directamente con Google.</small>
+  <label htmlFor="account-edit-key">Clave de recuperación</label>
+  <input id="account-edit-key" type="password" ref={key} required autoComplete="off" spellCheck={false} disabled={unlocking||account.busy}/>
+  <label className="account-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={unlocking||account.busy}/>Recordar este dispositivo</label>
+  <button type="submit" className="account-entry-link" disabled={unlocking||account.busy}>{unlocking?"Abriendo…":"Abrir cuenta"}</button>
+  {unlockError&&<small role="alert">{unlockError}</small>}
+ </form>;
+ return <div className="account-inline-access" aria-busy={opening||unlocking}>
+  <button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>void (account.verified?account.logout():account.login(keepLogin))}>{opening?"Iniciando sesión…":account.verified?"Cerrar sesión":"Iniciar sesión con Google"}</button>
+  {!account.verified&&!account.busy&&<label className="account-remember"><input type="checkbox" checked={keepLogin} onChange={e=>setKeepLogin(e.target.checked)}/>Mantener sesión en este dispositivo</label>}
+  {account.error&&<small role="status">{account.error}</small>}
+  {account.verified&&account.snapshot&&account.trusted&&<details className="account-device-options"><summary>Dispositivo</summary><button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>{if(window.confirm("Olvidar este dispositivo? Necesitarás tu clave para volver a abrir la cuenta."))void account.forgetDevice();}}>Olvidar este dispositivo</button></details>}
+  {needsRecovery&&(account.trusted?<><button type="button" className="account-entry-link" disabled={unlocking} onClick={account.retryDevice}>Reintentar acceso</button><details className="account-device-options"><summary>Usar clave de recuperación</summary>{recoveryForm}</details></>:recoveryForm)}
+ </div>;
 }

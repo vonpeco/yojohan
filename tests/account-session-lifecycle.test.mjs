@@ -54,3 +54,20 @@ test("trusted device unlock is available only after verification and keeps revoc
  lifecycle.revoke();
  await assert.rejects(lifecycle.unlock(options("a"),undefined),/unavailable/);
 });
+
+
+test("ordinary Google access presents one sign-in flow and no edit-recovery step on trusted devices",()=>{
+ const provider=readFileSync(new URL("../src/GoogleAccount.tsx",import.meta.url),"utf8");
+ assert.ok(provider.includes('await lifecycle.unlock(getVerifiedFeedSession,undefined)'));
+ assert.ok(!provider.includes('Recuperando edición'));
+ assert.ok(!provider.includes('Activar edición'));
+ assert.ok(provider.includes('opening?"Iniciando sesión…"'));
+ assert.ok(provider.includes('const needsRecovery=account.verified&&!account.snapshot&&!account.busy'));
+ assert.ok(provider.includes('needsRecovery&&(account.trusted?'));
+ assert.ok(provider.includes('Recordar este dispositivo'));
+ // Restoring a local encryption key cannot opt a shared browser back into
+ // persistent OAuth storage; that setting is chosen at login or enrollment.
+ const restoration=provider.slice(provider.indexOf('const key=await loadDeviceKey(deviceOwner)'),provider.indexOf('function retryDevice()'));
+ assert.ok(!restoration.includes('setRemembered(true)'));
+ assert.ok(provider.includes('if(epoch!==snapshotEpoch.current)throw Error("Session changed")'));
+});
