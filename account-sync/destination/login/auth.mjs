@@ -1,4 +1,7 @@
-export const site="https://vonpeco.github.io",redirectTo=site+"/yojohan/account/",worker="https://yojohan-account.madcapsoru.workers.dev",destination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
+export const legacySite="https://vonpeco.github.io",customSite="https://yojohan.net";
+export const site=typeof location!=="undefined"&&location.origin===customSite?customSite:legacySite;
+export const appBase=site===customSite?"/":"/yojohan/";
+export const accountPath=appBase+"account/",redirectTo=site+accountPath,worker="https://yojohan-account.madcapsoru.workers.dev",destination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
 export const authStorageKey="yojohan-account-destination-v1";
 export function clientOptions(storage){return {auth:{flowType:"pkce",detectSessionInUrl:true,persistSession:true,autoRefreshToken:true,storage,storageKey:authStorageKey}};}
 
@@ -43,17 +46,20 @@ export function consumeAppReturn(storage){
 // Recovery, other publications and arbitrary paths remain outside this boundary.
 const appSectionPaths=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
 export function isAccountAppLocation(origin,pathname,search=""){
- if(origin!==site||new URLSearchParams(search).has("backup-inventory"))return false;
- if(pathname==="/yojohan/")return true;
- const match=/^\/yojohan\/([a-z-]+)\/?$/.exec(pathname);
+ if(![legacySite,customSite].includes(origin)||new URLSearchParams(search).has("backup-inventory"))return false;
+ const base=origin===customSite?"/":"/yojohan/";
+ if(pathname===base)return true;
+ if(!pathname.startsWith(base))return false;
+ const match=/^([a-z-]+)\/?$/.exec(pathname.slice(base.length));
  return !!match&&appSectionPaths.has(match[1]);
 }
 // Keep the existing OAuth callback registered with Google/Supabase. Return only
 // to a recognized same-origin section, never to arbitrary stored redirect URLs.
-export function consumeAppReturnPath(storage){
+export function consumeAppReturnPath(storage,origin=site){
  try{
   const requested=storage.getItem(appReturnKey);storage.removeItem(appReturnKey);
-  if(requested==="1")return "/yojohan/";
-  return typeof requested==="string"&&isAccountAppLocation(site,requested)?requested:null;
+  if(![legacySite,customSite].includes(origin))return null;
+  if(requested==="1")return origin===customSite?"/":"/yojohan/";
+  return typeof requested==="string"&&isAccountAppLocation(origin,requested)?requested:null;
  }catch{return null;}
 }
