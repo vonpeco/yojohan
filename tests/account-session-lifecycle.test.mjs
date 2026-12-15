@@ -64,7 +64,7 @@ test("ordinary Google access presents one sign-in flow and no edit-recovery step
  assert.ok(provider.includes('opening?"Iniciando sesión…"'));
  assert.ok(provider.includes('const needsRecovery=account.verified&&!account.snapshot&&!account.busy'));
  assert.ok(provider.includes('needsRecovery&&<>{account.trusted&&'));
- assert.ok(provider.includes('<details className="account-device-options"><summary>Recuperar acceso</summary>{recoveryForm}</details>'));
+ assert.ok(provider.includes('<details className="account-device-options" id="account-recovery-options"><summary>Recuperar acceso</summary>{recoveryForm}</details>'));
  assert.ok(!provider.includes(':recoveryForm)}'));
  assert.ok(provider.includes('Recordar este dispositivo'));
  // Restoring a local encryption key cannot opt a shared browser back into
@@ -72,4 +72,13 @@ test("ordinary Google access presents one sign-in flow and no edit-recovery step
  const restoration=provider.slice(provider.indexOf('const key=await loadDeviceKey(deviceOwner)'),provider.indexOf('function retryDevice()'));
  assert.ok(!restoration.includes('setRemembered(true)'));
  assert.ok(provider.includes('if(epoch!==snapshotEpoch.current)throw Error("Session changed")'));
+});
+
+test("seasonal publication action exposes locked account state without publishing browser choices",()=>{
+ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+ const planner=read("src/SeasonalPlanner.tsx"),page=read("src/PublicPage.tsx");
+ assert.ok(planner.includes('disabled={!onPublish||syncBusy||!accountChoices||accountBlocked}'));
+ assert.ok(planner.includes('ownerAccess==="locked"'));
+ assert.ok(planner.includes('onPublish(publicChoices(accountChoices))'));
+ assert.ok(page.includes('account.snapshot?"ready":account.busy?"opening":"locked"'));
 });
