@@ -158,7 +158,7 @@ export function GoogleAccountButton(){
  const opening=account.busy&&!account.snapshot;
  const needsRecovery=account.verified&&!account.snapshot&&!account.busy;
  const recoveryForm=<form className="account-recovery-form" onSubmit={e=>{e.preventDefault();void unlock();}}>
-  <small>Solo necesitás la clave una vez en cada dispositivo personal. Después, ingresás directamente con Google.</small>
+  <small>Usá tu clave solo si este dispositivo no puede abrir tus datos guardados.</small>
   <label htmlFor="account-edit-key">Clave de recuperación</label>
   <input id="account-edit-key" type="password" ref={key} required autoComplete="off" spellCheck={false} disabled={unlocking||account.busy}/>
   <label className="account-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={unlocking||account.busy}/>Recordar este dispositivo</label>
@@ -170,6 +170,6 @@ export function GoogleAccountButton(){
   {!account.verified&&!account.busy&&<label className="account-remember"><input type="checkbox" checked={keepLogin} onChange={e=>setKeepLogin(e.target.checked)}/>Mantener sesión en este dispositivo</label>}
   {account.error&&<small role="status">{account.error}</small>}
   {account.verified&&account.snapshot&&account.trusted&&<details className="account-device-options"><summary>Dispositivo</summary><button type="button" className="account-entry-link" disabled={account.busy||unlocking} onClick={()=>{if(window.confirm("Olvidar este dispositivo? Necesitarás tu clave para volver a abrir la cuenta."))void account.forgetDevice();}}>Olvidar este dispositivo</button></details>}
-  {needsRecovery&&(account.trusted?<><button type="button" className="account-entry-link" disabled={unlocking} onClick={account.retryDevice}>Reintentar acceso</button><details className="account-device-options"><summary>Usar clave de recuperación</summary>{recoveryForm}</details></>:recoveryForm)}
+  {needsRecovery&&<>{account.trusted&&<button type="button" className="account-entry-link" disabled={unlocking} onClick={account.retryDevice}>Reintentar acceso</button>}<details className="account-device-options"><summary>Recuperar acceso</summary>{recoveryForm}</details></>}
  </div>;
 }
