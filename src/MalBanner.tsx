@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { StatisticsIcon } from "./NavigationIcons";
 import "./mal-banner.css";
 type Entry = {node:{id:number;title?:string;main_picture?:{medium?:string;large?:string};num_episodes?:number;media_type?:string;average_episode_duration?:number};list_status?:{status?:string;score?:number;num_episodes_watched?:number;updated_at?:string}};
 const statusLabels:Record<string,string>={watching:"Watching",completed:"Completed",on_hold:"On Hold",dropped:"Dropped",plan_to_watch:"Plan to Watch"};
@@ -49,7 +50,7 @@ export default function MalStatistics(){
  const formats=[["tv","TV"],["movie","Movie"],["ova","OVA"],["special","Special"],["ona","ONA"]] as const;
  const fmt=(n:number)=>n.toLocaleString("en-US");
  return <section className="mal-statistics">
-  <header className="public-section-heading"><div><h2>Statistics</h2><p lang="en">My anime journey</p></div><a className="mal-stats-link" href="https://myanimelist.net/profile/VonPeco" target="_blank" rel="noopener noreferrer">MyAnimeList ↗</a></header>
+  <header className="public-section-heading"><div><h2>Statistics</h2><p lang="en">My anime journey</p></div><StatisticsIcon size={22} aria-hidden="true"/></header><div className="mal-stats-actions"><a className="mal-stats-link" href="https://myanimelist.net/profile/VonPeco" target="_blank" rel="noopener noreferrer">MyAnimeList ↗</a></div>
   {error?<p role="alert" className="mal-stats-note">Estadísticas de MAL temporalmente no disponibles.</p>:!entries?<p role="status" className="mal-stats-note">Cargando estadísticas de MAL…</p>:<>
    <div className="mal-stat-overview">{[["Total Anime",fmt(total)],["Episodes",fmt(episodes)],["Mean Score",mean]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
    <section className="mal-stats-card" aria-label="Anime Stats"><h3>Anime Stats</h3>
