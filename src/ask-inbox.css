@@ -6,3 +6,6 @@
 .ask-inbox .ask-publish { background: #a575d9; color: #17101f; border: 1px solid #a575d9; }
 .ask-inbox .ask-archive { background: transparent; color: #c8bfd2; border: 1px solid #51435f; }
 .ask-inbox .ask-actions button:disabled { opacity: .45; cursor: not-allowed; }
+
+.ask-inbox .ask-delete { display:inline-flex; align-items:center; gap:6px; background:transparent; color:#efabb7; border:1px solid #694050; }
+.ask-inbox .ask-delete:hover:not(:disabled) { background:#3b2531; }
