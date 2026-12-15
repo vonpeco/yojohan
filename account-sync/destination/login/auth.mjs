@@ -38,3 +38,22 @@ export const supabaseUrl="https://lqkgpctqfhlsdkcpftci.supabase.co",supabasePubl
 export function consumeAppReturn(storage){
  try{const requested=storage.getItem(appReturnKey)==="1";storage.removeItem(appReturnKey);return requested;}catch{return false;}
 }
+
+// Only the official application and its section entrypoints can restore owner editing.
+// Recovery, other publications and arbitrary paths remain outside this boundary.
+const appSectionPaths=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
+export function isAccountAppLocation(origin,pathname,search=""){
+ if(origin!==site||new URLSearchParams(search).has("backup-inventory"))return false;
+ if(pathname==="/yojohan/")return true;
+ const match=/^\/yojohan\/([a-z-]+)\/?$/.exec(pathname);
+ return !!match&&appSectionPaths.has(match[1]);
+}
+// Keep the existing OAuth callback registered with Google/Supabase. Return only
+// to a recognized same-origin section, never to arbitrary stored redirect URLs.
+export function consumeAppReturnPath(storage){
+ try{
+  const requested=storage.getItem(appReturnKey);storage.removeItem(appReturnKey);
+  if(requested==="1")return "/yojohan/";
+  return typeof requested==="string"&&isAccountAppLocation(site,requested)?requested:null;
+ }catch{return null;}
+}
