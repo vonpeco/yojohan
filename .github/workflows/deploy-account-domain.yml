@@ -67,10 +67,19 @@ jobs:
           const response=await api(""); // Cloudflare Download Worker Script endpoint; /content is upload-only.
           if(!(response.headers.get("Content-Type")||"").includes("multipart/form-data"))throw Error("Unrecognized live module format; refusing replacement.");
           const form=await response.formData();
-          const modules=[...form.entries()].filter(([,v])=>typeof v!=="string"&&/javascript/.test(v.type));
-          if(modules.length!==1)throw Error("Expected exactly one live JavaScript module; refusing replacement.");
+          // Cloudflare may return source as a text field or an octet-stream Blob.
+          // Accept only a single module with an exact reviewed source match, irrespective of MIME.
+          const modules=[...form.entries()].filter(([name])=>name!=="metadata");
+          if(modules.length!==1)throw Error("Unexpected live module count ("+modules.length+"); refusing replacement.");
           const [name,file]=modules[0];
-          if(!/^[a-zA-Z0-9_.-]+$/.test(name)||((await file.text()).trim()!==previous.trim()))throw Error("Live account Worker differs from reviewed baseline; refusing replacement.");
+          const source=typeof file==="string"?file:await file.text();
+          if(!/^[a-zA-Z0-9_.-]+$/.test(name)||source.trim()!==previous.trim())throw Error("Live account Worker differs from reviewed baseline; refusing replacement.");
+          const metadata=form.getAll("metadata");
+          if(metadata.length>1)throw Error("Ambiguous live module metadata; refusing replacement.");
+          if(metadata.length===1){
+            const v=metadata[0],m=JSON.parse(typeof v==="string"?v:await v.text());
+            if(m.main_module!==undefined&&m.main_module!==name)throw Error("Live entrypoint mismatch; refusing replacement.");
+          }
           if(before!==await settings())throw Error("Account settings changed concurrently; refusing replacement.");
           async function upload(source){
             const f=new FormData();
