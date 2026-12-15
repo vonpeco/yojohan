@@ -382,7 +382,9 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       const patch={id:challenge.id,name:challenge.name,categories:challenge.categories.map(cat=>({id:cat.id,criteria:cat.criteria.map(k=>({id:k.id,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
       const bridge=createAccountFeedBridge(session.getAccessToken);
       const value={id:challenge.id,name:challenge.name,description:challenge.description??"",...(challenge.year!==undefined?{year:challenge.year}:{}),categories:challenge.categories.map(cat=>({id:cat.id,name:cat.name,...(cat.target!==undefined?{target:cat.target}:{}),criteria:cat.criteria.map(k=>({id:k.id,order:k.order,title:k.title,status:k.status,anime:k.anime.map(a=>({id:a.id,title:a.title,...(a.posterUrl?{posterUrl:a.posterUrl}:{})}))}))}))};
-      const next:Publication=expected?await bridge.publishChallenge(expected,patch,controller.signal):await bridge.createChallenge(value,controller.signal);
+      const structureChanged=challenge.id==="90s-decade"&&expected&&(expected.categories.length!==value.categories.length||value.categories.some(cat=>{const old=expected.categories.find(c=>c.id===cat.id);return !old||old.criteria.length!==cat.criteria.length||cat.criteria.some(k=>!old.criteria.some(prior=>prior.id===k.id));}));
+      const publicPatch=structureChanged?{id:value.id,name:value.name,categories:value.categories.map(({id,name,criteria})=>({id,name,criteria}))}:patch;
+      const next:Publication=expected?await bridge.publishChallenge(expected,publicPatch,controller.signal):await bridge.createChallenge(value,controller.signal);
       if(!controller.signal.aborted){setPublication(next);setChallengeNotice(expected?"Challenge público actualizado.":"Challenge publicado.");}
       const ids=next.challenges.map(c=>c.id),desired=orderedPublicIds(accountChallenges?.order??[],ids);
       if(!controller.signal.aborted&&JSON.stringify(ids)!==JSON.stringify(desired)){
