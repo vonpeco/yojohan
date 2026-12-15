@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/account",
+      "destination": "/account/index.html"
+    },
+    {
+      "source": "/account/",
+      "destination": "/account/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
