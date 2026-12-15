@@ -1,4 +1,4 @@
-const ALLOWED_ORIGINS = new Set(["https://vonpeco.github.io"]);
+const ALLOWED_ORIGINS = new Set(["https://vonpeco.github.io","https://yojohan.net"]);
 
 function isAllowedOrigin(origin) {
   return ALLOWED_ORIGINS.has(origin);

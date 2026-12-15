@@ -1,8 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/account",
+      "destination": "/account/index.html"
+    },
+    {
+      "source": "/account/",
+      "destination": "/account/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "npm run build && npm ci --prefix account-sync/destination/login && npx vite build account-sync/destination/login --base /account/ --outDir ../../../dist/account",
+  "outputDirectory": "dist"
 }

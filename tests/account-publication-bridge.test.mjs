@@ -456,3 +456,13 @@ test("seasonal publication is owner-only, revision checked, and preserves all ot
  assert.equal((await send(changed,value)).status,200);assert.equal(writes,2);
  assert.equal((await send({},changed)).status,200);assert.deepEqual(JSON.parse(payload).seasonalPlanner,{});
 });
+
+test("custom-domain public bridge keeps verified owner requirement and rejects impostor origins",async()=>{
+ const f=fixture(),host="https://yojohan.net";
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async request=>{assert.equal(request.headers.get("Origin"),host);return Response.json({userId:owner,destination,draftEditsEnabled:true});}};
+ const response=await worker.fetch(request({action:"check"},{site:host}),f.env);
+ assert.equal(response.status,200);assert.equal(response.headers.get("Access-Control-Allow-Origin"),host);
+ assert.equal((await worker.fetch(request({action:"check"},{site:host,authorization:""}),f.env)).status,403);
+ assert.equal((await worker.fetch(request({action:"check"},{site:"https://yojohan.net.evil.test"}),f.env)).status,403);
+ assert.equal(f.writes(),0);
+});

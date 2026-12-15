@@ -1,10 +1,10 @@
 import {mountOwnerPanel} from "./owner-panel.js";
 import {createClient} from "@supabase/supabase-js";
-import {site,redirectTo,clientOptions,createAuthStorage,checkDestination,consumeAppReturnPath,appReturnKey,supabaseUrl,supabasePublishableKey} from "./auth.mjs";
+import {site,appBase,accountPath,redirectTo,clientOptions,createAuthStorage,checkDestination,consumeAppReturnPath,appReturnKey,supabaseUrl,supabasePublishableKey} from "./auth.mjs";
 const status=document.querySelector("#status"),login=document.querySelector("#login"),logout=document.querySelector("#logout");
 const show=s=>{status.textContent=s;};
 async function start(){
- if(location.origin!==site||location.pathname!=="/yojohan/account/")throw Error("Abrí la dirección oficial de acceso.");
+ if(location.origin!==site||location.pathname!==accountPath)throw Error("Abrí la dirección oficial de acceso.");
  const oauthCallback=new URLSearchParams(location.search).has("code");
  const {auth}=createClient(supabaseUrl,supabasePublishableKey,clientOptions(createAuthStorage(sessionStorage,localStorage)));
  let generation=0,activeOwner=null,closePanel=null;
@@ -19,7 +19,7 @@ async function start(){
   const owner=data.session.user.id;
   if(activeOwner===owner&&closePanel)return;
   clearPanel();show("Verificando acceso…");
-  try{const capabilities=await checkDestination(auth,fetch,{capabilities:true});if(current===generation){const returnPath=consumeAppReturnPath(sessionStorage);if(returnPath){location.replace(site+returnPath);return;}if(oauthCallback){location.replace(site+"/yojohan/");return;}show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,draftEditsEnabled:capabilities.draftEditsEnabled,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
+  try{const capabilities=await checkDestination(auth,fetch,{capabilities:true});if(current===generation){const returnPath=consumeAppReturnPath(sessionStorage);if(returnPath){location.replace(site+returnPath);return;}if(oauthCallback){location.replace(site+appBase);return;}show("Cuenta Google y base definitiva verificadas.");activeOwner=owner;closePanel=mountOwnerPanel({owner,draftEditsEnabled:capabilities.draftEditsEnabled,getAccessToken:async()=>{const {data,error}=await auth.getSession();if(error||activeOwner!==owner||data?.session?.user.id!==owner)throw Error("Session changed");return data.session.access_token;}});}}
   catch(e){if(current===generation)show(e instanceof Error?e.message:"No se pudo comprobar el acceso.");}
  }
  login.onclick=async()=>{login.disabled=true;try{sessionStorage.setItem(appReturnKey,"1");const {error}=await auth.signInWithOAuth({provider:"google",options:{redirectTo}});if(error)throw error;}catch{try{sessionStorage.removeItem(appReturnKey);}catch{}show("No se pudo iniciar el acceso con Google.");login.disabled=false;}};

@@ -38,3 +38,18 @@ test("OAuth returns only to an official section and consumes the return marker o
   assert.equal(consumeAppReturnPath(storage),null);
  }
 });
+
+test("custom domain uses root routes and only exact same-origin return paths",()=>{
+ const origin="https://yojohan.net";
+ assert.equal(isAccountAppLocation(origin,"/"),true);
+ for(const path of Object.values(sectionPaths)){
+  assert.equal(isAccountAppLocation(origin,"/"+path+"/"),true);
+  assert.equal(isAccountAppLocation(origin,"/"+path+"/","?backup-inventory=1"),false);
+ }
+ for(const path of ["/account/","/share/other/","/yojohan/","//challenges/","/challenges/extra","/%63hallenges/"])assert.equal(isAccountAppLocation(origin,path),false);
+ for(const host of ["https://www.yojohan.net","https://yojohan.net.evil.test","http://yojohan.net"])assert.equal(isAccountAppLocation(host,"/"),false);
+ const items=new Map(),storage={getItem:k=>items.get(k),removeItem:k=>items.delete(k)};
+ for(const [marker,expected] of [["1","/"],["/seasonal-planner/","/seasonal-planner/"],["/yojohan/seasonal-planner/",null],["https://evil.test/",null],["//evil.test/",null]]){
+  items.set(appReturnKey,marker);assert.equal(consumeAppReturnPath(storage,origin),expected);assert.equal(consumeAppReturnPath(storage,origin),null);
+ }
+});

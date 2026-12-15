@@ -75,3 +75,13 @@ test("reserved draft action is opt-in, scoped, revision guarded and cannot edit 
 });
 
 test("verified session advertises draft editing only when explicitly enabled",async()=>{const f=fixture();assert.equal((await (await f.call("/api/session")).json()).draftEditsEnabled,false);assert.equal((await (await f.call("/api/session",null,{ACCOUNT_EDITS_ENABLED:"true"})).json()).draftEditsEnabled,true);});
+
+test("custom domain account requests preserve authentication and exact CORS boundaries",async()=>{
+ const f=fixture(),host="https://yojohan.net";
+ const session=await f.call("/api/session",null,{},host);assert.equal(session.status,200);assert.equal(session.headers.get("Access-Control-Allow-Origin"),host);
+ assert.equal((await f.call("/api/session",null,{},host,"")).status,401);
+ assert.equal((await f.call("/api/session",null,{},"https://yojohan.net.evil.test")).status,403);
+ const preflight=await handleDestination(new Request(origin+"/api/keys",{method:"OPTIONS",headers:{Origin:host}}),f.env);assert.equal(preflight.status,204);assert.equal(preflight.headers.get("Access-Control-Allow-Origin"),host);
+ const records=await handleDestination(new Request(origin+"/api/records",{method:"OPTIONS",headers:{Origin:host}}),f.env);assert.equal(records.status,204);assert.equal(records.headers.get("Access-Control-Allow-Origin"),host);
+ assert.equal(f.mutations(),0);
+});
