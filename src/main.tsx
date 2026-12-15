@@ -2,12 +2,13 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App, { hasLocalWorkspace } from "./App";
 import PublicPage from "./PublicPage";
+import {routeInfo} from "./sectionRoutes.mjs";
 import {GoogleAccountProvider} from "./GoogleAccount";
 import MigrationInventory from "./MigrationInventory";
 import "./styles.css";
 
 const appPath = window.location.pathname.startsWith(import.meta.env.BASE_URL) ? "/" + window.location.pathname.slice(import.meta.env.BASE_URL.length) : window.location.pathname;
-const isPublicRoute = (import.meta.env.BASE_URL !== "/" && appPath === "/") || appPath === "/share" || appPath.startsWith("/share/");
+const isPublicRoute = (import.meta.env.BASE_URL !== "/" && appPath === "/") || routeInfo(window.location.pathname,import.meta.env.BASE_URL).publicRoute;
 // Explicit isolated owner route. Do not mount App (which can auto-sync) on this screen.
 const isInventoryRoute = window.location.origin === "https://vonpeco.github.io" && window.location.pathname === "/yojohan/" && new URLSearchParams(window.location.search).get("backup-inventory") === "1";
 ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode><GoogleAccountProvider>{isInventoryRoute ? <MigrationInventory hasWorkspace={hasLocalWorkspace()} /> : isPublicRoute && !hasLocalWorkspace() ? <PublicPage /> : <App publicView={isPublicRoute} />}</GoogleAccountProvider></React.StrictMode>);

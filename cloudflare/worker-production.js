@@ -682,6 +682,24 @@ async function handleAccountBridge(request,env,url,origin){
   }
   return json({error:"La publicación cambió mientras se guardaba."},409,origin);
  }
+ if(b?.action==="favoritesPublish"){
+  const validText=(s,max)=>typeof s==="string"&&s.trim().length>0&&s.length<=max;
+  const validAnime=a=>exactBridge(a,["id","title"],["posterUrl"])&&Number.isSafeInteger(a.id)&&a.id>0&&validText(a.title,500)&&(!Object.hasOwn(a,"posterUrl")||(()=>{try{const u=new URL(a.posterUrl);return typeof a.posterUrl==="string"&&a.posterUrl.length<=2048&&u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password;}catch{return false;}})());
+  const validRows=rows=>Array.isArray(rows)&&rows.length<=300&&new Set(rows.map(r=>r?.year)).size===rows.length&&rows.every(r=>exactBridge(r,["year","winnerId","anime"])&&Number.isInteger(r.year)&&r.year>=1900&&r.year<=2200&&Array.isArray(r.anime)&&r.anime.length>0&&r.anime.length<=500&&r.anime.every(validAnime)&&new Set(r.anime.map(a=>a.id)).size===r.anime.length&&(r.winnerId===null||r.anime.some(a=>a.id===r.winnerId)));
+  if(!exactBridge(b,["action","expected","value"])||!Array.isArray(b.expected)||!validRows(b.value))return json({error:"Favoritos inválidos."},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),existing=publication.favorites??[];
+   if(JSON.stringify(existing)===JSON.stringify(b.value))return json({ok:true,publication},200,origin);
+   if(JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"Los favoritos públicos cambiaron. Actualizá antes de publicar."},409,origin);
+   publication.favorites=b.value;publication.updatedAt=new Date().toISOString();
+   const serialized=JSON.stringify(publication);if(serialized.length>500000)return json({error:"La publicación supera el tamaño permitido."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(serialized,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="challengeReorder"){
   const validIds=ids=>Array.isArray(ids)&&ids.length<=200&&ids.every(id=>typeof id==="string"&&id.length>0&&id.length<=200)&&new Set(ids).size===ids.length;
   if(!exactBridge(b,["action","expected","ids"])||!validIds(b.expected)||!validIds(b.ids)||b.ids.length!==b.expected.length||!b.ids.every(id=>b.expected.includes(id)))return json({error:"Orden de challenges inválido."},400,origin);

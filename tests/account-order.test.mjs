@@ -370,3 +370,18 @@ test("challenge management preserves originals, supports rename, private removal
  assert.equal(restored.projection.workspace.challenges.find(c=>c.id==="b").name,"B");
  assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+
+import {saveFavoriteYearDraft} from "../account-sync/destination/account-draft.mjs";
+test("favorite years are saved independently without modifying imported records",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const value={candidateIds:[1,2],winnerId:2};
+ const first=await saveFavoriteYearDraft({client:f.client,year:2025,value,expectedRevision:0});
+ assert.deepEqual(first.projection.workspace.favorites["2025"],value);
+ assert.equal((await saveFavoriteYearDraft({client:f.client,year:2026,value,expectedRevision:0})).conflict,true);
+ await assert.rejects(saveFavoriteYearDraft({client:f.client,year:2026,value:{candidateIds:[1],winnerId:2},expectedRevision:1}),/Invalid/);
+ const second=await saveFavoriteYearDraft({client:f.client,year:2026,value:{candidateIds:[3],winnerId:null},expectedRevision:1});
+ assert.deepEqual(second.projection.workspace.favorites,{"2025":value,"2026":{candidateIds:[3],winnerId:null}});
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
