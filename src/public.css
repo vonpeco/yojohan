@@ -505,3 +505,12 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .criterion-assign-preview img{width:42px;aspect-ratio:2/3;object-fit:cover;border-radius:4px}
 .criterion-assign-preview>div{flex:1;min-width:0;overflow-wrap:anywhere}
 .criterion-assign-preview small{display:block}
+
+/* Keep the ordinary account access compact; recovery is shown only when needed. */
+.account-inline-access .account-remember{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--yo-muted);text-align:left}
+.account-inline-access .account-remember input{width:auto;min-width:0;margin:0;accent-color:#a575d9}
+.account-device-options{font-size:11px;color:var(--yo-muted);text-align:right}
+.account-device-options summary{cursor:pointer;margin:2px 0 5px}
+.account-recovery-form{display:grid;gap:7px;padding:10px;border:1px solid var(--yo-border);border-radius:8px;max-width:260px;box-sizing:border-box;text-align:left}
+.account-recovery-form label{font-size:12px;color:var(--yo-muted)}
+.account-recovery-form input[type=password]{min-width:0;width:100%;box-sizing:border-box;padding:7px 8px;background:var(--yo-control);color:inherit;border:1px solid var(--yo-border);border-radius:5px;font:inherit}
