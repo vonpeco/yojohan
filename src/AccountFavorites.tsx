@@ -19,6 +19,7 @@ function safeCover(value:unknown){if(typeof value!=="string")return undefined;tr
 export default function AccountFavorites({published,onPublished}:{published:PublicFavorites;onPublished:(value:Publication)=>void}){
  const account=useGoogleAccount();
  const [entries,setEntries]=useState<Entry[]|null>(null),[loadError,setLoadError]=useState(false),[retry,setRetry]=useState(0),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[blocked,setBlocked]=useState(false);
+ const [pending,setPending]=useState<Favorites>({});
  const inFlight=useRef(false),alive=useRef(true),publishController=useRef<AbortController|null>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;publishController.current?.abort();};},[]);
  useEffect(()=>{const controller=new AbortController();setLoadError(false);async function load(){try{
@@ -32,19 +33,33 @@ export default function AccountFavorites({published,onPublished}:{published:Publ
   }throw Error("MAL");
  }catch{if(!controller.signal.aborted)setLoadError(true);}}void load();return()=>controller.abort();},[retry]);
  const saved=useMemo(()=>{try{return readFavorites(account.snapshot?.projection.workspace.favorites);}catch{return null;}},[account.snapshot]);
- const value=useMemo(()=>{const fallback:Favorites={};for(const row of published)fallback[String(row.year)]={candidateIds:row.anime.map(a=>a.id),winnerId:row.winnerId};return {...fallback,...saved};},[published,saved]);
+ const persisted=useMemo(()=>{const fallback:Favorites={};for(const row of published)fallback[String(row.year)]={candidateIds:row.anime.map(a=>a.id),winnerId:row.winnerId};return {...fallback,...saved};},[published,saved]);
+ const value={...persisted,...pending};
+ const dirty=Object.keys(pending).length;
+ useEffect(()=>{if(!dirty)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn);},[dirty]);
  const catalog=useMemo(()=>{const byId=new Map<number,Entry>();for(const row of published)for(const a of row.anime)byId.set(a.id,{node:{id:a.id,title:a.title,main_picture:{medium:a.posterUrl}}});const extra=account.snapshot?.projection.workspace.externalEntries;if(Array.isArray(extra))for(const e of extra)if(validId(e?.node?.id)&&typeof e.node.title==="string")byId.set(e.node.id,e);for(const e of entries??[])byId.set(e.node.id,e);return [...byId.values()];},[entries,published,account.snapshot]);
- async function change(next:Favorites){
-  if(!account.snapshot||!account.verified||!saved||inFlight.current||blocked)return;
-  const diff=Object.entries(next).filter(([year,v])=>JSON.stringify(v)!==JSON.stringify(value[year]));
-  if(diff.length!==1)return;
-  const [year,yearValue]=diff[0];inFlight.current=true;setBusy(true);setNotice("");
-  try{const result=await account.workspace.edit("favoriteYear",{year:Number(year),value:yearValue,expectedRevision:account.snapshot.revision});if(!result.ok)throw Error("Conflict");if(alive.current)setNotice("Favoritos guardados en tu cuenta.");}
-  catch{if(alive.current){setBlocked(true);setNotice("No se confirmó el guardado. Actualizá los favoritos antes de reintentar.");}}
+ function change(next:Favorites){
+  if(!account.snapshot||!account.verified||!saved||inFlight.current)return;
+  const staged:Favorites={};
+  for(const [year,v] of Object.entries(next)){
+   const before=persisted[year]??{candidateIds:[],winnerId:null};
+   if(JSON.stringify(v)!==JSON.stringify(before))staged[year]=v;
+  }
+  setPending(staged);setNotice("");
+ }
+ async function save(){
+  if(!account.snapshot||!account.verified||!saved||inFlight.current||blocked||!dirty)return;
+  const edits=Object.entries(pending).map(([year,value])=>({year:Number(year),value}));
+  inFlight.current=true;setBusy(true);setNotice("Guardando y verificando los favoritos en tu cuenta…");
+  try{
+   const result=await account.workspace.edit("favoriteYears",{edits,expectedRevision:account.snapshot.revision});
+   if(!result.ok)throw Error("Conflict");
+   if(alive.current){setPending({});setNotice("Favoritos guardados en tu cuenta.");}
+  }catch{if(alive.current){setBlocked(true);setNotice("No se confirmó el guardado. Tus selecciones siguen aquí. Actualizá los favoritos y volvé a guardar.");}}
   finally{inFlight.current=false;if(alive.current)setBusy(false);}
  }
  async function publish(){
-  if(!account.snapshot||!account.verified||!saved||inFlight.current||blocked)return;
+  if(!account.snapshot||!account.verified||!saved||inFlight.current||blocked||dirty)return;
   const controller=new AbortController();publishController.current=controller;inFlight.current=true;setBusy(true);setNotice("");
   try{
    const publicById=new Map(published.flatMap(r=>r.anime.map(a=>[a.id,a] as const))),byId=new Map(catalog.map(e=>[e.node.id,e.node]));
@@ -58,8 +73,7 @@ export default function AccountFavorites({published,onPublished}:{published:Publ
  return <div className="account-favorites">
  {loadError&&<p role="alert">No se pudo cargar la lista completa de MAL. Los favoritos guardados se conservan. <button type="button" onClick={()=>setRetry(n=>n+1)}>Reintentar MAL</button></p>}
  {!entries&&!loadError&&<p role="status">Cargando lista de MAL en modo solo lectura…</p>}
- <div className="public-filters"><button type="button" disabled={busy||blocked||!account.snapshot} onClick={()=>void publish()}>Publicar / actualizar favoritos</button>{blocked&&<button type="button" disabled={busy} onClick={()=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);void account.workspace.refresh().then(()=>{setBlocked(false);setNotice("Favoritos actualizados.");}).catch(()=>setNotice("No se pudieron actualizar.")).finally(()=>{inFlight.current=false;if(alive.current)setBusy(false);});}}>Actualizar favoritos</button>}<small>Los cambios se guardan en tu cuenta; la página pública se actualiza al publicar.</small></div>
- {notice&&<p role="status">{notice}</p>}
- <fieldset disabled={busy||blocked||!account.verified||!account.snapshot} style={{border:0,padding:0,margin:0,minWidth:0}}><FavoritesByYear entries={catalog} value={value} onChange={next=>void change(next)}/></fieldset>
+ <div className="favorites-save-bar"><div className="favorites-save-actions"><button type="button" className="favorites-save-primary" disabled={busy||blocked||!dirty} onClick={()=>void save()}>{busy?"Procesando…":dirty?"Guardar cambios ("+dirty+")":"Cambios guardados"}</button><button type="button" disabled={busy||!dirty} onClick={()=>{if(window.confirm("Descartar las selecciones que todavía no guardaste?")){setPending({});setNotice("");}}}>Descartar</button><button type="button" disabled={busy||blocked||dirty>0||!account.snapshot} onClick={()=>void publish()}>Publicar / actualizar favoritos</button>{blocked&&<button type="button" disabled={busy} onClick={()=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);void account.workspace.refresh().then(()=>{setBlocked(false);setNotice("Favoritos actualizados.");}).catch(()=>setNotice("No se pudieron actualizar.")).finally(()=>{inFlight.current=false;if(alive.current)setBusy(false);});}}>Actualizar favoritos</button>}</div><small role="status">{notice|| (dirty?"Tenés selecciones sin guardar. Podés seguir eligiendo candidatas y ganadoras.":"Elegí tus favoritos y guardalos juntos. Publicar actualiza la página pública.")}</small></div>
+ <fieldset disabled={busy||!account.verified||!account.snapshot} style={{border:0,padding:0,margin:0,minWidth:0}}><FavoritesByYear entries={catalog} value={value} onChange={next=>void change(next)}/></fieldset>
  </div>;
 }
