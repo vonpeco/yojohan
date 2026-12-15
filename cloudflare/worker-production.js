@@ -532,6 +532,39 @@ function mergeAccountChallenge(current,patch){
  }
  return {...current,name:patch.name,categories};
 }
+// The production Worker deploys as a single module. Keep this exact catalogue
+// synchronized with src/ninetyCatalogue.mjs (checked by the publication tests).
+const NINETIES_PUBLIC_TITLES=["Watch a 90's TV Series","Watch a second 90's TV Series","Watch a 90's Movie","Watch a second 90's Movie","Watch a 90's OVA","Watch a second 90's OVA","Watch a 90's Special","Watch a second 90's Special","Watch a 90's prequel/sequel","Watch an anime related to another 90's series","Watch a 90's and Action anime","Watch a 90's and Adventure anime","Watch a 90's and Comedy anime","Watch a 90's and Drama anime","Watch a 90's and Fantasy anime","Watch a 90's and Historical anime","Watch a 90's and Mecha anime","Watch a 90's and Mystery anime","Watch a 90's and Romance anime","Watch a 90's and School anime","Watch a 90's and Sci-Fi anime","Watch a 90's and Slice of Life anime","Watch a 90's and Supernatural anime","Watch a 90's anime with another genre, theme, or demographic not listed above","Watch a 90's anime that started airing in Winter","Watch a 90's anime that started airing in Spring","Watch a 90's anime that started airing in Summer","Watch a 90's anime that started airing in Fall","Watch a 90's anime that started airing between 1990 and 1992","Watch a 90's anime that started airing between 1993 and 1995","Watch a 90's anime that started airing between 1996 and 1999","Watch a 90's anime with 10 episodes or less","Watch a 90's anime with 11 to 30 episodes","Watch a 90's anime with 31 to 50 episodes","Watch a 90's anime with 51 episodes or more","Watch a 90's anime with episodes that are 15 minutes or less each","Watch an Original 90's anime","Watch a 90's anime adapted from a Manga","Watch a 90's anime adapted from a Novel or Book","Watch a 90's anime adapted from another source not mentioned above","Watch a 90's anime with less than 10,000 members","Watch a 90's anime with between 10,000 and 30,000 members","Watch a 90's anime with more than 30,000 members","Watch a 90's anime rated 6.50 or higher","Watch a 90's anime rated lower than 6.50","Watch a 90's anime rated G, PG or PG-13","Watch a 90's anime rated R, R+ or Rx","Watch a 90's anime with a non-alphanumeric character in the main title","Watch a 90's anime with a non-Japanese main title","Watch a 90's anime where the first letter of the main title matches the first letter of your username","Watch a 90's anime where the first letter of the main title matches the last letter of your username"];
+function mergeNinetiesChallenge(current,patch){
+ const levels={Easy:15,Medium:25,Hard:35};
+ if(current?.id!=="90s-decade"||!exactBridge(patch,["id","name","categories"])||patch.id!==current.id||!Array.isArray(patch.categories)||!Array.isArray(current.categories)||patch.categories.length>3)return null;
+ const catIds=new Set(),addedAnime=[],allAnime=[];
+ const baseCategories=[];
+ for(const incoming of patch.categories){
+  if(!exactBridge(incoming,["id","name","criteria"])||!Object.hasOwn(levels,incoming.name)||incoming.id!==current.id+"-"+incoming.name.toLowerCase()||catIds.has(incoming.id)||!Array.isArray(incoming.criteria)||!incoming.criteria.length||incoming.criteria.length>levels[incoming.name])return null;
+  catIds.add(incoming.id);
+  const old=current.categories.find(c=>c.id===incoming.id);
+  if(old&&(old.name!==incoming.name||!Array.isArray(old.criteria)))return null;
+  const ids=new Set(),added=[];
+  for(const item of incoming.criteria){
+   if(!exactBridge(item,["id","order","title","status","anime"])||typeof item.id!=="string"||ids.has(item.id)||!Array.isArray(item.anime))return null;
+   ids.add(item.id);
+   allAnime.push(...item.anime.map(a=>a?.id));
+   if(old?.criteria.some(k=>k.id===item.id))continue;
+   const n=Number(item.id.slice(4));
+   if(!Number.isInteger(n)||n<1||n>NINETIES_PUBLIC_TITLES.length||item.id!=="90s-"+n||item.order!==n-1||item.title!==NINETIES_PUBLIC_TITLES[n-1]||old?.criteria.some(k=>k.title===item.title))return null;
+   addedAnime.push(...item.anime.map(a=>a?.id));
+   added.push({id:item.id,order:item.order,title:item.title,status:item.status,anime:item.anime});
+  }
+  if(old?.criteria.some(k=>!ids.has(k.id)))return null;
+  baseCategories.push({...old,id:incoming.id,name:incoming.name,criteria:[...(old?.criteria??[]),...added]});
+ }
+ if(current.categories.some(c=>!catIds.has(c.id)))return null;
+ if(addedAnime.some(id=>allAnime.filter(a=>a===id).length!==1))return null;
+ // Reuse the existing strict status/anime validator; retain all earlier metadata.
+ const base={...current,categories:baseCategories};
+ return mergeAccountChallenge(base,{id:patch.id,name:patch.name,categories:patch.categories.map(c=>({id:c.id,criteria:c.criteria.map(({id,status,anime})=>({id,status,anime}))}))});
+}
 function validNewPublicChallenge(c){
  const text=(v,max)=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
  if(!exactBridge(c,["id","name","description","categories"],["year"])||typeof c.id!=="string"||!/^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(c.id)||!text(c.name,200)||typeof c.description!=="string"||c.description.length>5000||Object.hasOwn(c,"year")&&(!Number.isInteger(c.year)||c.year<1900||c.year>2200)||!Array.isArray(c.categories)||c.categories.length<1||c.categories.length>40)return false;
@@ -742,7 +775,7 @@ async function handleAccountBridge(request,env,url,origin){
    if(!Array.isArray(challenges))return unavailable("PUBLIC_CHALLENGES_FORMAT");
    const matches=challenges.filter(c=>c?.id===b.patch.id),existing=matches[0];
    if(matches.length!==1||JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"El challenge público cambió. Actualizá antes de publicar."},409,origin);
-   const next=mergeAccountChallenge(existing,b.patch);
+   const next=mergeAccountChallenge(existing,b.patch)??mergeNinetiesChallenge(existing,b.patch);
    if(!next)return json({error:"La estructura del challenge no coincide."},409,origin);
    if(JSON.stringify(existing)===JSON.stringify(next))return json({ok:true,publication},200,origin);
    publication.challenges=challenges.map(c=>c.id===next.id?next:c);publication.updatedAt=new Date().toISOString();
