@@ -91,16 +91,17 @@
 .feed-anime-context{display:flex;flex-direction:column;gap:2px;margin:0 0 10px;color:#e0d3f5;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .feed-timeline-filters{display:grid;gap:8px;margin-bottom:12px}
 .feed-search-wrap{position:relative}.feed-search-wrap>svg{position:absolute;top:50%;left:12px;transform:translateY(-50%);color:#a49bb1;pointer-events:none}.feed-search-wrap input{padding-left:38px}
-.feed-timeline.feed-journal{--journal-border:#332c40;--journal-surface:#191720;--journal-control:#211e2b;--journal-accent:#b69ae9;max-width:600px;width:100%;box-sizing:border-box;margin:20px auto 0;gap:0;color:#f0edf5;color-scheme:dark}
+.feed-timeline{--feed-content-max:412.5px;--feed-avatar-offset:44px;--feed-post-padding:14px;--feed-timeline-max:calc(var(--feed-content-max) + var(--feed-avatar-offset) + 2 * var(--feed-post-padding))}
+.feed-timeline.feed-journal{--journal-border:#332c40;--journal-surface:#191720;--journal-control:#211e2b;--journal-accent:#b69ae9;max-width:var(--feed-timeline-max);width:100%;box-sizing:border-box;margin:20px auto 0;gap:0;color:#f0edf5;color-scheme:dark}
 .feed-journal-heading{display:flex;align-items:center;justify-content:space-between;padding:0 2px;gap:12px}
 .feed-journal-heading h2{font-size:24px;line-height:1.2;margin:0 0 4px;font-weight:650}.feed-journal-heading p{font-size:12px;color:#a49bb1;margin:0;letter-spacing:.025em}.feed-journal-heading>svg{width:22px;height:22px;fill:none;stroke:var(--journal-accent);stroke-width:1.7;stroke-linecap:round}
 .feed-journal>.feed-picker{display:grid;gap:8px;padding:0;margin:0;background:transparent;border:0}
 .feed-journal .feed-search-wrap input,.feed-journal .feed-picker select,.feed-journal .feed-picker .feed-chip{min-height:38px;border:1px solid var(--journal-border);background:var(--journal-control);border-radius:8px;color:#e7dff1;box-sizing:border-box;font:inherit;font-size:13px;margin:0}
 .feed-journal .feed-picker .feed-options{display:flex;gap:8px;flex-wrap:wrap;padding:0}.feed-journal .feed-picker select{flex:1 1 140px;width:auto;min-width:0;padding:7px 10px}.feed-journal .feed-picker .feed-chip{padding:7px 12px;width:auto;color:var(--journal-accent)}.feed-journal .feed-notice{margin:2px 0 0;padding:0 2px}
-.feed-journal .feed-post{display:block;padding:11px 14px;border:0;border-top:1px solid var(--journal-border);border-radius:0;background:transparent;margin:0;min-width:0;box-sizing:border-box}
+.feed-journal .feed-post{display:block;padding:11px var(--feed-post-padding);border:0;border-top:1px solid var(--journal-border);border-radius:0;background:transparent;margin:0;min-width:0;box-sizing:border-box}
 .feed-journal .feed-post-content{width:100%}.feed-journal .feed-pinned{color:var(--journal-accent);font-size:11px;margin:0 0 6px}
 .feed-timeline .feed-post-author{gap:8px;margin:0 0 5px}.feed-timeline .feed-post-author .feed-avatar{width:36px;height:36px;flex:0 0 36px}.feed-journal .feed-byline strong{font-size:15px}.feed-journal .feed-byline small{font-size:11px}
-.feed-timeline .feed-text{font-size:14px;line-height:1.4;margin:4px 0 8px}.feed-journal .feed-youtube{max-width:none;margin:12px 0}.feed-journal .feed-youtube-preview,.feed-journal .feed-youtube iframe{border-radius:10px;border-color:var(--journal-border);max-height:300px}
+.feed-timeline .feed-text{font-size:14px;line-height:1.4;margin:4px 0 8px}.feed-journal .feed-youtube{max-width:var(--feed-content-max);margin:12px 0}.feed-journal .feed-youtube-preview,.feed-journal .feed-youtube iframe{border-radius:10px;border-color:var(--journal-border);max-height:300px}
 .feed-journal .feed-youtube-preview img{object-fit:contain}.feed-journal .feed-youtube-play{width:46px;height:46px;background:#181421e6;border:1px solid #a78bfa66}.feed-journal .feed-youtube-play svg{width:24px;height:24px}
 .feed-journal .feed-public-actions{border-top:1px solid var(--journal-border);padding-top:9px;margin-top:14px;gap:14px;align-items:center}
 .feed-journal .feed-comment-actions{flex:1;justify-content:space-between;gap:10px}.feed-journal .feed-public-actions :is(.feed-like,.feed-action){min-height:36px;color:#b4a7c8;padding:6px 9px;border-radius:8px}.feed-journal .feed-public-actions .feed-like.liked{color:#c69bfa}
@@ -138,7 +139,7 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-x-video-frame{display:block;border:0;transform-origin:top left}
 
 /* Timeline: align the body with the author, not the avatar. */
-.feed-timeline .feed-post-content{position:relative;padding-left:44px;box-sizing:border-box}
+.feed-timeline .feed-post-content{position:relative;padding-left:var(--feed-avatar-offset);box-sizing:border-box;max-width:calc(var(--feed-content-max) + var(--feed-avatar-offset))}
 .feed-timeline .feed-post-author{min-height:20px;gap:0;margin-bottom:4px}
 .feed-timeline .feed-post-author .feed-avatar{position:absolute;left:0;top:0;width:36px;height:36px;flex-basis:36px}
 .feed-timeline .feed-post-author .feed-byline{flex-direction:row;align-items:baseline;gap:5px;flex-wrap:wrap}
@@ -167,3 +168,8 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-youtube-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:5px}
 .feed-youtube-actions .feed-youtube-source{margin:0;color:#bfa0ed;font-size:12px;text-decoration:underline;text-underline-offset:2px}
 .feed-youtube-help{display:block;font-size:11px;color:#b0a4bf;line-height:1.4;margin-top:4px}
+
+/* One content rail for X, YouTube, photos, GIFs, videos, galleries and text.
+   The cap matches X's existing 550px embed rendered at 75%. */
+.feed-timeline .feed-post-content :is(.feed-youtube,.feed-gallery,.feed-media,.feed-x-card){max-width:min(100%,var(--feed-content-max));box-sizing:border-box}
+@media(max-width:600px){.feed-timeline{--feed-post-padding:10px}}
