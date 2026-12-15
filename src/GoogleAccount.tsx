@@ -90,8 +90,7 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
     if(!active())return;
     setTrusted(!!key);
     if(!key)return;
-    // Existing consent to remember this personal device also keeps Google signed in.
-    try{authStorage().setRemembered(true);}catch{/* Continue using the current tab. */}
+    // Restoring a device key must not override the current Google session preference.
     const result=await lifecycle.unlock(getVerifiedFeedSession,undefined);
     if(active())setSnapshot(result);
    }catch{if(active())setError("No se pudo abrir la sesión recordada. Reintentá antes de volver a ingresar la clave.");}
