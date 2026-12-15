@@ -163,7 +163,7 @@ async function body(request){
 async function handleAccountKey(request,env,fetcher=fetch){
  if(env.ACCOUNT_ENV!=="destination"||env.ACCOUNT_AUTH_ENABLED!=="true"||env.ACCOUNT_KEY_ENROLLMENT_ENABLED!=="true"||!env.ACCOUNT_DB)return json({error:"Disabled"},503);
  const origin=request.headers.get("Origin"),allowed=env.ACCOUNT_UI_ORIGIN,url=new URL(request.url);
- if(!allowed||allowed!=="https://vonpeco.github.io"||origin!==allowed)return json({error:"Forbidden"},403);
+ if(allowed!==ui||![ui,customUi].includes(origin))return json({error:"Forbidden"},403);
  if(url.pathname!=="/api/keys"||url.search)return json({error:"Not found"},404,origin);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Cache-Control":"no-store","Vary":"Origin"}});
  if(request.method!=="POST")return json({error:"Method not allowed"},405,origin);
@@ -226,7 +226,7 @@ async function bodyOf(request){
 async function handleAccountRecord(request,env,fetcher=fetch){
  if(env.ACCOUNT_ENV!=="destination"||env.ACCOUNT_AUTH_ENABLED!=="true"||env.ACCOUNT_RECORDS_ENABLED!=="true"||!env.ACCOUNT_DB)return json({error:"Disabled"},503);
  const origin=request.headers.get("Origin"),allowed=env.ACCOUNT_UI_ORIGIN;
- if(typeof allowed!=="string"||allowed!=="https://vonpeco.github.io"||origin!==allowed)return json({error:"Forbidden"},403);
+ if(allowed!==ui||![ui,customUi].includes(origin))return json({error:"Forbidden"},403);
  const url=new URL(request.url);
  if(url.pathname!==path||url.search)return json({error:"Not found"},404,origin);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Cache-Control":"no-store","Vary":"Origin"}});
@@ -287,24 +287,25 @@ async function handleAccountRecord(request,env,fetcher=fetch){
 
 return handleAccountRecord;
 })();
-const ui="https://vonpeco.github.io",worker="https://yojohan-account.madcapsoru.workers.dev",instance="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
+const ui="https://vonpeco.github.io",customUi="https://yojohan.net",worker="https://yojohan-account.madcapsoru.workers.dev",instance="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
 function json(data,status,origin){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin",...(origin?{"Access-Control-Allow-Origin":origin}:{})}});}
 export async function handleDestination(request,env,fetcher=fetch){
  const url=new URL(request.url);
  if(env.ACCOUNT_ENV!=="destination"||env.ACCOUNT_DESTINATION_ENABLED!=="true"||env.ACCOUNT_AUTH_ENABLED!=="true"||env.ACCOUNT_UI_ORIGIN!==ui||env.ACCOUNT_WORKER_ORIGIN!==worker||env.ACCOUNT_DESTINATION_INSTANCE_ID!==instance||!env.ACCOUNT_DB||env.AWC_DB||env.ACCOUNT_RECORD_FIXTURE_DB||url.origin!==worker)return json({error:"Disabled"},503);
- if(request.headers.get("Origin")!==ui)return json({error:"Forbidden"},403);
- if(url.search||!["/api/session","/api/keys","/api/records"].includes(url.pathname))return json({error:"Not found"},404,ui);
+ const origin=request.headers.get("Origin");
+ if(![ui,customUi].includes(origin))return json({error:"Forbidden"},403);
+ if(url.search||!["/api/session","/api/keys","/api/records"].includes(url.pathname))return json({error:"Not found"},404,origin);
  try{
   const marker=await env.ACCOUNT_DB.prepare("SELECT instance_id,purpose FROM account_destination_identity WHERE singleton=1").first();
-  if(marker?.instance_id!==instance||marker?.purpose!=="owner-account-destination-v1")return json({error:"Wrong destination"},503,ui);
- }catch{return json({error:"Wrong destination"},503,ui);}
+  if(marker?.instance_id!==instance||marker?.purpose!=="owner-account-destination-v1")return json({error:"Wrong destination"},503,origin);
+ }catch{return json({error:"Wrong destination"},503,origin);}
  if(url.pathname==="/api/keys")return handleAccountKey(request,env,fetcher);
  if(url.pathname==="/api/records")return handleAccountRecord(request,env,fetcher);
- if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":ui,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Authorization","Cache-Control":"no-store","Vary":"Origin"}});
- if(request.method!=="GET")return json({error:"Method not allowed"},405,ui);
+ if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Authorization","Cache-Control":"no-store","Vary":"Origin"}});
+ if(request.method!=="GET")return json({error:"Method not allowed"},405,origin);
  const auth=await verifyAccount(request,env,fetcher);
- if(auth.status!==200)return json({error:"Access denied"},auth.status,ui);
- return json({userId:auth.userId,destination:instance,draftEditsEnabled:env.ACCOUNT_EDITS_ENABLED==="true"},200,ui);
+ if(auth.status!==200)return json({error:"Access denied"},auth.status,origin);
+ return json({userId:auth.userId,destination:instance,draftEditsEnabled:env.ACCOUNT_EDITS_ENABLED==="true"},200,origin);
 }
 // Dashboard configuration: only the dedicated D1 binding and the two
 // authentication values are required. Only key enrollment and create-only import are enabled; normal editing remains blocked.
