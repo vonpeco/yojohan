@@ -763,6 +763,13 @@ async function handleAccountBridge(request,env,url,origin){
   const saved=await env.AWC_DB.prepare("INSERT INTO ask_settings(slug,accepting) VALUES (?,?) ON CONFLICT(slug) DO UPDATE SET accepting=excluded.accepting RETURNING accepting").bind(ACCOUNT_BRIDGE_SLUG,b.accepting?1:0).first();
   return saved?.accepting===(b.accepting?1:0)?json({ok:true,accepting:b.accepting},200,origin):unavailable("ASK_SETTINGS");
  }
+ if(b?.action==="askDelete"){
+  if(!exactBridge(b,["action","id","expectedStatus"])||typeof b.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id)||!["pending","answered","archived"].includes(b.expectedStatus))return json({error:"Acción inválida"},400,origin);
+  // Only the verified owner reaches this bridge. Scope the deletion to this
+  // publication and reject stale status instead of deleting a changed question.
+  const row=await env.AWC_DB.prepare("DELETE FROM ask_questions WHERE slug=? AND id=? AND status=? RETURNING id").bind(ACCOUNT_BRIDGE_SLUG,b.id,b.expectedStatus).first();
+  return row?.id===b.id?json({ok:true,id:row.id,deleted:true},200,origin):json({error:"La pregunta cambió o ya no existe. Actualizá la bandeja."},409,origin);
+ }
  if(b?.action==="askModerate"&&exactBridge(b,["action","id","status","expectedStatus"],["answer"])&&typeof b.id==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id)&&["pending","answered"].includes(b.expectedStatus)&&["answered","archived"].includes(b.status)){
   const answer=typeof b.answer==="string"?b.answer.trim():"";
   if(b.status==="answered"&&(b.expectedStatus!=="pending"||!answer||answer.length>4000)||b.status==="archived"&&Object.hasOwn(b,"answer"))return json({error:"Acción inválida"},400,origin);
