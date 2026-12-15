@@ -343,13 +343,16 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .public-shell .public-identity .brand{gap:6px;padding:0 4px}
 .public-shell .public-identity .brand-mark{width:47px;height:47px}
 .public-shell .public-identity .brand b{font-size:27px;line-height:1.15}
-.public-shell .public-identity p{margin:0;color:#b3aabd;font-size:12px;margin-top:20px}
+.public-shell .public-identity .brand-copy{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:3px}
+.public-shell .public-identity .brand-tagline{display:block;margin:0;color:#b3aabd;font-size:12px;font-weight:400;letter-spacing:0;line-height:1.3}
+.public-shell .public-identity .account-inline-access{margin-left:auto}
 .public-shell .public-identity .brand small[lang="ja"]{display:none}
 @media(max-width:600px){
  .public-shell .public-identity{min-height:52px;padding:3px 0 10px;margin-bottom:12px;gap:6px 12px}
  .public-shell .public-identity .brand-mark{width:42px;height:42px}
  .public-shell .public-identity .brand b{font-size:20px}
- .public-shell .public-identity p{font-size:11px;margin-top:0}
+ .public-shell .public-identity .brand-tagline{font-size:11px}
+ .public-shell .public-identity .brand{flex:0 1 auto;min-width:0}
 }
 
 /* Public-only surface and spacing refinements; admin panels and mobile banner layout stay intact. */
