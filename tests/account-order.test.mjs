@@ -385,3 +385,22 @@ test("favorite years are saved independently without modifying imported records"
  assert.deepEqual(second.projection.workspace.favorites,{"2025":value,"2026":{candidateIds:[3],winnerId:null}});
  assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+
+import {saveFavoriteYearsDraft} from "../account-sync/destination/account-draft.mjs";
+test("favorite batch saves several years with one encrypted write and retains prior choices",async()=>{
+ const f=fixture();await saveVerifiedOrder(f);let revision=0,writes=0,scans=0;
+ const changes=f.client.changes;
+ f.client.changes=async input=>{assert.equal(input.limit,50);scans++;return changes(input);};
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};writes++;f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const edits=[{year:2025,value:{candidateIds:[1,2],winnerId:2}},{year:2026,value:{candidateIds:[3],winnerId:3}}];
+ const saved=await saveFavoriteYearsDraft({client:f.client,edits,expectedRevision:0});
+ assert.equal(saved.revision,1);assert.equal(writes,1);assert.equal(scans,2);
+ assert.deepEqual(saved.projection.workspace.favorites,{"2025":edits[0].value,"2026":edits[1].value});
+ assert.equal((await saveFavoriteYearsDraft({client:f.client,edits,expectedRevision:0})).conflict,true);
+ await assert.rejects(saveFavoriteYearsDraft({client:f.client,edits:[edits[0],edits[0]],expectedRevision:1}),/Invalid/);
+ const next=await saveFavoriteYearsDraft({client:f.client,edits:[{year:2025,value:{candidateIds:[],winnerId:null}}],expectedRevision:1});
+ assert.deepEqual(next.projection.workspace.favorites,{"2025":{candidateIds:[],winnerId:null},"2026":edits[1].value});
+ assert.equal(writes,2);
+ assert.deepEqual((await readAccountWithOrder(f.client,{pageSize:50})).imported,f.imported);
+});
