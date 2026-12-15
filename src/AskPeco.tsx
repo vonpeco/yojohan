@@ -29,7 +29,7 @@ export default function AskPeco({api,slug}:{api:string;slug:string}){
      <img className="feed-avatar" src={avatar} alt="" loading="lazy"/>
      <div className="feed-post-content">
       <div className="feed-byline">
-       <strong>VonPeco</strong>
+       <strong>vonpeco</strong>
        <time dateTime={answer.answered_at}>{new Date(answer.answered_at).toLocaleDateString("es-AR", answerDateOptions)}</time>
       </div>
       <p className="feed-text">{answer.answer}</p>
