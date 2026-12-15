@@ -67,11 +67,12 @@ export function createAccountFeedBridge(getToken:()=>Promise<string>){
    return b.publication;
   },
   async ask(action:string,data:Record<string,unknown>,signal?:AbortSignal){
-   const map={inbox:"askInbox",settings:"askSettings",moderate:"askModerate"} as const;
+   const map={inbox:"askInbox",settings:"askSettings",moderate:"askModerate",delete:"askDelete"} as const;
    if(!Object.hasOwn(map,action))throw Error("Acción no válida.");
-   const payload=action==="inbox"?{action:map.inbox}:action==="settings"?{action:map.settings,accepting:data.accepting}:{action:map.moderate,id:data.id,status:data.status,expectedStatus:data.expectedStatus,...(data.status==="answered"?{answer:data.answer}:{})};
+   const payload=action==="inbox"?{action:map.inbox}:action==="settings"?{action:map.settings,accepting:data.accepting}:action==="delete"?{action:map.delete,id:data.id,expectedStatus:data.expectedStatus}:{action:map.moderate,id:data.id,status:data.status,expectedStatus:data.expectedStatus,...(data.status==="answered"?{answer:data.answer}:{})};
    const result=await (await request(payload,signal)).json();
    if(result.ok!==true)throw Error("Operación no confirmada.");
+   if(action==="delete"&&(result.deleted!==true||result.id!==data.id))throw Error("Eliminación no confirmada.");
    if(action==="inbox"&&(!Array.isArray(result.questions)||typeof result.accepting!=="boolean"))throw Error("Bandeja no disponible.");
    return result;
   },
