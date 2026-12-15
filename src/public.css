@@ -399,12 +399,12 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 }
 
 /* Compact profile facts between the avatar and public navigation. */
-.public-profile-block{display:grid;gap:4px;min-width:0}
-.public-profile-details{margin:0;min-width:0;border-radius:5px;overflow:hidden;font-size:11px;line-height:1.25}
-.public-profile-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:5px;padding:3px 6px;background:#191720}
-.public-profile-details>div:nth-child(even){background:#15131c}
-.public-profile-details dt{font-weight:600;color:#ddd5e6}
-.public-profile-details dd{margin:0;text-align:right;color:#c2bacd;overflow-wrap:anywhere}
+.public-profile-block{display:grid;gap:0;min-width:0;background:#191720;border-radius:7px;overflow:hidden}
+.public-profile-details{margin:0 7px 6px;padding-top:5px;min-width:0;border-top:1px solid #332c40;font-size:11px;line-height:1.35}
+.public-profile-details>div{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:4px;padding:3px 0}
+
+.public-profile-details dt{display:flex;align-items:center;gap:4px;font-weight:500;color:#ddd5e6;white-space:nowrap}.public-profile-details dt svg{flex:none;color:var(--yo-violet)}
+.public-profile-details dd{margin:0;text-align:right;color:#b7afc4;overflow-wrap:break-word}
 @media(max-width:900px){.public-profile-block{display:none}}
 
 .public-shell .feed-journal .feed-anime-context,.public-shell .feed-journal .feed-anime-context span{font-size:16px}
