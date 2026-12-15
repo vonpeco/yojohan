@@ -524,3 +524,10 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
  .public-shell .public-sidebar>.public-profile-block,.public-shell .public-sidebar>.public-section-nav{flex-shrink:0}
  .public-shell .public-section-content{min-width:0;isolation:isolate}
 }
+
+/* Keep the navigation icon in the heading; actions sit on their own row. */
+.public-shell .schedule-filters .schedule-refresh{margin-left:auto;white-space:nowrap}
+.public-shell .stacks-panel>.public-section-heading{margin-bottom:0}
+.stacks-heading{justify-content:flex-end}
+.stacks-heading:empty{display:none}
+.mal-stats-actions{display:flex;justify-content:flex-end}
