@@ -1,4 +1,4 @@
-name: Enable custom domain on dedicated account Worker
+name: Verify custom domain on dedicated account Worker
 on:
   workflow_dispatch:
   push:
@@ -7,92 +7,28 @@ on:
       - '.github/workflows/deploy-account-domain.yml'
 permissions:
   contents: read
-concurrency:
-  group: cloudflare-account-domain
-  cancel-in-progress: false
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/main'
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: cloudflare-production
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/account-destination.test.mjs
-      - name: Verify exact previous code and deploy only the domain allowlist change
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Read-only production checks (no deployment or secrets)
         shell: bash
         run: |
           node --input-type=module <<'JS'
-          import {readFile} from 'node:fs/promises';
-          import {execFileSync} from 'node:child_process';
-          const {CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account}=process.env;
-          if(!token||!(/^[a-f0-9]{32}$/).test(account||""))throw Error("Cloudflare credentials missing.");
-          const base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/yojohan-account";
           const host="https://yojohan-account.madcapsoru.workers.dev";
-          const legacy="https://vonpeco.github.io",custom="https://yojohan.net";
-          async function api(path,method="GET",body){
-            const r=await fetch(base+path,{method,body,headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(30000)});
-            if(!r.ok)throw Error("Account Worker "+method+" failed: HTTP "+r.status);
-            return r;
-          }
-          async function settings(){
-            const j=await (await api("/settings")).json();
-            if(j.success!==true||!Array.isArray(j.result?.bindings))throw Error("Unexpected account Worker settings.");
-            const s=j.result,b=new Map(s.bindings.map(x=>[x.name,x.type]));
-            if(b.get("ACCOUNT_DB")!=="d1"||b.has("AWC_DB")||b.has("ACCOUNT_RECORD_FIXTURE_DB")||!b.has("ACCOUNT_ALLOWED_SUBJECTS")||!b.has("SUPABASE_PUBLISHABLE_KEY")||!b.has("ACCOUNT_EDITS_ENABLED"))throw Error("Unexpected dedicated account bindings; no changes made.");
-            const normalize=x=>Array.isArray(x)?x.map(normalize):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map(k=>[k,normalize(x[k])])):x;
-            return JSON.stringify(normalize({...s,bindings:[...s.bindings].sort((a,b)=>a.name.localeCompare(b.name))}));
-          }
-          async function smoke(site,allowed){
-            for(const [path,method,expected] of [["/api/session","OPTIONS",allowed?204:403],["/api/session","GET",allowed?401:403],["/api/keys","OPTIONS",allowed?204:403],["/api/records","OPTIONS",allowed?204:403]]){
-              const r=await fetch(host+path,{method,headers:{Origin:site},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
-              if(r.status!==expected||r.headers.get("Access-Control-Allow-Origin")!==(allowed?site:null))return false;
+          let failures=0;
+          for(const [origin,allowed] of [["https://vonpeco.github.io",true],["https://yojohan.net",true],["https://yojohan.net.evil.test",false]]){
+            for(const [path,method,status] of [["/api/session","OPTIONS",allowed?204:403],["/api/session","GET",allowed?401:403],["/api/keys","OPTIONS",allowed?204:403],["/api/records","OPTIONS",allowed?204:403]]){
+              const r=await fetch(host+path,{method,headers:{Origin:origin},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
+              const cors=r.headers.get("Access-Control-Allow-Origin");
+              const ok=r.status===status&&cors===(allowed?origin:null);
+              console.log(origin+" "+method+" "+path+" HTTP "+r.status+" "+(ok?"OK":"FAIL"));
+              if(!ok)failures++;
             }
-            return true;
           }
-          const before=await settings();
-          if(!await smoke(legacy,true)||!await smoke("https://yojohan.net.evil.test",false))throw Error("Existing account security smoke failed; no changes made.");
-          if(await smoke(custom,true)){console.log("Both origins already pass; no Worker changes needed.");process.exit(0);}
-          const previous=execFileSync("git",["show","a30f72d84eb63d42e46010b4e8f040d35b19683b:account-sync/destination/worker-candidate.mjs"],{encoding:"utf8"});
-          const next=await readFile("account-sync/destination/worker-candidate.mjs","utf8");
-          const response=await api(""); // Cloudflare Download Worker Script endpoint; /content is upload-only.
-          if(!(response.headers.get("Content-Type")||"").includes("multipart/form-data"))throw Error("Unrecognized live module format; refusing replacement.");
-          const form=await response.formData();
-          // Cloudflare may return source as a text field or an octet-stream Blob.
-          // Accept only a single module with an exact reviewed source match, irrespective of MIME.
-          const modules=[...form.entries()].filter(([name])=>name!=="metadata");
-          if(modules.length!==1)throw Error("Unexpected live module count ("+modules.length+"); refusing replacement.");
-          const [name,file]=modules[0];
-          const source=typeof file==="string"?file:await file.text();
-          if(!/^[a-zA-Z0-9_.-]+$/.test(name)||source.trim()!==previous.trim())throw Error("Live account Worker differs from reviewed baseline; refusing replacement.");
-          const metadata=form.getAll("metadata");
-          if(metadata.length>1)throw Error("Ambiguous live module metadata; refusing replacement.");
-          if(metadata.length===1){
-            const v=metadata[0],m=JSON.parse(typeof v==="string"?v:await v.text());
-            if(m.main_module!==undefined&&m.main_module!==name)throw Error("Live entrypoint mismatch; refusing replacement.");
-          }
-          if(before!==await settings())throw Error("Account settings changed concurrently; refusing replacement.");
-          async function upload(source){
-            const f=new FormData();
-            f.append("metadata",new Blob([JSON.stringify({main_module:name})],{type:"application/json"}));
-            f.append(name,new Blob([source],{type:"application/javascript+module"}),name);
-            const r=await api("/content","PUT",f),j=await r.json();
-            if(j.success!==true)throw Error("Account code upload not confirmed.");
-          }
-          await upload(next);
-          if(before!==await settings())throw Error("Account settings changed unexpectedly; inspect before any further deploy.");
-          if(!await smoke(legacy,true)||!await smoke(custom,true)||!await smoke("https://yojohan.net.evil.test",false)){
-            await upload(previous);
-            throw Error("New origin smoke failed; restored previous account code.");
-          }
-          console.log("Both exact origins passed. Anonymous requests remain denied; all visible settings unchanged.");
+          if(failures)throw Error(failures+" account endpoint checks failed; no changes made.");
           JS
