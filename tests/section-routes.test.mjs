@@ -15,3 +15,26 @@ test("legacy share and query links retain their publication slug",()=>{
  assert.equal(sectionFromLocation("/yojohan/share/other/","/yojohan/","?section=statistics"),"statistics");
  assert.equal(routeInfo("/yojohan/account/","/yojohan/").publicRoute,false);
 });
+
+
+import {site,isAccountAppLocation,consumeAppReturnPath,appReturnKey} from "../account-sync/destination/login/auth.mjs";
+test("owner editing can restore from each official section but never another publication or recovery route",()=>{
+ assert.equal(isAccountAppLocation(site,"/yojohan/"),true);
+ for(const section of Object.keys(sectionPaths)){
+  const path=sectionAddress("/yojohan/","vonpeco-challenges",section);
+  assert.equal(isAccountAppLocation(site,path),true);
+  assert.equal(isAccountAppLocation(site,path.slice(0,-1)),true);
+  assert.equal(isAccountAppLocation(site,path,"?backup-inventory=1"),false);
+  assert.equal(isAccountAppLocation("https://example.org",path),false);
+ }
+ for(const path of ["/","/yojohan-other/challenges/","/yojohan/account/","/yojohan/share/other/","/yojohan/challenges/extra","/yojohan/unknown/","/yojohan//challenges/","/yojohan/%63hallenges/"])assert.equal(isAccountAppLocation(site,path),false);
+});
+test("OAuth returns only to an official section and consumes the return marker once",()=>{
+ const items=new Map();
+ const storage={getItem:key=>items.get(key)??null,removeItem:key=>items.delete(key)};
+ for(const [marker,expected] of [["1","/yojohan/"],["/yojohan/favorites-by-year/","/yojohan/favorites-by-year/"],["/yojohan/challenges/","/yojohan/challenges/"],["https://example.org/",null],["//example.org/",null],["/yojohan/account/",null],["/yojohan/challenges/?backup-inventory=1",null]]){
+  items.set(appReturnKey,marker);
+  assert.equal(consumeAppReturnPath(storage),expected);
+  assert.equal(consumeAppReturnPath(storage),null);
+ }
+});
