@@ -28,7 +28,7 @@ test("service worker scopes caching to the app and excludes API requests",async(
 
 test("service worker refreshes cached assets from network before offline fallback",async()=>{
   const worker=await readFile(new URL("../public/sw.js",import.meta.url),"utf8");
-  assert.match(worker,/const CACHE_NAME = "vonpeco-challenges-shell-v4"/);
+  assert.match(worker,/const CACHE_NAME = "vonpeco-challenges-shell-v5"/);
   assert.match(worker,/const response = await fetch\(request, \{ cache: "no-store" \}\)/);
   assert.match(worker,/await cache\.put\(cacheKey, response\.clone\(\)\)/);
   assert.match(worker,/const fallback = await cache\.match\(request\)/);

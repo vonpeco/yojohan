@@ -26,6 +26,7 @@
     "vite": "^6.0.5"
   },
   "overrides": {
-    "electron-to-chromium": "1.5.496"
+    "electron-to-chromium": "1.5.496",
+    "@babel/core": "7.29.0"
   }
 }

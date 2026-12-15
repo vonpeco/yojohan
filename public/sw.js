@@ -1,8 +1,8 @@
 importScripts("./share-x.js");
-const CACHE_NAME = "vonpeco-challenges-shell-v4";
+const CACHE_NAME = "vonpeco-challenges-shell-v5";
 const CACHE_PREFIX = "vonpeco-challenges-shell-";
 const BASE = new URL(self.registration.scope).pathname;
-const SHELL = [BASE, BASE + "manifest.webmanifest", BASE + "icon.svg"];
+const SHELL = [BASE, BASE + "manifest.webmanifest", BASE + "icon.svg", BASE + "icon-maskable.svg"];
 
 function isAppRequest(url) {
   return url.origin === self.location.origin &&
