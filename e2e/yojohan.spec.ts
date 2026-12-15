@@ -54,6 +54,8 @@ test("public deep links resolve the brand and existing PWA identity", async ({ p
   ] } } }));
   await page.goto("./share/vonpeco-challenges");
   const brand = page.locator(".public-identity");
+  await expect(page.locator(".public-profile-card strong")).toHaveText("vonpeco");
+  await expect(page.locator(".public-profile-card")).toHaveAttribute("href","https://myanimelist.net/profile/VonPeco");
   await expect(brand).toContainText("yojohan.");
   await expect(page.locator(".public-footer")).toContainText("yojohan. · 四畳半");
   await expect(brand.locator("[lang=ja]")).toHaveText("四畳半");
