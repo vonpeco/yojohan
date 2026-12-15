@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {site,redirectTo,clientOptions,createAuthStorage,checkDestination,appReturnKey,supabaseUrl,supabasePublishableKey} from "../account-sync/destination/login/auth.mjs";
+import {isAccountAppLocation,redirectTo,clientOptions,createAuthStorage,checkDestination,appReturnKey,supabaseUrl,supabasePublishableKey} from "../account-sync/destination/login/auth.mjs";
 
 import {loadDeviceKey,forgetDeviceKey} from "../account-sync/destination/trusted-device.mjs";
 import {openAccountSession} from "../account-sync/destination/account-session.mjs";
@@ -19,7 +19,7 @@ function getClient(){
  return clientPromise??=import("@supabase/supabase-js").then(({createClient})=>createClient(supabaseUrl,supabasePublishableKey,clientOptions(authStorage())));
 }
 export async function getVerifiedFeedSession(){
- if(window.location.origin!==site||window.location.pathname!=="/yojohan/")throw Error("Account unavailable");
+ if(!isAccountAppLocation(window.location.origin,window.location.pathname,window.location.search))throw Error("Account unavailable");
  const client=await getClient();
  const {data,error}=await client.auth.getSession();
  if(error||!data.session)throw Error("Session unavailable");
@@ -35,7 +35,7 @@ export async function getVerifiedFeedSession(){
 }
 export function useGoogleAccount(){return useContext(AccountContext);}
 export function GoogleAccountProvider({children}:{children:ReactNode}){
- const enabled=window.location.origin===site&&window.location.pathname==="/yojohan/"&&!new URLSearchParams(window.location.search).has("backup-inventory");
+ const enabled=isAccountAppLocation(window.location.origin,window.location.pathname,window.location.search);
  const signingOut=useRef(false),snapshotEpoch=useRef(0);
  const [snapshot,setSnapshot]=useState<WorkspaceSnapshot|null>(null);
  const [lifecycle]=useState(()=>createSessionLifecycle(openAccountSession));
@@ -112,7 +112,7 @@ export function GoogleAccountProvider({children}:{children:ReactNode}){
   try{
    authStorage().setRemembered(remember);
    const client=await getClient();
-   sessionStorage.setItem(appReturnKey,"1");
+   sessionStorage.setItem(appReturnKey,window.location.pathname);
    const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo}});
    if(error)throw error;
   }catch{try{sessionStorage.removeItem(appReturnKey);}catch{}setBusy(false);setError("No se pudo iniciar sesión con Google.");}

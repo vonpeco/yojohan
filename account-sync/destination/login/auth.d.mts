@@ -8,3 +8,6 @@ export function checkDestination(auth:SupabaseClient["auth"],fetcher?:typeof fet
 export function consumeAppReturn(storage:Storage):boolean;
 
 export function checkDestination(auth:SupabaseClient["auth"],fetcher:typeof fetch,options:{capabilities:true}):Promise<{draftEditsEnabled:boolean}>;
+
+export function isAccountAppLocation(origin:string,pathname:string,search?:string):boolean;
+export function consumeAppReturnPath(storage:Pick<Storage,"getItem"|"removeItem">):string|null;

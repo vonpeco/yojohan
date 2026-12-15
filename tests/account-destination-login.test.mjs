@@ -12,13 +12,13 @@ test("return to original interface flag is single use and accepts no arbitrary r
  data.set(appReturnKey,"https://evil.test");assert.equal(consumeAppReturn(storage),false);assert.equal(data.has(appReturnKey),false);
  data.set(appReturnKey,"1");assert.equal(consumeAppReturn(storage),true);assert.equal(consumeAppReturn(storage),false);
 });
-test("the existing public UI is preserved and composer requires verified account on official root",()=>{
+test("the existing public UI is preserved and composer requires verified account on official application routes",()=>{
  const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const page=read("src/PublicPage.tsx"),main=read("account-sync/destination/login/main.js");
  assert.ok(page.includes("<GoogleAccountButton />"));assert.ok(page.includes("(!account.enabled||account.verified)&&composer"));
  assert.ok(page.includes("<ResponsiveNavigation"));assert.ok(page.includes("<FeedTimeline"));
- assert.ok(main.includes('if(consumeAppReturn(sessionStorage)){location.replace(site+"/yojohan/");return;}'));
- assert.ok(main.indexOf("await checkDestination")<main.indexOf("if(consumeAppReturn"));
+ assert.ok(main.includes('const returnPath=consumeAppReturnPath(sessionStorage);if(returnPath){location.replace(site+returnPath);return;}'));
+ assert.ok(main.indexOf("await checkDestination")<main.indexOf("const returnPath=consumeAppReturnPath"));
 });
 
 import {createAuthStorage,authStorageKey} from "../account-sync/destination/login/auth.mjs";
