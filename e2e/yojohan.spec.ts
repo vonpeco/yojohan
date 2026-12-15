@@ -136,3 +136,25 @@ test("public profile details sit below avatar and above navigation",async({page}
 test("public Stack deep link renders only the published snapshot",async({page})=>{const id="12345678-1234-4123-8123-123456789abc";await page.route("**/api/publication?slug=vonpeco-challenges",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));await page.route("**/api/publication?slug=stacks-*",r=>r.fulfill({json:{publication:{challenges:[],stacks:[{id,title:"Gundam guide",description:"Public selection",items:[{id:80,title:"Mobile Suit Gundam",image:"",note:"Start here"}]}]}}}));await page.goto("./share/vonpeco-challenges?stack="+id);await expect(page.getByRole("heading",{name:"Gundam guide"})).toBeVisible();await expect(page.getByText("Start here",{exact:true})).toBeVisible();await expect(page.getByRole("textbox",{name:"Título",exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"+ New Stack",exact:true})).toHaveCount(0);await page.getByRole("button",{name:"← All Stacks",exact:true}).click();await expect(page.getByRole("button",{name:/Gundam guide/})).toBeVisible();});
 
  test("published yearly favorites are read-only and reachable on mobile",async({page})=>{await page.setViewportSize({width:390,height:844});await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],favorites:[{year:1998,winnerId:1,anime:[{id:1,title:"Cowboy Bebop"},{id:2,title:"Other candidate"}]},{year:1999,winnerId:null,anime:[{id:3,title:"Pending choice"}]}]}}}));await page.goto("./share/vonpeco-challenges");const nav=page.getByRole("navigation",{name:"Secciones"});await nav.getByRole("button",{name:"More",exact:true}).click();await nav.getByRole("button",{name:"Favorites by Year",exact:true}).click();await expect(page.getByRole("heading",{name:"Favorites by Year"})).toBeVisible();await expect(page.getByRole("link",{name:"Cowboy Bebop"})).toBeVisible();await expect(page.getByRole("link",{name:"Other candidate"})).toHaveCount(0);await expect(page.getByRole("link",{name:"Pending choice"})).toBeVisible();await expect(page.getByText("1 candidate",{exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);});
+
+test("approved tatami mark is shared by the brand, favicon and installable icons",async({page,request})=>{
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.goto("./share/vonpeco-challenges");
+ const src=await page.locator(".public-identity .brand-mark").getAttribute("src");
+ const favicon=await page.locator('link[rel="icon"]').getAttribute("href");
+ const iconUrl=new URL(src!,page.url()).href;
+ expect(new URL(favicon!,page.url()).href).toBe(iconUrl);
+ const icon=await request.get(iconUrl);
+ expect(icon.ok()).toBe(true);
+ const svg=await icon.text();
+ expect(svg).toContain('M192 77V320 M192 186H435 M320 186V435 M77 320H320');
+ expect(svg).toContain('cx="384" cy="383"');
+ expect(svg).toContain('#b69aff');
+ const manifestUrl=new URL((await page.locator('link[rel="manifest"]').getAttribute("href"))!,page.url());
+ const manifest=await (await request.get(manifestUrl.href)).json();
+ const maskable=manifest.icons.find((i:{purpose:string})=>i.purpose==="maskable");
+ expect(maskable).toBeTruthy();
+ const safeIcon=await request.get(new URL(maskable.src,manifestUrl).href);
+ expect(safeIcon.ok()).toBe(true);
+ expect(await safeIcon.text()).toContain('cx="384" cy="383"');
+});
