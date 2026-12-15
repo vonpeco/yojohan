@@ -45,7 +45,7 @@ const EDGE="https://jikan.lucashdo.com/v1";
 const GROUPS=["TV","ONA","Movie","Special","Leftovers","Other"] as const;
 function groupOf(a:Anime){return a.continuing===true?"Leftovers":a.type==="TV Special"?"Special":GROUPS.includes(a.type as typeof GROUPS[number])?a.type:"Other"}
 const VIEW_KEY=KEY+":layout";
-function initialLayout(){try{return localStorage.getItem(VIEW_KEY)==="grid"?"grid":"list"}catch{return "list"}}
+function initialLayout(){try{return localStorage.getItem(VIEW_KEY)==="list"?"list":"grid"}catch{return "grid"}}
 
 function displayDate(value:string){if(!/^\d{4}(?:-\d{2})?(?:-\d{2})?$/.test(value))return "TBA";if(value.length===4)return value;const d=new Date(value+(value.length===7?"-01":"")+"T00:00:00Z");if(Number.isNaN(d.getTime()))return "TBA";return new Intl.DateTimeFormat("en-US",{month:"long",...(value.length===10?{day:"numeric"} as const:{}),year:"numeric",timeZone:"UTC"}).format(d)}
 function SeasonalCard({anime:a,layout,choice,rank,disabled,onChange}:{anime:Anime;layout:"list"|"grid";choice:string;rank?:number;disabled:boolean;onChange:(value:string)=>void}){

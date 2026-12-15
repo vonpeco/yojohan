@@ -8,7 +8,8 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  const nav=page.getByRole("navigation",{name:"Secciones"});
  await nav.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
  const choice=page.getByRole("combobox",{name:"Selection for Next anime"});
- await expect(page.getByText("2027-01",{exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"Grid",exact:true})).toHaveAttribute("aria-pressed","true");
+ await expect(page.getByText("January 2027",{exact:true})).toBeVisible();
  await choice.selectOption("considering");
  await page.getByRole("button",{name:"My selection (1)"}).click();
  await expect(choice).toHaveValue("considering");
@@ -42,6 +43,11 @@ test("groups TV, ONA, movies and confirmed leftovers in both layouts",async({pag
  await expect(page.getByRole("region",{name:"Leftovers",exact:true})).toContainText("Continuing TV");
  await expect(page.getByRole("region",{name:"TV",exact:true})).not.toContainText("Continuing TV");
  await page.getByRole("combobox",{name:"Selection for TV premiere"}).selectOption("considering");
+ await expect(page.locator(".seasonal-grid .seasonal-card")).toHaveCount(4);
+ await page.getByRole("button",{name:"List",exact:true}).click();
+ await expect(page.getByRole("button",{name:"List",exact:true})).toHaveAttribute("aria-pressed","true");
+ await page.reload();await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await expect(page.getByRole("button",{name:"List",exact:true})).toHaveAttribute("aria-pressed","true");
  await page.getByRole("button",{name:"Grid",exact:true}).click();
  await expect(page.locator(".seasonal-grid .seasonal-card")).toHaveCount(4);
  await expect(page.getByRole("combobox",{name:"Selection for TV premiere"})).toHaveValue("considering");
