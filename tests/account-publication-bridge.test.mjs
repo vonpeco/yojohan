@@ -346,3 +346,54 @@ test("favorites publication is authorized, revision checked and isolated from ch
  assert.deepEqual(f.read().challenges,before.challenges);
  assert.deepEqual(f.read().feedPosts,before.feedPosts);
 });
+
+
+test("Ask deletion is scoped to the verified owner, exact question and current status",async()=>{
+ const f=fixture(),original=f.env.AWC_DB;
+ const rows=["pending","answered","archived","answered"].map((status,i)=>({id:"33333333-3333-4333-8333-33333333333"+i,slug:i===3?"another-workspace":slug,status,question:"Question "+i,answer:status==="pending"?null:"Reply "+i,created_at:"2026-12-01T00:00:00Z",answered_at:"2026-12-02T00:00:00Z"}));
+ const ids=rows.map(r=>r.id);let deletes=0;
+ f.env.AWC_DB={prepare(sql){
+  if(sql.includes("JOIN awc_workspaces"))return {bind(s){return {async first(){return s===slug?{workspace_id:workspace,auth_key:"unused"}:null;}}}};
+  if(sql.includes("awc_publications"))return original.prepare(sql);
+  return {bind(...args){return {
+   async first(){
+    if(sql.startsWith("SELECT accepting"))return {accepting:1};
+    if(sql==="DELETE FROM ask_questions WHERE slug=? AND id=? AND status=? RETURNING id"){
+     assert.equal(args[0],slug);
+     const index=rows.findIndex(r=>r.slug===args[0]&&r.id===args[1]&&r.status===args[2]);
+     if(index<0)return null;
+     deletes++;return {id:rows.splice(index,1)[0].id};
+    }
+    throw Error("Unexpected SQL "+sql);
+   },
+   async all(){return {results:rows.filter(r=>r.slug===args[0]&&(!sql.includes("status='answered'")||r.status==="answered"))};}
+  };}};
+ }};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const call=(body,options)=>worker.fetch(request(body,options),f.env);
+ const remove=(id,expectedStatus)=>({action:"askDelete",id,expectedStatus});
+ const publicRead=async()=>(await (await worker.fetch(new Request("https://worker.test/api/ask?slug="+slug,{headers:{Origin:origin}}),f.env)).json()).questions;
+ assert.equal((await publicRead()).length,1);
+ assert.equal((await call(remove(ids[1],"pending"))).status,409);
+ assert.equal((await call(remove(ids[3],"answered"))).status,409);
+ assert.equal((await call(remove("invalid","answered"))).status,400);
+ assert.equal((await call({...remove(ids[1],"answered"),slug:"another-workspace"})).status,400);
+ assert.equal((await call(remove(ids[1],"answered"),{authorization:""})).status,403);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:"wrong",destination,draftEditsEnabled:true})};
+ assert.equal((await call(remove(ids[1],"answered"))).status,403);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:false})};
+ assert.equal((await call(remove(ids[1],"answered"))).status,403);
+ assert.equal(deletes,0);
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ for(const [i,status] of ["pending","answered","archived"].entries()){
+  const response=await call(remove(ids[i],status));
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true,id:ids[i],deleted:true});
+  const inbox=await (await call({action:"askInbox"})).json();
+  assert.ok(!inbox.questions.some(r=>r.id===ids[i]));
+  if(i===0)assert.equal((await publicRead()).length,1);
+  if(i===1)assert.equal((await publicRead()).length,0);
+ }
+ assert.equal((await call(remove(ids[1],"answered"))).status,409);
+ assert.equal(deletes,3);assert.equal(rows.length,1);assert.equal(rows[0].id,ids[3]);assert.equal(f.writes(),0);
+});
