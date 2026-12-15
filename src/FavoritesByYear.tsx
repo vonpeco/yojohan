@@ -13,7 +13,7 @@ export function YearCardContents({year,anime,winnerId,candidateCount,linkAnime=f
  return <><strong className="fy-year-label">{year}</strong><div className="fy-year-posters" style={{gridTemplateColumns:anime.length>1?"repeat(2,minmax(0,1fr))":"minmax(0,1fr)",gridTemplateRows:anime.length>2?"repeat(2,minmax(0,1fr))":"minmax(0,1fr)"}}>{anime.length?anime.map(a=>{
  const poster=a.posterUrl?<img src={a.posterUrl} alt={a.title} loading="lazy"/>:<span>{a.title}</span>;
  return linkAnime?<a className="fy-year-poster" key={a.id} href={"https://myanimelist.net/anime/"+a.id} target="_blank" rel="noopener noreferrer" aria-label={a.title}>{poster}</a>:<div className="fy-year-poster" key={a.id}>{poster}</div>;
- }):<span className="fy-year-placeholder">{linkAnime?"—":"＋"}</span>}</div><small className="fy-year-caption">{winnerId!==null?winner?.title??"Winner":candidateCount?candidateCount+" candidates":"Pending"}</small></>;
+ }):<span className="fy-year-placeholder">{linkAnime?"—":"＋"}</span>}</div><small className="fy-year-caption">{winnerId!==null?winner?.title??"Winner":candidateCount?candidateCount+(candidateCount===1?" candidate":" candidates"):"Pending"}</small></>;
 }
 export default function FavoritesByYear({entries,value,onChange}:{entries:Entry[];value:Favorites;onChange:(next:Favorites)=>void}){
  const [selected,setSelected]=useState<number|null>(null);
