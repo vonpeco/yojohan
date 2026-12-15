@@ -289,7 +289,7 @@
 .criteria-pack-panel details.criteria-saved-item>div,.criteria-pack-panel details.criteria-saved-item>p,.criteria-pack-panel details.criteria-saved-item>details{width:100%;max-width:none;margin-left:0;margin-right:0;min-width:0;text-align:left}
 
 /* yojohan responsive navigation */
-.brand .brand-mark{background:transparent;flex-shrink:0;object-fit:contain}
+.brand .brand-mark{background:transparent;flex-shrink:0;margin-top:3px;width:55px!important;height:55px!important;object-fit:contain}
 .brand-copy small[lang="ja"]{color:var(--accent);letter-spacing:.08em}
 .sidebar{overflow-y:auto}
 .sidebar .nav .nav-label{width:auto;font-size:inherit;color:inherit}
