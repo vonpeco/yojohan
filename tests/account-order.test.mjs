@@ -404,3 +404,28 @@ test("favorite batch saves several years with one encrypted write and retains pr
  assert.equal(writes,2);
  assert.deepEqual((await readAccountWithOrder(f.client,{pageSize:50})).imported,f.imported);
 });
+
+import {selectNinetiesCriterionDraft} from "../account-sync/destination/account-draft.mjs";
+import {NINETIES_CRITERIA} from "../src/ninetyCatalogue.mjs";
+test("official optional criteria are selected and assigned atomically without changing completed originals",async()=>{
+ const f=fixture();
+ const challenge={collection:"challenges",id:"90s-decade",payload:{id:"90s-decade",name:"90s",status:"active"}};
+ const criteria=NINETIES_CRITERIA.slice(0,14).map(k=>({id:"90s-"+k.id,title:k.title,order:k.id-1,notes:"",difficulty:["easy"],assignedAnimeIds:[1000+k.id],status:"completed",validationResult:{status:"passed"}}));
+ const pack={collection:"criteriaPacks",id:"90s-easy",payload:{id:"90s-easy",challengeId:"90s-decade",title:"90's Decade — Easy",source:"official_90s_catalog",criteria}};
+ for(const record of [challenge,pack]){f.imported.push(record);f.rows.push({...structuredClone(record),sequence:f.rows.length+1,revision:1,deletedAt:null});const group=f.preview.groups.find(g=>g.collection===record.collection);group.rows.push(record);group.count++;}
+ await saveVerifiedOrder(f);let revision=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ const select=(criterionId,ids,expectedRevision=0,level="easy")=>selectNinetiesCriterionDraft({client:f.client,level,criterionId,ids,expectedRevision});
+ await assert.rejects(select(999,[43]),/Unknown official/);
+ await assert.rejects(select(15,[1001]),/Duplicate anime/);
+ assert.equal(revision,0);
+ const saved=await select(15,[43]);assert.equal(saved.ok,true);
+ const selected=saved.projection.workspace.criteriaPacks.find(p=>p.id==="90s-easy").criteria;
+ assert.deepEqual(selected.slice(0,14),criteria);assert.equal(selected.length,15);
+ assert.deepEqual(selected.at(-1).assignedAnimeIds,[43]);assert.equal(selected.at(-1).status,"in_progress");
+ await assert.rejects(select(16,[44],1),/Difficulty full/);
+ assert.equal((await select(16,[44],0)).conflict,true);
+ const medium=await select(8,[44],1,"medium");assert.equal(medium.ok,true);
+ assert.deepEqual(medium.projection.workspace.criteriaPacks.find(p=>p.id==="90s-medium").criteria[0].assignedAnimeIds,[44]);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
