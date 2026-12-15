@@ -20,8 +20,8 @@ async function verifyMetadata(imported,metadata){
  if(!metadata||Object.keys(metadata).sort().join(",")!=="count,descriptor,sha256"||metadata.count!==imported.length||metadata.sha256!==await digest(imported))throw Error("Account order snapshot mismatch");
  return projectAccountWorkspace(imported,metadata.descriptor);
 }
-export async function readAccountWithOrder(client){
- const rows=await readImportedSnapshot(client,{includeDraft:true});
+export async function readAccountWithOrder(client,{pageSize=25}={}){
+ const rows=await readImportedSnapshot(client,{includeDraft:true,pageSize});
  const draft=rows.find(row=>row.collection==="settings"&&row.id==="account:workspace-draft:v1")??null;
  const {imported,metadata}=splitAccountOrder(rows.filter(row=>row!==draft));
  if(draft&&!metadata)throw Error("Draft requires verified account order");
