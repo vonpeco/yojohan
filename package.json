@@ -27,6 +27,7 @@
   },
   "overrides": {
     "electron-to-chromium": "1.5.496",
-    "@babel/core": "7.29.0"
+    "@babel/core": "7.29.0",
+    "@babel/helpers": "7.28.6"
   }
 }
