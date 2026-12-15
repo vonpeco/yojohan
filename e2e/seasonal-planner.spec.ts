@@ -74,3 +74,24 @@ test("rich cards keep fixed height with long text and expose full detail",async(
  expect(await cards.evaluateAll(els=>els.map(e=>e.getBoundingClientRect().height))).toEqual([260,260]);
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test("published seasonal choices are visible without login and cannot be changed by visitors",async({page})=>{
+ const d=new Date(),n=Math.floor(d.getMonth()/3)+1,year=d.getFullYear()+Math.floor(n/4),season=["winter","spring","summer","fall"][n%4];
+ const selections={[`${year}-${season}-11`]:{year,season,choice:"planning",anime:{id:11,title:"Owner anime",cover:"",type:"TV",episodes:12,date:""}}};
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[],seasonalPlanner:selections}}}));
+ await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Owner anime",type:"TV",episodes:12},{malId:12,title:"Other anime",type:"TV",episodes:12}],meta:{}}}));
+ await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-planner:v1",JSON.stringify({})));
+ await page.goto("/share/vonpeco-challenges");
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await expect(page.getByRole("button",{name:"VonPeco’s selection (1)"})).toBeVisible();
+ await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
+ await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toBeDisabled();
+ await expect(page.getByRole("button",{name:"Publish choices (all seasons)"})).toHaveCount(0);
+ await expect(page.locator(".seasonal-card")).toHaveCount(1);
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
+ await expect(page.locator(".seasonal-card")).toHaveCount(2);
+ await expect(page.getByRole("combobox",{name:"Selection for Other anime"})).toBeDisabled();
+ await page.reload();
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
+});
