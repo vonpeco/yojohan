@@ -439,6 +439,20 @@ export async function saveSeasonalChoiceDraft({client,id,choice,expectedRevision
 }
 
 // New selections and removals are reversible overlays; baseline and earlier choice edits stay intact.
+// Explicit import adds missing selections only; existing account choices win.
+export async function importSeasonalChoicesDraft({client,selections,expectedRevision}){
+ if(!selections||typeof selections!=="object"||Array.isArray(selections)||Object.keys(selections).length>500||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||Object.entries(selections).some(([id,value])=>value===null||!validSeasonalOverride(id,value)))throw Error("Invalid planner import");
+ const state=await readAccountWithOrder(client),current=projectDraft(state);
+ if(current.revision!==expectedRevision)return {ok:false,conflict:true};
+ const planner=current.projection.workspace.seasonalPlanner;
+ const missing=Object.entries(selections).filter(([id])=>!Object.hasOwn(planner,id));
+ if(!missing.length)return {ok:true,unchanged:true,...current};
+ const ids=new Set(missing.map(([id])=>id));
+ const overrides=[...(current.payload.seasonalOverrides??[]).filter(r=>!ids.has(r.id)),...missing.map(([id,value])=>({id,value}))];
+ const next={...current.payload,seasonalOverrides:overrides};
+ projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
+ return commitNewFeedDraft(client,current,next,expectedRevision);
+}
 export async function saveSeasonalOverrideDraft({client,id,value,expectedRevision}){
  if(!validSeasonalOverride(id,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid planner request");
  const state=await readAccountWithOrder(client),current=projectDraft(state);
