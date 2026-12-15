@@ -393,7 +393,7 @@ test("favorite batch saves several years with one encrypted write and retains pr
  const changes=f.client.changes;
  f.client.changes=async input=>{assert.equal(input.limit,50);scans++;return changes(input);};
  f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};writes++;f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
- const edits=[{year:2025,value:{candidateIds:[1,2],winnerId:2}},{year:2026,value:{candidateIds:[3],winnerId:3}}];
+ const edits=[{year:2025,value:{candidateIds:[1,2],winnerId:2}},{year:2026,value:{candidateIds:[2,3],winnerId:2}}];
  const saved=await saveFavoriteYearsDraft({client:f.client,edits,expectedRevision:0});
  assert.equal(saved.revision,1);assert.equal(writes,1);assert.equal(scans,2);
  assert.deepEqual(saved.projection.workspace.favorites,{"2025":edits[0].value,"2026":edits[1].value});
