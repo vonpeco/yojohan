@@ -397,3 +397,38 @@ test("Ask deletion is scoped to the verified owner, exact question and current s
  assert.equal((await call(remove(ids[1],"answered"))).status,409);
  assert.equal(deletes,3);assert.equal(rows.length,1);assert.equal(rows[0].id,ids[3]);assert.equal(f.writes(),0);
 });
+
+import {NINETIES_CRITERIA} from "../src/ninetyCatalogue.mjs";
+test("owner can publish additional official 90s criteria and categories without removing history",async()=>{
+ const f=fixture();
+ const old={id:"90s-1",order:0,title:NINETIES_CRITERIA[0].title,status:"completed",anime:[{id:1,title:"Original"}],startDate:"2026-01-01"};
+ const challenge={id:"90s-decade",name:"90s",categories:[{id:"90s-decade-easy",name:"Easy",criteria:[old]}]};
+ const original={challenges:[challenge,{id:"history"}],feedPosts:[{id:"post"}],favorites:[{year:2025}]};
+ let payload=JSON.stringify(original),writes=0;
+ f.env.AWC_DB={prepare(sql){return {bind(...args){return {async first(){
+  if(sql.startsWith("SELECT"))return args[0]===slug&&args[1]===workspace?{payload}:null;
+  if(sql.startsWith("UPDATE")){if(args[2]!==slug||args[3]!==workspace||args[4]!==payload)return null;payload=args[0];writes++;return {slug};}
+  throw Error("Unexpected SQL");
+ }}}}}};
+ f.env.ACCOUNT_AUTH_SERVICE={fetch:async()=>Response.json({userId:owner,destination,draftEditsEnabled:true})};
+ const item=(n,animeId)=>({id:"90s-"+n,order:n-1,title:NINETIES_CRITERIA[n-1].title,status:"in_progress",anime:[{id:animeId,title:"Anime "+animeId}]});
+ const {startDate,...prior}=old;
+ const patch={id:challenge.id,name:challenge.name,categories:[{id:"90s-decade-easy",name:"Easy",criteria:[prior,item(8,8)]},{id:"90s-decade-medium",name:"Medium",criteria:[item(9,9)]}]};
+ const call=(p=patch,expected=challenge)=>worker.fetch(request({action:"challengePublish",patch:p,expected}),f.env);
+ for(const change of [
+  p=>p.categories[0].criteria.shift(),
+  p=>p.categories[0].criteria[1].title="Invented criterion",
+  p=>p.categories[0].criteria[1].order=99,
+  p=>p.categories[0].criteria[1].anime[0].id=1,
+  p=>p.categories[0].criteria[1].notes="private",
+  p=>p.categories[1].name="Other",
+  p=>p.categories[0].criteria=Array.from({length:16},(_,i)=>i===0?prior:item(i+1,100+i))
+ ]){const invalid=structuredClone(patch);change(invalid);assert.equal((await call(invalid)).status,409);}
+ assert.equal(writes,0);
+ assert.equal((await call()).status,200);
+ const saved=JSON.parse(payload);
+ assert.deepEqual(saved.challenges[0].categories[0].criteria,[old,item(8,8)]);
+ assert.deepEqual(saved.challenges[0].categories[1],patch.categories[1]);
+ assert.deepEqual(saved.challenges[1],original.challenges[1]);assert.deepEqual(saved.feedPosts,original.feedPosts);assert.deepEqual(saved.favorites,original.favorites);
+ assert.equal((await call()).status,409);assert.equal(writes,1);
+});
