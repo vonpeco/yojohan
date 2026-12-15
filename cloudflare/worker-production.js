@@ -715,6 +715,28 @@ async function handleAccountBridge(request,env,url,origin){
   }
   return json({error:"La publicación cambió mientras se guardaba."},409,origin);
  }
+ if(b?.action==="seasonalPublish"){
+  const validSelections=value=>!!value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length<=1000&&Object.entries(value).every(([key,item])=>{
+   if(!exactBridge(item,["anime","choice","year","season"])||!["planning","considering","skipping"].includes(item.choice)||!Number.isInteger(item.year)||item.year<1960||item.year>2100||!["winter","spring","summer","fall"].includes(item.season))return false;
+   const a=item.anime;
+   if(!exactBridge(a,["id","title","cover","type","episodes","date"],["continuing"])||!Number.isSafeInteger(a.id)||a.id<=0||key!==item.year+"-"+item.season+"-"+a.id||typeof a.title!=="string"||!a.title.trim()||a.title.length>500||typeof a.type!=="string"||a.type.length>500||typeof a.date!=="string"||a.date.length>500||!(a.episodes===null||Number.isInteger(a.episodes)&&a.episodes>0)||Object.hasOwn(a,"continuing")&&a.continuing!==true||typeof a.cover!=="string"||a.cover.length>2048)return false;
+   if(!a.cover)return true;try{const u=new URL(a.cover);return u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password;}catch{return false;}
+  });
+  if(!exactBridge(b,["action","expected","value"])||!(b.expected===null||validSelections(b.expected))||!validSelections(b.value))return json({error:"Selección estacional inválida."},400,origin);
+  for(let attempt=0;attempt<4;attempt++){
+   const current=await env.AWC_DB.prepare("SELECT payload FROM awc_publications WHERE slug=? AND workspace_id=?").bind(ACCOUNT_BRIDGE_SLUG,id).first();
+   if(!current)return denied();
+   const publication=JSON.parse(current.payload),existing=publication.seasonalPlanner??null;
+   if(JSON.stringify(existing)===JSON.stringify(b.value))return json({ok:true,publication},200,origin);
+   if(JSON.stringify(existing)!==JSON.stringify(b.expected))return json({error:"La selección pública cambió. Actualizá antes de publicar."},409,origin);
+   publication.seasonalPlanner=b.value;publication.updatedAt=new Date().toISOString();
+   const serialized=JSON.stringify(publication);
+   if(serialized.length>500000)return json({error:"La publicación supera el tamaño permitido."},413,origin);
+   const saved=await env.AWC_DB.prepare("UPDATE awc_publications SET payload=?, updated_at=? WHERE slug=? AND workspace_id=? AND payload=? RETURNING slug").bind(serialized,publication.updatedAt,ACCOUNT_BRIDGE_SLUG,id,current.payload).first();
+   if(saved)return json({ok:true,publication},200,origin);
+  }
+  return json({error:"La publicación cambió mientras se guardaba."},409,origin);
+ }
  if(b?.action==="favoritesPublish"){
   const validText=(s,max)=>typeof s==="string"&&s.trim().length>0&&s.length<=max;
   const validAnime=a=>exactBridge(a,["id","title"],["posterUrl"])&&Number.isSafeInteger(a.id)&&a.id>0&&validText(a.title,500)&&(!Object.hasOwn(a,"posterUrl")||(()=>{try{const u=new URL(a.posterUrl);return typeof a.posterUrl==="string"&&a.posterUrl.length<=2048&&u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password;}catch{return false;}})());
