@@ -123,7 +123,8 @@ function PostContent({post,api,syncCode,slug,privateAccount=false}:{post:FeedPos
  const parts=youtubeTextParts(comment);
  const attached=post.media&&post.media.kind!=="cloudinary"?youtubeVideo(post.media.url):null;
  const videos=[...new Map(parts.flatMap(p=>p.video&&p.video.id!==attached?.id?[[p.video.id,p.video] as const]:[])).values()];
- const text=comment&&<p className="feed-text">{parts.map((part,i)=>part.video?<a key={i} className="feed-inline-link" href={part.video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">{part.text}</a>:<span key={i}>{part.text}</span>)}</p>;
+ const visibleComment=parts.filter(part=>!part.video).map(part=>part.text).join("").trim();
+ const text=visibleComment&&<p className="feed-text">{visibleComment}</p>;
  const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id} url={xPost.url}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
  return post.spoiler
   ? <details onToggle={e=>setRevealed(e.currentTarget.open)}><summary>Mostrar spoiler</summary>{text}{revealed&&media}</details>
