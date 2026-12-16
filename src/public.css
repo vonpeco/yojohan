@@ -531,3 +531,37 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .stacks-heading{justify-content:flex-end}
 .stacks-heading:empty{display:none}
 .mal-stats-actions{display:flex;justify-content:flex-end}
+
+
+/* Mobile header: retain the original brand and account component. */
+.mobile-header-actions,.mobile-header-panel,.mobile-profile-info{display:none}
+.public-header-account{display:contents}
+@media(max-width:600px){
+ .public-shell .public-identity{position:sticky;top:0;z-index:30;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:54px;padding:6px 0;background:#100f15;border-bottom:1px solid #332c40;box-sizing:border-box}
+ .public-shell .public-identity .brand{flex:1 1 auto;min-width:0;gap:5px;padding:0}
+ .public-shell .public-identity .brand-mark{width:40px;height:40px!important;max-width:40px;max-height:40px;margin:0}
+ .public-shell .public-identity .brand b{font-size:24px;white-space:nowrap}
+ .public-shell .public-identity .brand-tagline{display:none}
+ .mobile-header-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+ .public-shell .mobile-header-actions button,.public-shell .mobile-header-search button{display:grid;place-items:center;width:38px;height:44px;padding:0;border:0;background:none;color:#ddd2ec;cursor:pointer}
+ .public-shell .mobile-header-actions button[aria-expanded=true]{color:#b69ae9}
+ .mobile-header-avatar img{width:30px;height:30px;border-radius:50%;object-fit:cover}
+ .mobile-header-panel{display:block;flex:1 0 100%;min-width:0;max-height:45dvh;overflow:auto;padding:9px;background:#191720;border:1px solid #332c40;border-radius:9px;box-sizing:border-box}
+ .mobile-header-search{display:flex;align-items:center;gap:5px;padding:5px 8px}
+ .mobile-header-search input{flex:1;min-width:0;width:100%;padding:9px;background:#100f15;color:#eee8f7;border:1px solid #493b5a;border-radius:6px;font:inherit;font-size:16px;box-sizing:border-box}
+ .public-header-account{display:none}
+ .public-header-account.mobile-account-open{display:flex;flex:1 0 100%;flex-direction:column;gap:10px;min-width:0;padding:10px;background:#191720;border:1px solid #332c40;border-radius:9px;max-height:45dvh;overflow:auto;box-sizing:border-box}
+ .mobile-profile-info{display:flex;align-items:center;gap:9px}
+ .mobile-profile-info img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+ .mobile-profile-info strong,.mobile-profile-info a{display:block}
+ .mobile-profile-info a{color:#b69ae9;font-size:12px}
+ .public-shell .public-identity .public-header-account .account-inline-access{align-items:flex-start;margin:0;width:100%}
+ .mobile-feed-activity{display:grid;gap:8px;font-size:12px}
+ .mobile-activity-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+ .mobile-feed-activity button{border:0;background:transparent;color:#cdb0f0;text-align:left;font:inherit;cursor:pointer}
+ .mobile-feed-activity small{color:#b3aabd}
+ .mobile-activity-row{display:grid;gap:5px;padding:8px 0;border-top:1px solid #332c40!important;overflow-wrap:anywhere}
+ .mobile-activity-row small{display:flex;align-items:center;gap:5px}
+ .public-identity>.feed-notice{flex:1 0 100%;overflow-wrap:anywhere}
+}
+@media(max-width:350px){.public-shell .public-identity .brand b{font-size:21px}.public-shell .mobile-header-actions button{width:34px}.public-shell .public-identity .brand-mark{width:34px;height:34px;max-width:34px;max-height:34px}}
