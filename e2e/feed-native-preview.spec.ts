@@ -1,6 +1,6 @@
 import {test,expect} from "@playwright/test";
 test.use({serviceWorkers:"block"});
-test("Native feed experiment is opt-in and handles X API failure without losing posts",async({page})=>{
+test("Native dark Feed is the default and handles X API failure without losing posts",async({page})=>{
  const id="1234567890123456789";
  const base={createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false};
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[
@@ -19,11 +19,11 @@ test("Native feed experiment is opt-in and handles X API failure without losing 
  const entities={hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]};
  const tweet={__typename:"Tweet",id_str:id,text:"Native X post",display_text_range:[0,13],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities,favorite_count:25,conversation_count:2,reply_count:2,retweet_count:1,quoted_tweet:{id_str:"1234567890123456790",text:"Quoted example",display_text_range:[0,14],created_at:"2026-12-14T00:00:00Z",lang:"en",user,entities}};
  await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>{requests++;return unavailable?r.fulfill({status:503,json:{error:"unavailable"}}):r.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:tweet}})});
- await page.goto("/feed/");
+ await page.goto("/feed/?feedStyle=classic");
  await expect(page.locator(".feed-post-shared-x")).toHaveCSS("background-color","rgb(255, 255, 255)");
  await expect(page.locator(".feed-x-video-frame")).toHaveAttribute("src",/[?&]theme=light/);
  expect(requests).toBe(0);
- await page.goto("/feed/?feedStyle=native");
+ await page.goto("/feed/");
  const native=page.locator(".feed-native-x");
  await expect(native).toContainText("Native X post");
  await expect(native).toContainText("Quoted example");
