@@ -202,7 +202,7 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 
 
 /* Unified light cards for all public mobile Feed posts. */
-.feed-shared-x-label{display:none}
+.feed-shared-x-label,.feed-shared-youtube-label{display:none}
 @media(max-width:600px){
  .public-shell .feed-journal .feed-post{
   padding:0;border:0;border-radius:12px;background:#fff;color:#19171f;margin:0 0 12px;
@@ -215,7 +215,7 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
  .public-shell .feed-journal .feed-post .feed-byline strong{color:#19171f}
  .public-shell .feed-journal .feed-post .feed-byline small{color:#666773}
  .public-shell .feed-journal .feed-post .feed-pinned{color:#72509a}
- .public-shell .feed-journal .feed-post-shared-x .feed-shared-x-label{
+ .public-shell .feed-journal :is(.feed-post-shared-x .feed-shared-x-label,.feed-post-shared-youtube .feed-shared-youtube-label){
   display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;
   padding:3px 6px;border:1px solid #e0dfe4;border-radius:6px;color:#65636d;
   font-size:10px;line-height:1.3;margin-left:auto;
@@ -258,4 +258,19 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
  .public-shell .feed-journal .feed-post textarea[aria-label="Editar texto de publicación"]{background:#f9f8fb;color:#19171f;border:1px solid #d5c9e3;border-radius:6px}
  .public-shell .feed-journal .feed-post .feed-comments-body :is(.ask-answer,.ask-publish){color:#19171f}
  .public-shell .feed-journal .feed-post .feed-post-actions button:hover{background:#f2edf7;color:#65468b}
+}
+
+/* Match the native X embed's inner gutter without shrinking its iframe. */
+@media(max-width:600px){
+ .public-shell .feed-journal .feed-post .feed-post-content :is(.feed-media,.feed-gallery,.feed-youtube){
+  max-width:calc(100% - 24px);margin-inline:auto;box-sizing:border-box;
+ }
+ .public-shell .feed-journal .feed-post .feed-youtube{width:calc(100% - 24px)}
+ .public-shell .feed-journal .feed-post .feed-gallery{width:calc(100% - 24px)}
+ .public-shell .feed-journal .feed-post .feed-youtube-actions{padding-inline:0}
+ .public-shell .feed-journal .feed-post .feed-youtube-help{padding-inline:0}
+ .public-shell .feed-journal .feed-post .feed-shared-youtube-label{text-decoration:none}
+ .public-shell .feed-journal .feed-post .feed-shared-youtube-label:hover{color:#65468b;border-color:#cdb9e3}
+ .public-shell .feed-journal .feed-post-shared-youtube .feed-youtube-source{display:none}
+ .public-shell .feed-journal .feed-post-shared-youtube .feed-youtube-actions:not(:has(button)){display:none}
 }
