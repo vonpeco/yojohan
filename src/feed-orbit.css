@@ -1,0 +1,32 @@
+.feed-orbit{display:flex;flex-direction:column;gap:12px;min-width:0;color:#eae4f2;font-size:12px}
+.orbit-card{background:#191620;border:1px solid #342b42;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.orbit-card h3{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:650;color:#efe8f6}
+.orbit-card h3 svg,.orbit-music svg{color:#b38be6;flex-shrink:0}
+.orbit-card small{display:block;color:#b2a9c1;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.orbit-card strong{font-size:12px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.orbit-watching,.orbit-track{display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none;min-width:0}
+.orbit-watching img{width:38px;height:55px;object-fit:cover;border-radius:4px}
+.orbit-track img{width:56px;aspect-ratio:16/9;object-fit:cover;border-radius:4px}
+.orbit-watching div{min-width:0;flex:1}
+.orbit-card progress{display:block;width:100%;height:6px;appearance:none;border:0;border-radius:6px;background:#332c40;margin:5px 0 3px;overflow:hidden}
+.orbit-card progress::-webkit-progress-bar{background:#332c40;border-radius:6px}
+.orbit-card progress::-webkit-progress-value{background:#9b72d0;border-radius:6px}
+.orbit-card progress::-moz-progress-bar{background:#9b72d0}
+.orbit-music{display:flex;flex-direction:column;gap:7px;border-top:1px solid #342b42;padding-top:9px}
+.orbit-music>small{display:flex;align-items:center;gap:4px}
+.public-shell .orbit-card button{font:inherit;cursor:pointer;color:inherit;border:0;background:none;padding:0;text-align:left;min-width:0}
+.public-shell .orbit-card .orbit-progress{display:block;width:100%;padding:4px 0}
+.public-shell .orbit-card .orbit-link{color:#c8a6f5;font-size:11px;text-decoration:underline;text-underline-offset:2px}
+.orbit-tags{display:flex;flex-wrap:wrap;gap:5px}
+.public-shell .orbit-tags button{background:#30283d;border:1px solid transparent;border-radius:12px;padding:3px 7px;font-size:11px;overflow-wrap:anywhere}
+.public-shell .orbit-tags button[aria-pressed=true]{color:#f0e4ff;border-color:#aa7bdf;background:#50336e}
+.orbit-card form{display:flex;flex-direction:column;gap:6px}
+.orbit-card textarea{width:100%;box-sizing:border-box;min-height:60px;resize:vertical;background:#14111b;color:inherit;border:1px solid #3b314a;border-radius:6px;padding:7px;font:inherit}
+.public-shell .orbit-card form button{align-self:flex-end;background:#7651b5;color:white;padding:5px 10px;border-radius:5px}
+.orbit-card button:disabled{opacity:.5;cursor:default}
+.orbit-card :is(button,a,textarea):focus-visible{outline:2px solid #c8a6f5;outline-offset:2px}
+.public-shell .orbit-filter{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:6px;background:#21192d;color:#d7b7f5;margin-bottom:10px;font-size:12px}
+@media(min-width:1100px){.public-shell:has(.public-layout.with-orbit){max-width:1240px}.public-shell .public-layout.with-orbit{grid-template-columns:minmax(165px,205px) minmax(0,1fr) minmax(200px,220px);gap:22px}.feed-orbit{padding-top:8px;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow-y:auto;scrollbar-width:thin}}
+@media(min-width:901px) and (max-width:1099px){.public-shell .public-layout.with-orbit .feed-orbit{grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.feed-orbit{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+@media(max-width:420px){.feed-orbit{grid-template-columns:minmax(0,1fr)}}
