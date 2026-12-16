@@ -228,10 +228,11 @@ test("Mobile header retains the logo and opens real search, activity and profile
  await expect(header.locator(".brand-tagline")).toBeVisible();
 });
 
-test("Mobile shared X cards integrate author and reactions without changing original posts",async({page})=>{
+test("All mobile Feed posts use integrated white cards with source-specific content",async({page})=>{
  const feedPosts=[
   {id:"shared-x",text:"https://x.com/example/status/1234567890123456789",tags:["X"],createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},
-  {id:"original",text:"Una publicación original",tags:["Gundam"],createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"}
+  {id:"original",text:"Una publicación original",tags:["Gundam"],createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"},
+  {id:"youtube",text:"https://www.youtube.com/watch?v=M7lc1UVf-VE",createdAt:"2026-12-13T00:00:00Z",spoiler:false,visibility:"public"}
  ];
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts}}}));
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
@@ -252,7 +253,18 @@ test("Mobile shared X cards integrate author and reactions without changing orig
  await expect(card.getByRole("button",{name:"0 comentarios"})).toBeVisible();
  await expect(card.getByRole("button",{name:"Compartir publicación"})).toBeVisible();
  await expect(original).not.toHaveClass(/feed-post-shared-x/);
- await expect(original).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+ await expect(original).toHaveCSS("background-color","rgb(255, 255, 255)");
+ await expect(original.locator(".feed-text")).toHaveCSS("color","rgb(25, 23, 31)");
+ const youtube=page.locator(".feed-post").filter({has:page.getByRole("button",{name:"Reproducir video de YouTube"})});
+ await expect(youtube).toHaveCount(1);
+ await expect(youtube).toHaveCSS("background-color","rgb(255, 255, 255)");
+ await expect(youtube.getByRole("link",{name:/Ver en YouTube/})).toBeVisible();
+ for(const item of [original,youtube]){
+  await expect(item.locator(".feed-post-author")).toBeVisible();
+  await expect(item.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
+  await expect(item.getByRole("button",{name:"Compartir publicación"})).toBeVisible();
+  await expect(item).toHaveCSS("border-radius","12px");
+ }
  await expect(original.getByRole("button",{name:"#Gundam",exact:true})).toBeVisible();
  for(const width of [320,390]){
   await page.setViewportSize({width,height:844});
@@ -270,4 +282,6 @@ test("Mobile shared X cards integrate author and reactions without changing orig
  await expect(card.locator(".feed-shared-x-label")).toBeHidden();
  await expect(card.locator(".feed-x-redundant-tag")).toBeVisible();
  await expect(card).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+ await expect(original).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+ await expect(youtube).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
 });
