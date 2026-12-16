@@ -1,3 +1,4 @@
+import {checkVercel} from "./analytics/visitors/oidc.mjs";
 import {geolocation,ipAddress,next,waitUntil} from "@vercel/functions";
 import {forwardVisit} from "./analytics/visitors/forward.mjs";
 export default async function proxy(request:Request){
@@ -11,7 +12,11 @@ export default async function proxy(request:Request){
   try{
    const response=await fetch("https://yojohan-visitors.madcapsoru.workers.dev/internal/connection-check",{headers:{Authorization:"Bearer "+token},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
    if(response.status===204)return result("connected",204);
-   return result(response.status===403?"identity-rejected":"worker-unavailable");
+   if(response.status===403){
+    const stage=await checkVercel("Bearer "+token);
+    return result(stage==="verified"?"worker-identity-rejected":"local-"+stage);
+   }
+   return result("worker-unavailable");
   }catch{return result("connection-failed");}
  }
  if(process.env.VERCEL_ENV==="production"&&process.env.VISITORS_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"){
