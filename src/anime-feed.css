@@ -199,3 +199,50 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
  .public-shell .feed-journal .feed-x-video-viewport{margin-inline:auto}
  .public-shell .feed-journal .feed-public-actions{margin-top:9px;padding-top:5px}
 }
+
+
+/* Shared X cards: on phones, keep the yojohan author and actions visually
+   attached to the native light embed, without changing ordinary posts. */
+.feed-shared-x-label{display:none}
+@media(max-width:600px){
+ .public-shell .feed-journal .feed-post.feed-post-shared-x{
+  padding:0;border:0;border-radius:12px;background:#fff;color:#19171f;margin:0 0 12px;
+  color-scheme:light;
+ }
+ .public-shell .feed-journal .feed-post-shared-x .feed-post-author{
+  padding:10px 12px;margin:0;box-sizing:border-box;flex-wrap:wrap;gap:6px;
+ }
+ .public-shell .feed-journal .feed-post-shared-x .feed-byline{flex:1 1 105px}
+ .public-shell .feed-journal .feed-post-shared-x .feed-byline strong{color:#19171f}
+ .public-shell .feed-journal .feed-post-shared-x .feed-byline small{color:#666773}
+ .public-shell .feed-journal .feed-post-shared-x .feed-pinned{color:#72509a}
+ .public-shell .feed-journal .feed-post-shared-x .feed-shared-x-label{
+  display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;
+  padding:3px 6px;border:1px solid #e0dfe4;border-radius:6px;color:#65636d;
+  font-size:10px;line-height:1.3;margin-left:auto;
+ }
+ .public-shell .feed-journal .feed-post-shared-x .feed-post-management{margin-left:0!important}
+ .public-shell .feed-journal .feed-post-shared-x .feed-post-management>.feed-action{background:transparent;color:#38343f}
+ .public-shell .feed-journal .feed-post-shared-x .feed-x-card{margin:0 auto}
+ .public-shell .feed-journal .feed-post-shared-x .feed-x-video-viewport{background:#fff;border-radius:8px}
+ .public-shell .feed-journal .feed-post-shared-x .feed-x-only-tags,
+ .public-shell .feed-journal .feed-post-shared-x .feed-x-redundant-tag{display:none}
+ .public-shell .feed-journal .feed-post-shared-x :is(.feed-text,.feed-anime-context,.feed-tags){padding-inline:12px;box-sizing:border-box}
+ .public-shell .feed-journal .feed-post-shared-x .feed-anime-context,
+ .public-shell .feed-journal .feed-post-shared-x .feed-anime-context span{color:#72509a}
+ .public-shell .feed-journal .feed-post-shared-x .feed-inline-link{color:#72509a}
+ .public-shell .feed-journal .feed-post-shared-x .feed-tags .feed-chip{background:#f2edf7;color:#65468b;border-color:#dfd4ed}
+ .public-shell .feed-journal .feed-post-shared-x .feed-public-actions{
+  border-top:0;padding:4px 7px;margin:0;box-sizing:border-box
+ }
+ .public-shell .feed-journal .feed-post-shared-x .feed-public-actions :is(.feed-action,.feed-like){color:#282530}
+ .public-shell .feed-journal .feed-post-shared-x .feed-public-actions .feed-like.liked{color:#8751bd}
+ .public-shell .feed-journal .feed-post-shared-x .feed-comments-body{border-color:#e6e1eb;padding-inline:5px}
+ .public-shell .feed-journal .feed-post-shared-x .feed-comments-body .feed-text{padding-inline:0}
+ .public-shell .feed-journal .feed-post-shared-x .feed-comments-body input:not([hidden]),
+ .public-shell .feed-journal .feed-post-shared-x .feed-comments-body textarea{
+  background:#f9f8fb;color:#19171f;border-color:#d5c9e3;
+ }
+ .public-shell .feed-journal .feed-post-shared-x> .feed-post-content>details{padding:8px 12px}
+ .public-shell .feed-journal .feed-post-shared-x> .feed-post-content>details>summary{color:#72509a}
+}
