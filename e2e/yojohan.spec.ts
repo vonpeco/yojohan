@@ -65,19 +65,28 @@ test("public deep links resolve the brand and existing PWA identity", async ({ p
   for(const viewport of [{width:1280,height:900},{width:390,height:844},{width:320,height:800}]){
    await page.setViewportSize(viewport);
    const mark=brand.locator(".brand-mark");
-   await expect(mark).toHaveCSS("height","55px");
-   await expect(mark).toHaveCSS("width","55px");
-   await expect(mark).toHaveCSS("margin-top","2px");
+   const mobile=viewport.width<=600;
+   const logoSize=mobile?(viewport.width<=350?"34px":"40px"):"55px";
+   await expect(mark).toHaveCSS("height",logoSize);
+   await expect(mark).toHaveCSS("width",logoSize);
+   await expect(mark).toHaveCSS("margin-top",mobile?"0px":"2px");
+   await expect(mark).toHaveAttribute("src",/icon\.svg$/);
+   await expect(mark).toBeVisible();
    const title=await brand.locator(".brand-copy b").boundingBox();
-   const caption=await tagline.boundingBox();
    expect(title).not.toBeNull();
-   expect(caption).not.toBeNull();
-   expect(Math.abs(title!.x-caption!.x)).toBeLessThanOrEqual(1);
-   expect(caption!.y).toBeGreaterThanOrEqual(title!.y+title!.height-1);
+   if(mobile){
+    await expect(tagline).toBeHidden();
+    await expect(brand.locator(".mobile-header-actions")).toBeVisible();
+   }else{
+    const caption=await tagline.boundingBox();
+    expect(caption).not.toBeNull();
+    expect(Math.abs(title!.x-caption!.x)).toBeLessThanOrEqual(1);
+    expect(caption!.y).toBeGreaterThanOrEqual(title!.y+title!.height-1);
+   }
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
   }
   await page.setViewportSize({width:1280,height:900});
-  await expect.poll(() => brand.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => brand.locator(".brand-mark").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Challenges", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Challenge publicado" })).toBeVisible();
 
