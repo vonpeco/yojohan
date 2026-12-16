@@ -26,7 +26,8 @@
 .orbit-card button:disabled{opacity:.5;cursor:default}
 .orbit-card :is(button,a,textarea):focus-visible{outline:2px solid #c8a6f5;outline-offset:2px}
 .public-shell .orbit-filter{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:6px;background:#21192d;color:#d7b7f5;margin-bottom:10px;font-size:12px}
-@media(min-width:1100px){.public-shell:has(.public-layout.with-orbit){max-width:1240px}.public-shell .public-layout.with-orbit{grid-template-columns:minmax(165px,205px) minmax(0,1fr) minmax(200px,220px);gap:22px}.feed-orbit{padding-top:8px;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow-y:auto;scrollbar-width:thin}}
+@media(min-width:1100px){.public-shell .public-layout.with-orbit{grid-template-columns:calc((100% - 12px)*.23) minmax(0,1fr) 200px;gap:25px}.feed-orbit{padding-top:8px;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow-y:auto;scrollbar-width:thin}}
+@media(min-width:1440px){.public-shell .public-layout.with-orbit{margin-right:-219px;grid-template-columns:calc((100% - 237px)*.23) minmax(0,1fr) 200px}}
 @media(min-width:901px) and (max-width:1099px){.public-shell .public-layout.with-orbit .feed-orbit{grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.feed-orbit{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 @media(max-width:420px){.feed-orbit{grid-template-columns:minmax(0,1fr)}}
