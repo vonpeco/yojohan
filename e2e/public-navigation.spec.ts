@@ -227,3 +227,47 @@ test("Mobile header retains the logo and opens real search, activity and profile
  await expect(header.locator(".mobile-header-actions")).toBeHidden();
  await expect(header.locator(".brand-tagline")).toBeVisible();
 });
+
+test("Mobile shared X cards integrate author and reactions without changing original posts",async({page})=>{
+ const feedPosts=[
+  {id:"shared-x",text:"https://x.com/example/status/1234567890123456789",tags:["X"],createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},
+  {id:"original",text:"Una publicación original",tags:["Gundam"],createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"}
+ ];
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
+ await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
+ await page.route("https://platform.twitter.com/embed/Tweet.html?*",r=>r.fulfill({contentType:"text/html",body:"<body>X post</body>"}));
+ await page.setViewportSize({width:390,height:844});
+ await page.goto("/feed/");
+ const card=page.locator(".feed-post-shared-x");
+ const original=page.locator(".feed-post").filter({hasText:"Una publicación original"});
+ await expect(card).toHaveCount(1);
+ await expect(card).toHaveCSS("background-color","rgb(255, 255, 255)");
+ await expect(card.locator(".feed-shared-x-label")).toBeVisible();
+ await expect(card.getByText("Compartido desde X",{exact:true})).toBeVisible();
+ await expect(card.locator(".feed-x-redundant-tag")).toBeHidden();
+ await expect(card.locator("iframe")).toHaveAttribute("src",/[?&]theme=light(?:&|$)/);
+ await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
+ await expect(card.getByRole("button",{name:"0 comentarios"})).toBeVisible();
+ await expect(card.getByRole("button",{name:"Compartir publicación"})).toBeVisible();
+ await expect(original).not.toHaveClass(/feed-post-shared-x/);
+ await expect(original).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+ await expect(original.getByRole("button",{name:"#Gundam",exact:true})).toBeVisible();
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:844});
+  const bounds=(await card.boundingBox())!;
+  expect(bounds.width).toBeGreaterThanOrEqual(width*.90);
+  const author=(await card.locator(".feed-post-author").boundingBox())!;
+  const player=(await card.locator(".feed-x-video-viewport").boundingBox())!;
+  const actions=(await card.locator(".feed-public-actions").boundingBox())!;
+  expect(author.y+author.height).toBeLessThanOrEqual(player.y+1);
+  expect(player.y+player.height).toBeLessThanOrEqual(actions.y+1);
+  expect(actions.y+actions.height).toBeLessThanOrEqual(bounds.y+bounds.height+1);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ }
+ await page.setViewportSize({width:1280,height:900});
+ await expect(card.locator(".feed-shared-x-label")).toBeHidden();
+ await expect(card.locator(".feed-x-redundant-tag")).toBeVisible();
+ await expect(card).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+});
