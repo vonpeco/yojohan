@@ -21,7 +21,7 @@ async function readShare(token:string){
     await cache.delete(key);
     return null;
   }
-  return {id,remove:()=>cache.delete(key)};
+  return {id,desktop:token.startsWith("desktop-"),remove:()=>cache.delete(key)};
 }
 
 async function findPendingShare(){
@@ -110,13 +110,13 @@ export default function SharedTweet({publication,onPublished}:{
       }
     }
     async function send(){
-      if(!matchMedia("(display-mode: standalone)").matches){
-        finish("Compartí el enlace desde Android a la app instalada de yojohan.");
-        return;
-      }
       const share=await readShare(token!);
       if(!share){
         finish("Compartí un solo enlace de un post de X. Si venció, volvé a compartirlo.");
+        return;
+      }
+      if(!share.desktop && !matchMedia("(display-mode: standalone)").matches){
+        finish("Compartí el enlace desde Android a la app instalada de yojohan.");
         return;
       }
       const {id,remove}=share;
