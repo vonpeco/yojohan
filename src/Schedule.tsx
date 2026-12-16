@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { ScheduleIcon } from "./NavigationIcons";
 
-type MalEntry = {node?:{id:number;title:string;alternative_titles?:{en?:string;ja?:string;synonyms?:string[]}};list_status?:{status?:string}};
-const normalize=(s:string)=>s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
-type Airing = {malId?:number;title:string; route:string; romaji?:string; english?:string; episodeDate:string; episodeNumber:number; imageVersionRoute?:string; airingStatus?:string; delayedUntil?:string; delayedText?:string; donghua?:boolean; airType?:string};
+import {scheduleStatusFor,type Airing,type MalEntry} from "./scheduleMatching";
 const zone="America/Argentina/Buenos_Aires";
 const dateKey=(d:Date)=>new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
 const time=(d:string)=>new Intl.DateTimeFormat("es-AR",{timeZone:zone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(d));
@@ -47,15 +45,7 @@ export default function Schedule({entries=[],publicView=false}:{entries?:readonl
   void load();const timer=setInterval(()=>void load(),300000);
   return()=>{controller.abort();clearInterval(timer);};
  },[revision,weekOffset,year,week,firstDay,lastDay]);
- const statusFor=(x:Airing)=>{
- const id=Number(x.malId);
- if(Number.isSafeInteger(id)&&id>0)return filterEntries.find(e=>e.node?.id===id)?.list_status?.status;
- const canonical=(s:string)=>normalize(s).replace(/(\d+)(?:st|nd|rd|th)\s+season\b/g,"season $1").replace(/[^\p{L}\p{N}]+/gu," ").trim();
- const titles=[x.title,x.romaji,x.english,x.route].filter((t):t is string=>typeof t==="string"&&!!t).map(t=>canonical(t.replace(/-/g," "))).filter(Boolean);
- const matches=filterEntries.filter(e=>e.node&&[e.node.title,e.node.alternative_titles?.en,e.node.alternative_titles?.ja,...(e.node.alternative_titles?.synonyms??[])].some(t=>typeof t==="string"&&titles.includes(canonical(t))));
- return matches.length===1?matches[0].list_status?.status:undefined;
- };
- const filtered=items.filter(x=>(malFilter==='all'||statusFor(x)===malFilter)&&(!hideChinese||!x.donghua)&&[x.title,x.romaji,x.english].some(t=>t?.toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>Date.parse(a.episodeDate)-Date.parse(b.episodeDate));
+ const filtered=items.filter(x=>(malFilter==='all'||scheduleStatusFor(x,filterEntries)===malFilter)&&(!hideChinese||!x.donghua)&&[x.title,x.romaji,x.english].some(t=>t?.toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>Date.parse(a.episodeDate)-Date.parse(b.episodeDate));
  return <section className="panel schedule-panel" style={{minWidth:0}}>
  <header className="public-section-heading"><div><h2>Schedule</h2><p>Calendario semanal SUB · Argentina (UTC−3)</p></div><ScheduleIcon size={22} aria-hidden="true"/></header>
  <div className="schedule-filters"><input aria-label="Buscar anime" placeholder="Buscar anime" value={query} onChange={e=>setQuery(e.target.value)}/><select disabled={publicView&&malState!=="ready"} aria-label="Filtrar por lista MAL" value={malFilter} onChange={e=>setMalFilter(e.target.value)}><option value="all">Todos</option><option value="watching">Watching</option><option value="plan_to_watch">Plan to Watch</option></select><label className="schedule-toggle"><input type="checkbox" checked={hideChinese} onChange={e=>setHideChinese(e.target.checked)}/> Ocultar donghua</label><button className="secondary schedule-refresh" onClick={()=>{setLoading(true);setRevision(n=>n+1);}}>Actualizar</button></div>
