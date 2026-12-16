@@ -270,7 +270,7 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .public-shell .feed-journal .feed-post-shared-youtube .feed-youtube-actions:not(:has(button)){display:none}
 
 
-/* Opt-in native X preview, preserving the published light-card skin. */
+/* Native dark public Feed; the classic player remains available as an explicit fallback. */
 .public-shell .feed-journal.feed-native-preview .feed-post{
  background:#1b1827;color:#eeeaf4;border:1px solid #393146;box-shadow:none;color-scheme:dark;
 }
@@ -308,6 +308,6 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-native-loading,.feed-native-fallback>a{display:block;padding:10px 12px;font-size:12px;color:#b5adbf}
 .feed-native-fallback>a{color:#c6a5ee}
 @media(min-width:980px){
- .public-shell:has(.feed-native-preview) .public-identity{max-width:860.5px;box-sizing:border-box}
- .public-shell:has(.feed-native-preview) .public-layout.with-orbit{max-width:860.5px;grid-template-columns:200px minmax(0,412.5px) 200px}
+ .public-shell .public-section-content>.feed-timeline.feed-native-preview{--feed-content-max:100%;max-width:100%}
+ .public-shell .feed-native-preview .feed-post-content .feed-x-card{width:100%}
 }
