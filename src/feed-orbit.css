@@ -12,7 +12,7 @@
 .orbit-card progress::-webkit-progress-bar{background:#332c40;border-radius:6px}
 .orbit-card progress::-webkit-progress-value{background:#9b72d0;border-radius:6px}
 .orbit-card progress::-moz-progress-bar{background:#9b72d0}
-.orbit-music{display:flex;flex-direction:column;gap:7px;border-top:1px solid #342b42;padding-top:9px}
+.orbit-music{display:flex;flex-direction:column;gap:5px;border-top:1px solid #342b42;padding-top:8px}
 .orbit-music>small{display:flex;align-items:center;gap:4px}
 .public-shell .orbit-card button{font:inherit;cursor:pointer;color:inherit;border:0;background:none;padding:0;text-align:left;min-width:0}
 .public-shell .orbit-card .orbit-progress{display:block;width:100%;padding:4px 0}
@@ -41,8 +41,14 @@
 @media(max-width:900px){.feed-orbit{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 @media(max-width:420px){.feed-orbit{grid-template-columns:minmax(0,1fr)}}
 
-.orbit-live-track img,.orbit-music-placeholder{width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:5px}
+.orbit-live-track img,.orbit-music-placeholder{width:34px;height:34px;flex:0 0 34px;aspect-ratio:1;object-fit:cover;border-radius:5px}
 .orbit-music-placeholder{display:grid;place-items:center;background:#30283d;color:#b38be6}
+.orbit-live-track{align-items:flex-start;gap:7px}
 .orbit-live-track>div{min-width:0;flex:1}
+.orbit-track-copy{display:flex;flex-direction:column;gap:2px}
+.orbit-track-copy strong,.orbit-track-copy small{display:block;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.orbit-music-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.orbit-music-meta small{font-size:10px;line-height:1.2}
+.orbit-music-meta .orbit-listenbrainz-link{margin-left:auto;line-height:1.2;white-space:nowrap}
 .orbit-live-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#b38be6;margin-left:auto}
 .orbit-listenbrainz-link{color:#b38be6;font-size:10px;text-decoration:none;align-self:flex-start}
