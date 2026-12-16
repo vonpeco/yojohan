@@ -21,3 +21,7 @@ test("no identity inferred from client-supplied IP headers",()=>{
  assert.equal(maskIp("192.0.2.15"),"192.0.2.x");
  assert.equal(maskIp("2001:db8::1"),"IPv6 · ocultada");
 });
+
+test("explicit site opt-out suppresses collection",()=>{
+ assert.equal(classifyVisit(req("/feed",{cookie:"other=x; yojohan-analytics-opt-out=1"}),trusted,now),null);
+});
