@@ -186,7 +186,8 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
   expect(Math.abs(right!.x-card.x-card.width-24)).toBeLessThanOrEqual(1);
   expect(Math.abs(card.x-sidebar!.x-sidebar!.width-24)).toBeLessThanOrEqual(1);
   expect(card.width).toBeLessThanOrEqual(413);
-  expect(right!.width).toBeGreaterThanOrEqual(199);
+  expect(right!.width).toBeCloseTo(200,0);
+  expect(header!.width).toBeLessThanOrEqual(862);
 
   await expect(orbit).toHaveCSS("position","static");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
