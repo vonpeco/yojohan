@@ -173,3 +173,36 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
    The cap matches X's existing 550px embed rendered at 75%. */
 .feed-timeline .feed-post-content :is(.feed-youtube,.feed-gallery,.feed-media,.feed-x-card){max-width:min(100%,var(--feed-content-max));box-sizing:border-box}
 @media(max-width:600px){.feed-timeline{--feed-post-padding:10px}}
+
+
+/* Mobile journal: author above the content, with one centered rail.
+   Keep the desktop avatar indent and existing X player sizing unchanged. */
+@media(max-width:600px){
+ .public-shell .public-section-content>.feed-timeline.feed-journal{
+  max-width:min(100%,412.5px);width:100%;margin-inline:auto;
+  --feed-avatar-offset:0px;--feed-post-padding:0px;
+ }
+ .public-shell .feed-journal .feed-post{
+  width:100%;padding:12px 0 14px;
+ }
+ .public-shell .feed-journal .feed-post-content{
+  width:100%;max-width:100%;padding-left:0;margin-inline:auto;
+ }
+ .public-shell .feed-journal .feed-post-author{
+  position:relative;min-height:36px;gap:8px;margin-bottom:9px;
+ }
+ .public-shell .feed-journal .feed-post-author .feed-avatar{
+  position:static;flex:0 0 36px;width:36px;height:36px;
+ }
+ .public-shell .feed-journal .feed-post-author .feed-byline{
+  flex:1;min-width:0;overflow:hidden;
+ }
+ .public-shell .feed-journal .feed-post-author .feed-byline small{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;
+ }
+ .public-shell .feed-journal .feed-post-content :is(.feed-youtube,.feed-gallery,.feed-media,.feed-x-card){
+  margin-inline:auto;
+ }
+ .public-shell .feed-journal .feed-x-video-viewport{margin-inline:auto}
+ .public-shell .feed-journal .feed-public-actions{margin-top:9px;padding-top:5px}
+}
