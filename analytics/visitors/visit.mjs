@@ -6,6 +6,7 @@ export function classifyVisit(request, trusted, now=new Date()){
  const url=new URL(request.url), h=request.headers;
  if(url.origin!=="https://yojohan.net"||request.method!=="GET")return null;
  if(h.get("sec-gpc")==="1"||h.get("dnt")==="1")return null;
+ if((h.get("cookie")||"").split(";").some(c=>c.trim()==="yojohan-analytics-opt-out=1"))return null;
  if(/prefetch|prerender/i.test([h.get("purpose"),h.get("sec-purpose"),h.get("x-purpose")].join(" ")))return null;
  const dest=h.get("sec-fetch-dest");
  if(dest&&dest!=="document")return null;
