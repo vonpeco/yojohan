@@ -231,7 +231,7 @@ test("Mobile header retains the logo and opens real search, activity and profile
 test("All mobile Feed posts use integrated white cards with source-specific content",async({page})=>{
  const feedPosts=[
   {id:"shared-x",text:"https://x.com/example/status/1234567890123456789",tags:["X"],createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},
-  {id:"original",text:"Una publicación original",tags:["Gundam"],createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"},
+  {id:"original",text:"Una publicación original",tags:["Gundam"],media:{kind:"image",url:"https://example.com/cover.png"},createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"},
   {id:"youtube",text:"https://www.youtube.com/watch?v=M7lc1UVf-VE",createdAt:"2026-12-13T00:00:00Z",spoiler:false,visibility:"public"}
  ];
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts}}}));
@@ -258,7 +258,12 @@ test("All mobile Feed posts use integrated white cards with source-specific cont
  const youtube=page.locator(".feed-post").filter({has:page.getByRole("button",{name:"Reproducir video de YouTube"})});
  await expect(youtube).toHaveCount(1);
  await expect(youtube).toHaveCSS("background-color","rgb(255, 255, 255)");
- await expect(youtube.getByRole("link",{name:/Ver en YouTube/})).toBeVisible();
+ const source=youtube.locator(".feed-post-author .feed-shared-youtube-label");
+ await expect(source).toBeVisible();
+ await expect(source).toHaveText("Compartido desde YouTube");
+ await expect(source).toHaveAttribute("href",/youtube\.com\/watch\?v=M7lc1UVf-VE/);
+ await expect(youtube.locator(".feed-youtube-source")).toBeHidden();
+ await expect(original.locator(".feed-shared-youtube-label")).toHaveCount(0);
  for(const item of [original,youtube]){
   await expect(item.locator(".feed-post-author")).toBeVisible();
   await expect(item.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
@@ -270,6 +275,12 @@ test("All mobile Feed posts use integrated white cards with source-specific cont
   await page.setViewportSize({width,height:844});
   const bounds=(await card.boundingBox())!;
   expect(bounds.width).toBeGreaterThanOrEqual(width*.90);
+  const ytb=(await youtube.boundingBox())!;
+  const playerBounds=(await youtube.locator(".feed-youtube-preview").boundingBox())!;
+  expect(playerBounds.x-ytb.x).toBeCloseTo(12,0);
+  expect(ytb.x+ytb.width-playerBounds.x-playerBounds.width).toBeCloseTo(12,0);
+  await expect(original.locator(".feed-media")).toHaveCSS("max-width","calc(100% - 24px)");
+
   const author=(await card.locator(".feed-post-author").boundingBox())!;
   const player=(await card.locator(".feed-x-video-viewport").boundingBox())!;
   const actions=(await card.locator(".feed-public-actions").boundingBox())!;
@@ -284,4 +295,6 @@ test("All mobile Feed posts use integrated white cards with source-specific cont
  await expect(card).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
  await expect(original).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
  await expect(youtube).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+ await expect(source).toBeHidden();
+ await expect(youtube.locator(".feed-youtube-source")).toBeVisible();
 });
