@@ -272,7 +272,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
       .then(data => {
         if (cancelled) return;
         setPublication(data);
-        setSelectedChallenge(data.challenges?.[0]?.id || "");
+        setSelectedChallenge("");
       })
       .catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : "No se pudo cargar la publicación."); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -288,7 +288,10 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     if(!account.snapshot||!publication)return null;
     try{return projectOriginalChallenges(account.snapshot,publication.challenges);}catch{return null;}
   },[account.snapshot,publication]);
-  const challenges=accountChallenges?.challenges??publication?.challenges??[];
+  const publishedChallenges=publication?.challenges??[];
+  const featuredChallenge=slug==="vonpeco-challenges"?publishedChallenges.find(c=>c.id==="90s-decade"):undefined;
+  // Feature the decade challenge for visitors without changing the owner's saved order.
+  const challenges=accountChallenges?.challenges??(featuredChallenge?[featuredChallenge,...publishedChallenges.filter(c=>c.id!==featuredChallenge.id)]:publishedChallenges);
   const managedRows=account.snapshot?.projection.sections.challenges??[];
   const archivedChallenges=managedRows.filter(r=>r.payload.accountArchived===true);
   const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
