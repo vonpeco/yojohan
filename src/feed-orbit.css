@@ -30,7 +30,7 @@
 @media(min-width:980px){
  .public-shell:has(.public-layout){max-width:1040px}
  .public-shell .public-layout{grid-template-columns:200px minmax(0,1fr);column-gap:24px;margin-inline:0}
- .public-shell .public-layout.with-orbit{grid-template-columns:200px minmax(0,1fr) 200px}
+ .public-shell .public-layout.with-orbit{grid-template-columns:200px minmax(0,412.5px) minmax(200px,1fr)}
  .public-shell .public-layout.with-orbit .public-section-content{min-width:0}
  .public-shell .public-layout.with-orbit .public-feed-heading{max-width:none}
  .public-shell .public-layout.with-orbit .feed-orbit{position:static;align-self:start;min-width:0;max-height:none;overflow:visible;padding:0}
