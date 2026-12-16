@@ -138,3 +138,35 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
  await expect(rail.locator("nav")).toHaveCSS("position","fixed");
  await expect(rail.locator(".public-profile-card")).toBeHidden();
 });
+
+
+test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async({page})=>{
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/schedule",r=>r.fulfill({json:[]}));
+ await page.route("**/api/ask?*",r=>r.fulfill({json:{accepting:false,questions:[]}}));
+ await page.setViewportSize({width:1024,height:900});
+ await page.goto("/feed/");
+ const orbit=page.getByRole("complementary",{name:"My Orbit"});
+ await expect(orbit).toBeVisible();
+ for(const width of [1024,1280,1440]){
+  await page.setViewportSize({width,height:900});
+  const [header,sidebar,content,right]=await Promise.all([
+   page.locator(".public-identity").boundingBox(),page.locator(".public-sidebar").boundingBox(),
+   page.locator(".public-section-content").boundingBox(),orbit.boundingBox()
+  ]);
+  expect(header&&sidebar&&content&&right).toBeTruthy();
+  expect(sidebar!.x).toBeCloseTo(header!.x,0);
+  expect(right!.x+right!.width).toBeCloseTo(header!.x+header!.width,0);
+  expect(right!.y).toBeCloseTo(sidebar!.y,0);
+  expect(right!.x).toBeGreaterThanOrEqual(content!.x+content!.width);
+  await expect(orbit).toHaveCSS("position","static");
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ }
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Challenges",exact:true}).click();
+ await expect(orbit).toHaveCount(0);
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Feed",exact:true}).click();
+ await page.setViewportSize({width:390,height:844});
+ await expect(orbit).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
