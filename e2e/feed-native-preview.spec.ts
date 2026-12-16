@@ -27,11 +27,21 @@ test("Native feed experiment is opt-in and handles X API failure without losing 
  const native=page.locator(".feed-native-x");
  await expect(native).toContainText("Native X post");
  await expect(native).toContainText("Quoted example");
- await expect(native.locator(".react-tweet-theme").first()).toHaveCSS("background-color","rgb(27, 24, 39)");
+ await expect(native.locator(".react-tweet-theme").first()).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
  await expect(page.locator(".feed-x-video-frame")).toHaveCount(0);
  for(const width of [320,390,1280]){
   await page.setViewportSize({width,height:900});
   for(const card of await page.locator(".feed-post").all())await expect(card).toHaveCSS("background-color","rgb(27, 24, 39)");
+  await expect(page.locator(".feed-post-shared-x .feed-post-author")).toHaveCSS("border-bottom-width","0px");
+  const card=page.locator(".feed-post-shared-x");
+  await expect(card).toHaveCSS("border-left-width","1px");
+  await expect(card).toHaveCSS("border-right-width","1px");
+  await expect(card).toHaveCSS("border-radius","12px");
+  const outer=(await card.boundingBox())!;
+  const inner=(await native.boundingBox())!;
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x+1-0.1);
+  expect(inner.x+inner.width).toBeLessThanOrEqual(outer.x+outer.width-1+0.1);
+
   await expect(page.locator(".feed-post-shared-x").getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  }
