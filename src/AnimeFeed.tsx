@@ -88,7 +88,7 @@ function XVideoFrame({id}: {id:string}) {
   window.addEventListener("message",resize);
   return ()=>window.removeEventListener("message",resize);
  },[origin]);
- const query = new URLSearchParams({id,theme:"light",dnt:"true",hideThread:"true",lang:"es"});
+ const query = new URLSearchParams({id,theme:"dark",dnt:"true",hideThread:"true",lang:"es"});
  const scale = 0.75;
  // X limits its embedded tweet to 550 CSS pixels; do not expose the iframe gutter.
  const maxWidth = 550 * scale;
@@ -101,8 +101,8 @@ function XVideoFrame({id}: {id:string}) {
  </div>;
 }
 
-function XPostEmbed({id,url}: {id:string;url:string}) {
- return <div className="feed-x-card"><XVideoFrame id={id}/><a className="feed-x-source" href={url} target="_blank" rel="noopener noreferrer">Ver post en X ↗</a></div>;
+function XPostEmbed({id}: {id:string}) {
+ return <div className="feed-x-card"><XVideoFrame id={id}/></div>;
 }
 
 function feedDate(value:string) {
@@ -125,7 +125,7 @@ function PostContent({post,api,syncCode,slug,privateAccount=false}:{post:FeedPos
  const videos=[...new Map(parts.flatMap(p=>p.video&&p.video.id!==attached?.id?[[p.video.id,p.video] as const]:[])).values()];
  const visibleComment=parts.filter(part=>!part.video).map(part=>part.text).join("").trim();
  const text=visibleComment&&<p className="feed-text">{visibleComment}</p>;
- const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id} url={xPost.url}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
+ const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
  return post.spoiler
   ? <details onToggle={e=>setRevealed(e.currentTarget.open)}><summary>Mostrar spoiler</summary>{text}{revealed&&media}</details>
   : <>{text}{media}</>;
