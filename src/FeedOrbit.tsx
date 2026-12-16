@@ -11,6 +11,10 @@ function currentWeek(now:number){const monday=new Date(localDay(new Date(now))+"
 type Challenge={id:string;name:string;categories:{name:string;target?:number;criteria:{status:string}[]}[]};
 export const orbitTag=(tag:string)=>tag.trim().replace(/^#/,"").toLowerCase();
 function publicPosts(posts:FeedPost[]){return posts.filter(p=>p.visibility==="public"&&!p.draft&&!p.spoiler);}
+function EpisodeCover({route}:{route?:string}){
+ const [failed,setFailed]=useState(false);
+ return route&&!failed?<img className="orbit-episode-cover" src={"https://img.animeschedule.net/production/assets/public/img/"+route} alt="" loading="lazy" onError={()=>setFailed(true)}/>:<span className="orbit-episode-cover orbit-episode-placeholder" aria-hidden="true"><Tv size={16}/></span>;
+}
 function MiniAsk({api,slug}:{api:string;slug:string}){
  const endpoint=api+"/api/ask?slug="+encodeURIComponent(slug);
  const [accepting,setAccepting]=useState(false),[loading,setLoading]=useState(true),[question,setQuestion]=useState(""),[website,setWebsite]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -33,6 +37,6 @@ export default function FeedOrbit({posts,challenges,api,slug,tag,onTag,onNavigat
  {progress.length>0&&<section className="orbit-card"><h3><Trophy size={15}/> Challenges Progress</h3>{progress.map((p,i)=><button className="orbit-progress" key={i} onClick={()=>onNavigate("challenges")}><strong>{p.label}</strong><progress max={p.total} value={Math.min(p.total,p.done)}/><small>{p.done}/{p.total} · {Math.min(100,Math.round(p.done/p.total*100))}%</small></button>)}</section>}
  <section className="orbit-card"><h3><Hash size={15}/> Tag Galaxy</h3><div className="orbit-tags">{tags.map(([id,t])=><button key={id} aria-pressed={tag===id} onClick={()=>onTag(tag===id?"":id)}>#{t.label}</button>)}</div>{!tags.length&&<small>No tags yet.</small>}{tag&&<button className="orbit-link" onClick={()=>onTag("")}>Clear filter ×</button>}</section>
  <MiniAsk api={api} slug={slug}/>
- <section className="orbit-card"><h3><CalendarDays size={15}/> Next Episode</h3>{next?<button className="orbit-progress" onClick={()=>onNavigate("schedule")}><strong>{next.title} · Ep. {next.episodeNumber}</strong><small>{new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(next.episodeDate))} · {Math.ceil((Date.parse(next.episodeDate)-now)/3600000)} h</small></button>:<small>{nextStatus}</small>}<button className="orbit-link" onClick={()=>onNavigate("schedule")}>View Schedule ↗</button></section>
+ <section className="orbit-card"><h3><CalendarDays size={15}/> Next Episode</h3>{next?<button className="orbit-watching orbit-next-episode" onClick={()=>onNavigate("schedule")}><EpisodeCover key={next.imageVersionRoute??next.route} route={next.imageVersionRoute}/><span className="orbit-episode-copy"><strong>{next.title} · Ep. {next.episodeNumber}</strong><small>{new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Buenos_Aires",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(next.episodeDate))} · {Math.ceil((Date.parse(next.episodeDate)-now)/3600000)} h</small></span></button>:<small>{nextStatus}</small>}<button className="orbit-link" onClick={()=>onNavigate("schedule")}>Ver Schedule ↗</button></section>
  </aside>;
 }
