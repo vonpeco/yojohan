@@ -14,5 +14,20 @@
     }
   ],
   "buildCommand": "npm run build && npm ci --prefix account-sync/destination/login && npx vite build account-sync/destination/login --base /account/ --outDir ../../../dist/account",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "proxy": {
+    "entrypoint": "proxy.ts",
+    "matcher": [
+      "/",
+      "/feed/:path*",
+      "/challenges/:path*",
+      "/schedule/:path*",
+      "/seasonal-planner/:path*",
+      "/stacks/:path*",
+      "/ask-peco/:path*",
+      "/statistics/:path*",
+      "/history/:path*",
+      "/favorites-by-year/:path*"
+    ]
+  }
 }
