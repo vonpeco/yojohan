@@ -122,7 +122,10 @@ test("X posts use the direct light player without redundant source links", async
       expect(viewportBounds.x).toBeCloseTo(width-(viewportBounds.x+viewportBounds.width),0);
       await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     }else{
-      await expect(page.locator(".feed-timeline .feed-post-content").first()).toHaveCSS("padding-left","44px");
+      await expect(page.locator(".feed-timeline .feed-post-content").first()).toHaveCSS("padding-left","0px");
+      await expect(page.locator(".feed-post-author .feed-avatar")).toHaveCSS("position","static");
+      const authorBounds=(await page.locator(".feed-post-author").boundingBox())!;
+      expect(authorBounds.y+authorBounds.height).toBeLessThanOrEqual(viewportBounds.y+1);
     }
   }
 });
@@ -228,7 +231,7 @@ test("Mobile header retains the logo and opens real search, activity and profile
  await expect(header.locator(".brand-tagline")).toBeVisible();
 });
 
-test("All mobile Feed posts use integrated white cards with source-specific content",async({page})=>{
+test("All Feed posts share integrated white cards and source-specific content on mobile and desktop",async({page})=>{
  const feedPosts=[
   {id:"shared-x",text:"https://x.com/example/status/1234567890123456789",tags:["X"],createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},
   {id:"original",text:"Una publicación original",tags:["Gundam"],media:{kind:"image",url:"https://example.com/cover.png"},createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"},
@@ -290,11 +293,24 @@ test("All mobile Feed posts use integrated white cards with source-specific cont
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  }
  await page.setViewportSize({width:1280,height:900});
- await expect(card.locator(".feed-shared-x-label")).toBeHidden();
- await expect(card.locator(".feed-x-redundant-tag")).toBeVisible();
- await expect(card).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
- await expect(original).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
- await expect(youtube).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
- await expect(source).toBeHidden();
- await expect(youtube.locator(".feed-youtube-source")).toBeVisible();
+ await expect(card.locator(".feed-shared-x-label")).toBeVisible();
+ await expect(card.locator(".feed-x-redundant-tag")).toBeHidden();
+ await expect(source).toBeVisible();
+ await expect(youtube.locator(".feed-youtube-source")).toBeHidden();
+ for(const item of [card,original,youtube]){
+  await expect(item).toHaveCSS("background-color","rgb(255, 255, 255)");
+  await expect(item).toHaveCSS("border-radius","12px");
+  await expect(item.locator(".feed-post-author .feed-avatar")).toHaveCSS("position","static");
+  const bounds=(await item.boundingBox())!;
+  expect(bounds.width).toBeLessThanOrEqual(413);
+  const author=(await item.locator(".feed-post-author").boundingBox())!;
+  const actions=(await item.locator(".feed-public-actions").boundingBox())!;
+  expect(author.y).toBeGreaterThanOrEqual(bounds.y);
+  expect(actions.y+actions.height).toBeLessThanOrEqual(bounds.y+bounds.height+1);
+ }
+ const desktopCard=(await youtube.boundingBox())!;
+ const desktopMedia=(await youtube.locator(".feed-youtube-preview").boundingBox())!;
+ expect(desktopMedia.x-desktopCard.x).toBeCloseTo(12,0);
+ expect(desktopCard.x+desktopCard.width-desktopMedia.x-desktopMedia.width).toBeCloseTo(12,0);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
