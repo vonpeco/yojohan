@@ -1,3 +1,5 @@
+import Visitors from "./Visitors";
+import VisitorsPrivacy from "./VisitorsPrivacy";
 import SharedTweet from "./SharedTweet";
 import FeedOrbit, {orbitTag} from "./FeedOrbit";
 import AccountFavorites from "./AccountFavorites";
@@ -444,6 +446,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     <div className={"public-header-account"+(mobilePanel==="profile"||account.verified&&!account.snapshot?" mobile-account-open":"")}>
       <div className="mobile-profile-info"><img src={avatar} alt=""/><div><strong>vonpeco</strong><a href="https://myanimelist.net/profile/VonPeco" target="_blank" rel="noopener noreferrer">MyAnimeList ↗</a></div></div>
       <GoogleAccountButton />
+      {slug==="vonpeco-challenges"&&<Visitors/>}
     </div>
     {publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}
   </header>;
@@ -525,6 +528,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     </div>}
     </>}
     </div>{section==="feed"&&slug==="vonpeco-challenges"&&<FeedOrbit posts={publication.feedPosts??[]} challenges={publication.challenges??[]} api={API} slug={slug} tag={orbitFilter} onTag={tag=>{setOrbitFilter(tag);if(postId){const u=new URL(window.location.href);u.searchParams.delete("post");window.history.replaceState(null,"",u);setPostId("");}}} onNavigate={navigateSection} onPost={id=>{const u=new URL(window.location.href);u.searchParams.set("post",id);window.history.pushState(null,"",u);setPostId(id);window.scrollTo({top:0,behavior:"auto"});}}/>}</div>
+    {window.location.origin==="https://yojohan.net"&&<VisitorsPrivacy/>}
     <footer className="public-footer"><span>yojohan. · <span lang="ja">四畳半</span></span><span>Actualizado {publication.updatedAt ? new Date(publication.updatedAt).toLocaleDateString("es-AR") : "recientemente"}</span></footer>
   </main>;
 }

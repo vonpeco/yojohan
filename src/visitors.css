@@ -1,0 +1,24 @@
+.visitors-launch,.visitors-dialog button{display:inline-flex;align-items:center;gap:6px;border:1px solid #55466e;background:#201a2c;color:#c4b5fd;border-radius:8px;padding:8px 12px;cursor:pointer;font:inherit;font-size:13px}
+.visitors-dialog{box-sizing:border-box;width:min(880px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#17131f;color:#eee8fa;border:1px solid #55466e;border-radius:16px;padding:22px;font-family:inherit}
+.visitors-dialog::backdrop{background:#090711bc}
+.visitors-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.visitors-header h2{margin:0;color:#c4b5fd;font-size:24px}
+.visitors-header small{display:flex;align-items:center;gap:5px;color:#aaa0bd}
+.visitors-note{font-size:12px;color:#aaa0bd;margin:12px 0}
+.visitors-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.visitors-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.visitors-metrics>div{display:flex;flex-direction:column;gap:7px;border:1px solid #3e344d;border-radius:10px;padding:12px}
+.visitors-metrics small{color:#aaa0bd;font-size:12px}
+.visitors-metrics strong{font-size:24px;color:#c4b5fd}
+.visitors-chart{height:110px;display:flex;align-items:stretch;gap:12px;margin:16px 0}
+.visitors-chart>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;text-align:center;min-width:0}
+.visitors-chart span{display:block;min-height:2px;background:#a78bfa;border-radius:4px 4px 0 0}
+.visitors-chart small{font-size:10px;color:#aaa0bd}
+.visitors-table-wrap{overflow-x:auto}
+.visitors-dialog table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}
+.visitors-dialog th,.visitors-dialog td{padding:10px 8px;border-bottom:1px solid #3e344d;white-space:nowrap}
+.visitors-dialog th{color:#aaa0bd;font-weight:600}
+.visitors-dialog button:disabled{opacity:.5;cursor:default}
+@media(max-width:600px){.visitors-dialog{padding:14px}.visitors-metrics{grid-template-columns:1fr}.visitors-metrics>div{flex-direction:row;justify-content:space-between;align-items:center}}
+
+.visitors-privacy{font-size:12px;color:inherit;opacity:.9;margin:20px 0}.visitors-privacy summary{cursor:pointer;color:#a78bfa}.visitors-privacy p{max-width:72ch}.visitors-privacy button{font:inherit;color:inherit;background:transparent;border:1px solid #786b95;border-radius:6px;padding:6px 10px;cursor:pointer}.visitors-privacy small{display:block;margin-top:6px}
