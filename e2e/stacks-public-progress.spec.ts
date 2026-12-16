@@ -29,3 +29,29 @@ for (const legacy of [false, true]) {
     }
   });
 }
+
+for (const width of [390, 1280]) {
+  test("Stack card metadata stays aligned at "+width+"px", async ({page}) => {
+    await page.setViewportSize({width,height:900});
+    const cards = [
+      {...items[0],title:"Short title",format:"TV",year:1979},
+      {...items[1],title:"A substantially longer anime title that wraps across several lines",format:"OVA",year:1989},
+      {...items[1],id:3,title:"Another title",format:"Movie",year:2022}
+    ];
+    await page.route("**/api/publication?slug=*", async route => {
+      const slug=new URL(route.request().url()).searchParams.get("slug")||"";
+      await route.fulfill({json:{publication:{title:"Fixture",updatedAt:"2026-12-07T00:00:00Z",challenges:[],stacks:slug.startsWith("stacks-")?[{id,title:"Fixture public Stack",description:"",items:cards}]:[]}},headers:{"Access-Control-Allow-Origin":"*"}});
+    });
+    await page.goto("/share/vonpeco-challenges?stack="+id);
+    const meta=page.locator(".stack-item-meta");
+    await expect(meta).toHaveCount(3);
+    await expect(meta.nth(0)).toHaveText("TV · 1979");
+    await expect(meta.nth(1)).toHaveText("OVA · 1989");
+    await expect(meta.nth(2)).toHaveText("Movie · 2022");
+    const bounds=await meta.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+    expect(Math.max(...bounds)-Math.min(...bounds)).toBeLessThan(1);
+    const grid=page.locator(".stacks-grid");
+    if(width===390) expect(await grid.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(" ").length)).toBe(3);
+    await expect(page.locator(".stack-item-completed")).toHaveCount(1);
+  });
+}
