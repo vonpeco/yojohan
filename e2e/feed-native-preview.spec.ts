@@ -32,6 +32,7 @@ test("Native feed experiment is opt-in and handles X API failure without losing 
  for(const width of [320,390,1280]){
   await page.setViewportSize({width,height:900});
   for(const card of await page.locator(".feed-post").all())await expect(card).toHaveCSS("background-color","rgb(27, 24, 39)");
+  await expect(page.locator(".feed-post-shared-x .feed-post-author")).toHaveCSS("border-bottom-width","0px");
   await expect(page.locator(".feed-post-shared-x").getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  }
