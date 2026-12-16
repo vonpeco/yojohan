@@ -53,7 +53,7 @@ export default function ListenBrainzMusic(){
  },[]);
  const track=state.kind==="track"?state.track:null;
  return <div className="orbit-music" aria-label="Listening activity">
-  <small>{track?.live?<AudioLines size={13}/>:<Music size={13}/>} {track&&!track.live?"Last Listening":"Now Listening"}{track?.live&&<span className="orbit-live-dot" aria-label="Live"/>}</small>
+  <small>{track?.live?<AudioLines size={13}/>:<Music size={13}/>} {track&&!track.live?"Last Listened":"Now Listening"}{track?.live&&<span className="orbit-live-dot" aria-label="Live"/>}</small>
   {track?<a className="orbit-track orbit-live-track" href={track.url} target="_blank" rel="noopener noreferrer"><Artwork key={track.cover} src={track.cover}/><div><strong>{track.title}</strong><small>{track.artist}</small><small>{track.service}</small></div></a>:<small role="status">{state.kind==="loading"?"Conectando con ListenBrainz…":state.kind==="error"?"ListenBrainz no disponible por el momento.":"Todavía no hay canciones registradas."}</small>}
   <a className="orbit-listenbrainz-link" href={profile} target="_blank" rel="noopener noreferrer">ListenBrainz ↗</a>
  </div>;
