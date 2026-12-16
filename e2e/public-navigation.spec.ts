@@ -77,7 +77,7 @@ test("only the feed owner can compose and publish from the mobile public page", 
   expect(posted).toBe(1);
 });
 
-test("X posts use the direct dark player without redundant source links", async ({page}) => {
+test("X posts use the direct light player without redundant source links", async ({page}) => {
   const id = "1234567890123456789";
   await page.route("**/api/publication?*", route => route.fulfill({json:{publication:{
     challenges:[],
@@ -93,7 +93,7 @@ test("X posts use the direct dark player without redundant source links", async 
   await expect(page.locator(".feed-anime-context span").last()).toHaveCSS("font-size","16px");
   const player = page.locator('iframe[title="Reproductor de X"]');
   await expect(player).toHaveAttribute("scrolling", "no");
-  await expect(player).toHaveAttribute("src", /[?&]theme=dark(?:&|$)/);
+  await expect(player).toHaveAttribute("src", /[?&]theme=light(?:&|$)/);
   await expect(player).toHaveCSS("height", "762px");
   await expect(page.getByRole("link",{name:/Ver post en X/})).toHaveCount(0);
   await expect(page.locator(".public-feed-heading")).toHaveCSS("border-bottom-width","0px");
