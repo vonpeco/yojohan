@@ -31,8 +31,8 @@
  .public-shell:has(.public-layout){max-width:1040px}
  .public-shell .public-layout{grid-template-columns:200px minmax(0,1fr);column-gap:24px;margin-inline:0}
  /* Keep the entire Feed canvas compact instead of stretching Orbit. */
- .public-shell:has(.public-layout.with-orbit){max-width:902.5px;box-sizing:border-box}
- .public-shell .public-layout.with-orbit{grid-template-columns:200px minmax(0,412.5px) 200px}
+ .public-shell:has(.public-layout.with-orbit) .public-identity{max-width:860.5px;box-sizing:border-box}
+ .public-shell .public-layout.with-orbit{max-width:860.5px;grid-template-columns:200px minmax(0,412.5px) 200px}
  .public-shell .public-layout.with-orbit .public-section-content{min-width:0}
  .public-shell .public-layout.with-orbit .public-feed-heading{max-width:none}
  .public-shell .public-layout.with-orbit .feed-orbit{position:static;align-self:start;min-width:0;max-height:none;overflow:visible;padding:0}
