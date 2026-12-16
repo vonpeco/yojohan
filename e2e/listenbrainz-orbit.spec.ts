@@ -20,7 +20,11 @@ test("Orbit reads current and last ListenBrainz tracks without credentials",asyn
  await expect(widget).not.toContainText("Example artist");
  await expect(widget.locator("strong")).toHaveText("Example song");
  await expect(widget.locator("a[href*=\"listenbrainz.org\"]")).toHaveCount(0);
- await expect(widget.locator(".orbit-live-track")).toHaveCSS("align-items","flex-start");
+ const artwork=widget.locator(".orbit-live-track > :is(img,.orbit-music-placeholder)");
+ await expect(artwork).toBeVisible();
+ const imageBox=(await artwork.boundingBox())!;
+ const textBox=(await widget.locator(".orbit-live-track > div").boundingBox())!;
+ expect(Math.abs(imageBox.y-textBox.y)).toBeLessThanOrEqual(1);
  await expect(widget).toContainText("YouTube Music");
  await expect(widget.getByRole("link",{name:/Example song/})).toHaveAttribute("href","https://music.youtube.com/watch?v=M7lc1UVf-VE");
  active=false;await page.reload();
