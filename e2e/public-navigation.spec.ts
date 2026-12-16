@@ -162,7 +162,7 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
 
 
 test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async({page})=>{
- await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"desktop-rail",text:"Feed rail layout",createdAt:"2026-12-16T00:00:00Z",spoiler:false,visibility:"public"}]}}}));
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
  await page.route("**/api/schedule",r=>r.fulfill({json:[]}));
  await page.route("**/api/ask?*",r=>r.fulfill({json:{accepting:false,questions:[]}}));
@@ -170,7 +170,8 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
  await page.goto("/feed/");
  const orbit=page.getByRole("complementary",{name:"My Orbit"});
  await expect(orbit).toBeVisible();
- for(const width of [1024,1280,1440]){
+ await expect(page.locator("article.feed-post")).toHaveCount(1);
+ for(const width of [980,1024,1280,1440]){
   await page.setViewportSize({width,height:900});
   const [header,sidebar,content,right]=await Promise.all([
    page.locator(".public-identity").boundingBox(),page.locator(".public-sidebar").boundingBox(),
@@ -181,6 +182,12 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
   expect(right!.x+right!.width).toBeCloseTo(header!.x+header!.width,0);
   expect(right!.y).toBeCloseTo(sidebar!.y,0);
   expect(right!.x).toBeGreaterThanOrEqual(content!.x+content!.width);
+  const card=(await page.locator("article.feed-post").boundingBox())!;
+  expect(Math.abs(right!.x-card.x-card.width-24)).toBeLessThanOrEqual(1);
+  expect(Math.abs(card.x-sidebar!.x-sidebar!.width-24)).toBeLessThanOrEqual(1);
+  expect(card.width).toBeLessThanOrEqual(413);
+  expect(right!.width).toBeGreaterThanOrEqual(199);
+
   await expect(orbit).toHaveCSS("position","static");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }
