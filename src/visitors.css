@@ -20,3 +20,5 @@
 .visitors-dialog th{color:#aaa0bd;font-weight:600}
 .visitors-dialog button:disabled{opacity:.5;cursor:default}
 @media(max-width:600px){.visitors-dialog{padding:14px}.visitors-metrics{grid-template-columns:1fr}.visitors-metrics>div{flex-direction:row;justify-content:space-between;align-items:center}}
+
+.visitors-privacy{font-size:12px;color:inherit;opacity:.9;margin:20px 0}.visitors-privacy summary{cursor:pointer;color:#a78bfa}.visitors-privacy p{max-width:72ch}.visitors-privacy button{font:inherit;color:inherit;background:transparent;border:1px solid #786b95;border-radius:6px;padding:6px 10px;cursor:pointer}.visitors-privacy small{display:block;margin-top:6px}
