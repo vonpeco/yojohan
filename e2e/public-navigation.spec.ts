@@ -106,6 +106,22 @@ test("X posts use the direct light player without an intermediate video", async 
     expect(viewportBounds.width).toBeLessThanOrEqual(413);
     expect(frameBounds.height).toBeCloseTo(viewportBounds.height, 0);
     expect(viewportBounds.x + viewportBounds.width).toBeLessThanOrEqual(width);
+    if(width<=600){
+      const body=page.locator(".feed-timeline .feed-post-content").first();
+      const author=page.locator(".feed-timeline .feed-post-author").first();
+      const avatar=author.locator(".feed-avatar");
+      await expect(body).toHaveCSS("padding-left","0px");
+      await expect(avatar).toHaveCSS("position","static");
+      const bounds=(await body.boundingBox())!;
+      const authorBounds=(await author.boundingBox())!;
+      expect(authorBounds.x).toBeCloseTo(bounds.x,0);
+      expect(authorBounds.y+authorBounds.height).toBeLessThanOrEqual(viewportBounds.y);
+      expect(viewportBounds.width).toBeGreaterThanOrEqual(width*0.90);
+      expect(viewportBounds.x).toBeCloseTo(width-(viewportBounds.x+viewportBounds.width),0);
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    }else{
+      await expect(page.locator(".feed-timeline .feed-post-content").first()).toHaveCSS("padding-left","44px");
+    }
   }
 });
 
