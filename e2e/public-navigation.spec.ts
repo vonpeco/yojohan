@@ -186,3 +186,42 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
  await expect(orbit).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test("Mobile header retains the logo and opens real search, activity and profile panels",async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const feedPosts=[{id:"one",text:"Gundam discussion",createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},{id:"two",text:"Other post",createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"}];
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/likes?*",r=>r.fulfill({json:{count:2,liked:false}}));
+ await page.route("**/api/comments?*",r=>r.fulfill({json:{count:1,comments:[],accepting:false}}));
+ await page.route("**/api/schedule",r=>r.fulfill({json:[]}));
+ await page.goto("/feed/");
+ const header=page.locator(".public-identity");
+ await expect(header.locator(".brand-mark")).toHaveAttribute("src",/icon\.svg$/);
+ await expect(header.locator(".brand-mark")).toBeVisible();
+ await expect(header).toHaveCSS("position","sticky");
+ await header.getByRole("button",{name:"Buscar en el Feed"}).click();
+ await header.getByRole("searchbox",{name:"Buscar publicaciones"}).fill("Gundam");
+ await expect(page.locator(".feed-post")).toHaveCount(1);
+ await expect(page.locator(".feed-post")).toContainText("Gundam discussion");
+ await header.getByRole("button",{name:"Cerrar búsqueda"}).click();
+ await expect(page.locator(".feed-post")).toHaveCount(2);
+ await header.getByRole("button",{name:"Actividad del Feed"}).click();
+ await expect(header.getByRole("region",{name:"Actividad reciente"})).toBeVisible();
+ const activity=header.locator(".mobile-activity-row").filter({hasText:"Gundam discussion"});
+ await expect(activity).toContainText("2");
+ await expect(activity).toContainText("1");
+ await header.getByRole("button",{name:"Perfil y cuenta"}).click();
+ await expect(header.getByRole("link",{name:"MyAnimeList"})).toBeVisible();
+ await header.getByRole("button",{name:"Perfil y cuenta"}).click();
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:844});
+  const brand=(await header.locator(".brand").boundingBox())!;
+  const actions=(await header.locator(".mobile-header-actions").boundingBox())!;
+  expect(brand.x+brand.width).toBeLessThanOrEqual(actions.x+1);
+  expect(Math.abs(brand.y+brand.height/2-actions.y-actions.height/2)).toBeLessThan(4);
+ }
+ await page.setViewportSize({width:1280,height:900});
+ await expect(header.locator(".mobile-header-actions")).toBeHidden();
+ await expect(header.locator(".brand-tagline")).toBeVisible();
+});
