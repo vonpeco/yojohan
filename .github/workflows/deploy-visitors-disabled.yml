@@ -54,22 +54,38 @@ jobs:
           if(!Array.isArray(q.result)||q.result[0]?.success!==true||Number(q.result[0]?.results?.[0]?.count)!==0)throw Error("Expected verified empty visitor storage.");
           const workers=(await api("/workers/scripts")).result;
           if(!Array.isArray(workers))throw Error("Unexpected Worker list.");
-          if(workers.some(w=>w.id===name))throw Error("Visitor Worker already exists; refusing to replace or reconfigure it.");
+          const exists=workers.some(w=>w.id===name);
+          if(!exists){
           const form=new FormData();
           form.append("metadata",new Blob([JSON.stringify({main_module:"worker.mjs",compatibility_date:"2026-12-01",compatibility_flags:["nodejs_compat"],bindings:[{name:"VISITORS_DB",type:"d1",id},{name:"VISITORS_ENABLED",type:"plain_text",text:"false"}]})],{type:"application/json"}));
           for(const file of ["worker.mjs","visit.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
           await api(script,"PUT",form);
+          }
           const settings=(await api(script+"/settings")).result;
           if(!Array.isArray(settings?.bindings)||settings.bindings.length!==2||!settings.bindings.some(b=>b.name==="VISITORS_DB"&&b.type==="d1"&&b.id===id)||!settings.bindings.some(b=>b.name==="VISITORS_ENABLED"&&b.type==="plain_text"&&b.text==="false"))throw Error("Disabled binding verification failed.");
-          await api(script+"/schedules","PUT",[{cron:"15 * * * *"}]);
+          if(!exists)await api(script+"/schedules","PUT",[{cron:"15 * * * *"}]);
           const schedules=(await api(script+"/schedules")).result;
           const entries=Array.isArray(schedules)?schedules:schedules?.schedules;
           if(!Array.isArray(entries)||!entries.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule verification failed.");
-          await api(script+"/subdomain","POST",{enabled:true,preview_enabled:false});
-          const host="https://yojohan-visitors.madcapsoru.workers.dev";
+          const accountDomain=(await api("/workers/subdomain")).result;
+          if(typeof accountDomain?.subdomain!=="string"||!(/^[a-z0-9-]+$/.test(accountDomain.subdomain)))throw Error("Worker account subdomain unavailable.");
+          const host="https://"+name+"."+accountDomain.subdomain+".workers.dev";
+          if(host!=="https://yojohan-visitors.madcapsoru.workers.dev")throw Error("Unexpected account subdomain; inspect endpoint before activation.");
+          const route=(await api(script+"/subdomain")).result;
+          if(route?.enabled!==true)await api(script+"/subdomain","POST",{enabled:true,preview_enabled:false});
+          const active=(await api(script+"/subdomain")).result;
+          if(active?.enabled!==true)throw Error("Worker subdomain not enabled.");
           for(const path of ["/api/visitors","/internal/visit"]){
-            const r=await fetch(host+path,{headers:{Origin:"https://yojohan.net"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
-            if(r.status!==503||(await r.json().catch(()=>null))?.error!=="Disabled")throw Error("Disabled HTTP smoke test failed: "+r.status);
+            let ok=false,status=0;
+            for(let attempt=0;attempt<8;attempt++){
+              try{
+                const r=await fetch(host+path,{headers:{Origin:"https://yojohan.net"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+                status=r.status;
+                if(status===503&&(await r.json().catch(()=>null))?.error==="Disabled"){ok=true;break;}
+              }catch{}
+              if(attempt<7)await new Promise(resolve=>setTimeout(resolve,5000));
+            }
+            if(!ok)throw Error("Disabled HTTP smoke test failed after routing retries: "+status);
           }
           console.log("Dedicated Worker deployed, disabled, D1 binding verified, retention scheduled, both public endpoints confirmed disabled.");
           JS
