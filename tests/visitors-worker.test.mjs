@@ -21,11 +21,10 @@ test("owner reads masked IP by default, reveal is explicit and response is priva
  const revealed=await handleVisitors(dashboard("a.b.c","?reveal=1"),env,{fetcher:owner,now});
  assert.equal((await revealed.json()).recent[0].ip,"192.0.2.15");
 });
-test("ingest requires server secret and computes expiry on receipt",async()=>{
- const req=(key)=>new Request("https://example.workers.dev/internal/visit",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({page:"feed",ip:"192.0.2.15",country:"AR",source:null,device:"desktop",expiresAt:"2099-01-01"})});
- assert.equal((await handleVisitors(req("bad"),env,{now})).status,403);
- assert.equal((await handleVisitors(req(secret),env,{now})).status,204);
- assert.equal(calls.at(-1).args[1],"2027-01-15T03:00:00.000Z");
+test("unauthenticated ingestion and probe fail closed; purge still works",async()=>{
+ const req=new Request("https://example.workers.dev/internal/visit",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({page:"feed",ip:"192.0.2.15",country:"AR",source:null,device:"desktop"})});
+ assert.equal((await handleVisitors(req,env,{now})).status,403);
+ assert.equal((await handleVisitors(new Request("https://example.workers.dev/internal/connection-check"),{}, {now})).status,403);
  await purgeExpired(env,now);
  assert.match(calls.at(-1).sql,/DELETE FROM visitor_requests WHERE expires_at <=/);
 });

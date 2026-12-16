@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {forwardVisit} from "../analytics/visitors/forward.mjs";
-const env={VISITORS_ENABLED:"true",VISITORS_PRIVACY_NOTICE_READY:"true",VISITORS_INGEST_SECRET:"x".repeat(40)};
+const env={VISITORS_ENABLED:"true",VISITORS_PRIVACY_NOTICE_READY:"true",VISITORS_OIDC_TOKEN:"x".repeat(40)};
 const req=(path="/feed",headers={})=>new Request("https://yojohan.net"+path,{headers:{accept:"text/html",...headers}});
 test("forwarding is off by default and honors privacy signals",async()=>{
  let calls=0;const fetcher=async()=>{calls++;return new Response(null,{status:204});};
