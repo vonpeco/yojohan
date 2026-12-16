@@ -4,9 +4,10 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Next anime",type:"TV",episodes:12,imageUrl:"https://cdn.myanimelist.net/images/anime/1/1.jpg",startDate:"20270100",members:100,continuing:false}],meta:{stale:false}}}));
  const listRequests:string[]=[];page.on("request",r=>{if(r.url().includes("/api/animelist")||r.url().includes("/users/"))listRequests.push(r.url())});
- await page.goto("/share/vonpeco-challenges");
+ // Start on the planner itself: the Feed now legitimately reads the public MAL list for Orbit.
+ await page.goto("/seasonal-planner/");
  const nav=page.getByRole("navigation",{name:"Secciones"});
- await nav.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();
  const choice=page.getByRole("combobox",{name:"Selection for Next anime"});
  await expect(page.getByRole("button",{name:"Grid",exact:true})).toHaveAttribute("aria-pressed","true");
  await expect(page.getByText("January 2027",{exact:true})).toBeVisible();
