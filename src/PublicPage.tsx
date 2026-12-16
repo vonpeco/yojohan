@@ -1,3 +1,4 @@
+import Visitors from "./Visitors";
 import SharedTweet from "./SharedTweet";
 import FeedOrbit, {orbitTag} from "./FeedOrbit";
 import AccountFavorites from "./AccountFavorites";
@@ -425,7 +426,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
 
   const identity = <header className="public-identity">
     <div className="brand"><Brand tagline /></div>
-    <GoogleAccountButton />{publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}
+    <GoogleAccountButton />{slug==="vonpeco-challenges"&&<Visitors/>}{publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}
   </header>;
 
   if (loading) return <main className="public-shell">
