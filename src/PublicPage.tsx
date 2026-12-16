@@ -291,7 +291,10 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const publishedChallenges=publication?.challenges??[];
   const featuredChallenge=slug==="vonpeco-challenges"?publishedChallenges.find(c=>c.id==="90s-decade"):undefined;
   // Feature the decade challenge for visitors without changing the owner's saved order.
-  const challenges=accountChallenges?.challenges??(featuredChallenge?[featuredChallenge,...publishedChallenges.filter(c=>c.id!==featuredChallenge.id)]:publishedChallenges);
+  const publicOrder=slug==="vonpeco-challenges"
+    ? [...(featuredChallenge?[featuredChallenge]:[]),...publishedChallenges.filter(c=>c.id!==featuredChallenge?.id&&c.id!=="awc-2027"),...publishedChallenges.filter(c=>c.id==="awc-2027")]
+    : publishedChallenges;
+  const challenges=accountChallenges?.challenges??publicOrder;
   const managedRows=account.snapshot?.projection.sections.challenges??[];
   const archivedChallenges=managedRows.filter(r=>r.payload.accountArchived===true);
   const currentChallengeId=challenges.some(c=>c.id===selectedChallenge)?selectedChallenge:challenges[0]?.id;
