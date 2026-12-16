@@ -1,0 +1,2 @@
+# yojohan. Share
+v0.2.0: opens the official Feed in the browser with a validated X status ID. An explicit confirmation on the authenticated site is required; arbitrary external links must not trigger automatic public posts. No credentials stored by the APK. Browser login persistence uses the existing site settings. Automatic return after publication and native scoped authorization are not implemented. Debug APK is for testing.
