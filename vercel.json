@@ -27,7 +27,8 @@
       "/ask-peco/:path*",
       "/statistics/:path*",
       "/history/:path*",
-      "/favorites-by-year/:path*"
+      "/favorites-by-year/:path*",
+      "/api/visitors/connection-check"
     ]
   }
 }

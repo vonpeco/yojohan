@@ -1,3 +1,4 @@
+import {verifyVercel} from "./oidc.mjs";
 import {isIP} from "node:net";
 import {maskIp,retentionDays} from "./visit.mjs";
 const pages=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
@@ -6,12 +7,6 @@ const origin="https://yojohan.net";
 const days=86400000;
 const json=(body,status=200,cors=false)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",...(cors?{"Access-Control-Allow-Origin":origin,"Vary":"Origin"}:{})}});
 const bearer=(request)=>request.headers.get("Authorization")??"";
-async function equalSecret(a,b){
- if(typeof b!=="string"||b.length<32||a.length>1024)return false;
- const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
- const [x,y]=await Promise.all([digest(a),digest("Bearer "+b)]);
- let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];return diff===0;
-}
 async function ownerAllowed(request,env,fetcher){
  const authorization=bearer(request);
  if(typeof env.VISITORS_OWNER_ID!=="string"||!(/^[0-9a-f-]{36}$/i.test(env.VISITORS_OWNER_ID))||authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization))return false;
@@ -40,11 +35,16 @@ export async function purgeExpired(env,now=new Date()){
  await env.VISITORS_DB.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()).run();
 }
 export async function handleVisitors(request,env,{fetcher=fetch,now=new Date()}={}){
- if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
  const url=new URL(request.url);
+ // Readiness probe is intentionally storage-free and works with collection OFF.
+ if(url.pathname==="/internal/connection-check"&&request.method==="GET"&&!url.search){
+  if(!await verifyVercel(bearer(request),{fetcher,now}))return json({error:"Forbidden"},403);
+  return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
+ }
+ if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
  if(url.pathname==="/internal/visit"){
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
-  if(!await equalSecret(bearer(request),env.VISITORS_INGEST_SECRET))return json({error:"Forbidden"},403);
+  if(!await verifyVercel(bearer(request),{fetcher,now}))return json({error:"Forbidden"},403);
   let fields;try{fields=normalize(await readSmallJson(request),now);}catch{return json({error:"Invalid request"},400);}
   if(!fields)return json({error:"Invalid request"},400);
   try{await env.VISITORS_DB.prepare("INSERT INTO visitor_requests(at,expires_at,page,ip,country,source,device) VALUES(?,?,?,?,?,?,?)").bind(...fields).run();return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}
