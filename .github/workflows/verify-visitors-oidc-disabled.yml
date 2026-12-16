@@ -1,0 +1,100 @@
+name: Verify disabled Visitors OIDC deployment
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-visitors-oidc-disabled.yml']
+permissions:
+  contents: read
+concurrency:
+  group: provision-visitors-d1
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify existing Worker without redeploying
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_VISITORS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const {CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account}=process.env;
+          if(!token||!(/^[a-f0-9]{32}$/i.test(account||"")))throw Error("Cloudflare credentials unavailable.");
+          const base="https://api.cloudflare.com/client/v4/accounts/"+account;
+          const name="yojohan-visitors",script="/workers/scripts/"+name;
+          async function api(path,method="GET",body){
+            const form=body instanceof FormData;
+            const response=await fetch(base+path,{method,headers:{Authorization:"Bearer "+token,...(body&&!form?{"Content-Type":"application/json"}:{})},body:body?(form?body:JSON.stringify(body)):undefined,redirect:"error",signal:AbortSignal.timeout(20000)});
+            const data=await response.json().catch(()=>null);
+            if(!response.ok||data?.success!==true)throw Error("Cloudflare "+method+" failed: HTTP "+response.status+" at "+path.replace(/\/d1\/database\/.+/,"/d1/database/[id]"));
+            return data;
+          }
+          const matches=[];
+          for(let page=1;page<=100;page++){
+            const data=await api("/d1/database?page="+page+"&per_page=100");
+            if(!Array.isArray(data.result))throw Error("Unexpected database list.");
+            matches.push(...data.result.filter(d=>d.name===name));
+            if(data.result.length<100||page*100>=data.result_info?.total_count)break;
+            if(page===100)throw Error("Database listing incomplete.");
+          }
+          if(matches.length!==1||!matches[0].uuid)throw Error("Dedicated database missing or ambiguous.");
+          const id=matches[0].uuid;
+          const verified=(await api("/d1/database/"+encodeURIComponent(id))).result;
+          if(verified?.name!==name||verified.uuid!==id)throw Error("Wrong database.");
+          const q=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:"SELECT COUNT(*) AS count FROM visitor_requests"});
+          if(!Array.isArray(q.result)||q.result[0]?.success!==true||Number(q.result[0]?.results?.[0]?.count)!==0)throw Error("Expected verified empty visitor storage.");
+          const workers=(await api("/workers/scripts")).result;
+          if(!Array.isArray(workers))throw Error("Unexpected Worker list.");
+          if(!workers.some(w=>w.id===name))throw Error("Expected existing dedicated Worker.");
+          const prior=(await api(script+"/settings")).result;
+          if(!Array.isArray(prior?.bindings)||prior.bindings.length!==2||!prior.bindings.some(b=>b.name==="VISITORS_DB"&&b.type==="d1"&&b.id===id)||!prior.bindings.some(b=>b.name==="VISITORS_ENABLED"&&b.type==="plain_text"&&b.text==="false"))throw Error("Refusing to update non-disabled or differently configured Worker.");
+          const settings=(await api(script+"/settings")).result;
+          if(!Array.isArray(settings?.bindings)||settings.bindings.length!==2||!settings.bindings.some(b=>b.name==="VISITORS_DB"&&b.type==="d1"&&b.id===id)||!settings.bindings.some(b=>b.name==="VISITORS_ENABLED"&&b.type==="plain_text"&&b.text==="false"))throw Error("Disabled binding verification failed.");
+
+          const schedules=(await api(script+"/schedules")).result;
+          const entries=Array.isArray(schedules)?schedules:schedules?.schedules;
+          if(!Array.isArray(entries)||!entries.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule verification failed.");
+          const accountDomain=(await api("/workers/subdomain")).result;
+          if(typeof accountDomain?.subdomain!=="string"||!(/^[a-z0-9-]+$/.test(accountDomain.subdomain)))throw Error("Worker account subdomain unavailable.");
+          const host="https://"+name+"."+accountDomain.subdomain+".workers.dev";
+          if(host!=="https://yojohan-visitors.madcapsoru.workers.dev")throw Error("Unexpected account subdomain; inspect endpoint before activation.");
+          const route=(await api(script+"/subdomain")).result;
+          if(route?.enabled!==true)throw Error("Worker route disabled.");
+          const active=(await api(script+"/subdomain")).result;
+          if(active?.enabled!==true)throw Error("Worker subdomain not enabled.");
+          for(const path of ["/api/visitors","/internal/visit"]){
+            let ok=false,status=0;
+            for(let attempt=0;attempt<8;attempt++){
+              try{
+                const r=await fetch(host+path,{headers:{Origin:"https://yojohan.net"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+                status=r.status;
+                if(status===503&&(await r.json().catch(()=>null))?.error==="Disabled"){ok=true;break;}
+              }catch{}
+              if(attempt<7)await new Promise(resolve=>setTimeout(resolve,5000));
+            }
+            if(!ok)throw Error("Disabled HTTP smoke test failed after routing retries: "+status);
+          }
+          let rejected=false,lastStatus=0,lastCode="unknown";
+          for(let attempt=0;attempt<10;attempt++){
+            try{
+              const r=await fetch(host+"/internal/connection-check",{headers:{Authorization:"Bearer invalid"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+              lastStatus=r.status;
+              const body=await r.json().catch(()=>null);
+              lastCode=["Disabled","Forbidden","Not found"].includes(body?.error)?body.error:"other";
+              if(lastStatus===403&&lastCode==="Forbidden"){rejected=true;break;}
+            }catch{}
+            if(attempt<9)await new Promise(resolve=>setTimeout(resolve,5000));
+          }
+          if(!rejected)throw Error("OIDC invalid credential probe not confirmed; HTTP "+lastStatus+" ("+lastCode+").");
+          const final=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:"SELECT COUNT(*) AS count FROM visitor_requests"});
+          if(final.result?.[0]?.success!==true||Number(final.result[0]?.results?.[0]?.count)!==0)throw Error("Expected empty storage.");
+          console.log("OIDC Worker verified without redeployment; disabled endpoints and unauthorized probe verified; zero records.");
+          JS
