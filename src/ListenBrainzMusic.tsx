@@ -19,11 +19,18 @@ function parseTrack(row:any,live:boolean):Track|null{
  return {title:title.slice(0,240),cover,url:video?(music?"https://music.youtube.com/watch?v="+video.id:video.watch):"",service:music?"YouTube Music":video||source==="youtube.com"?"YouTube":"",live};
 }
 async function read(endpoint:string,signal:AbortSignal){
- const response=await fetch(api+endpoint,{signal,credentials:"omit",cache:"no-store"});
- if(!response.ok)throw Error("ListenBrainz "+response.status);
- const data=await response.json();
- if(!Array.isArray(data?.payload?.listens))throw Error("Invalid ListenBrainz response");
- return data.payload;
+ const request=new AbortController();
+ const abort=()=>request.abort();
+ if(signal.aborted)abort();
+ else signal.addEventListener("abort",abort,{once:true});
+ const timeout=window.setTimeout(abort,10000);
+ try{
+  const response=await fetch(api+endpoint,{signal:request.signal,credentials:"omit",cache:"no-store"});
+  if(!response.ok)throw Error("ListenBrainz "+response.status);
+  const data=await response.json();
+  if(!Array.isArray(data?.payload?.listens))throw Error("Invalid ListenBrainz response");
+  return data.payload;
+ }finally{clearTimeout(timeout);signal.removeEventListener("abort",abort);}
 }
 function Artwork({src}:{src:string}){
  const [failed,setFailed]=useState(false);
@@ -38,14 +45,16 @@ export default function ListenBrainzMusic(){
    if(stopped||controller)return;
    if(document.hidden){schedule();return;}
    const c=new AbortController();controller=c;
-   const timeout=window.setTimeout(()=>c.abort(),10000);
    try{
-    const current=await read("playing-now",c.signal);
-    let track=current.playing_now===true?parseTrack(current.listens[0],true):null;
+    const current=await read("playing-now",c.signal).catch(()=>null);
+    if(stopped||c.signal.aborted)return;
+    let track=current?.playing_now===true?parseTrack(current.listens[0],true):null;
     if(!track){const recent=await read("listens?count=1",c.signal);track=parseTrack(recent.listens[0],false);}
     if(!stopped&&!c.signal.aborted)setState(track?{kind:"track",track}:{kind:"empty"});
-   }catch{if(!stopped)setState({kind:"error"});}
-   finally{clearTimeout(timeout);controller=undefined;schedule();}
+   }catch{
+    if(!stopped&&!c.signal.aborted)setState(previous=>previous.kind==="track"?{kind:"track",track:{...previous.track,live:false}}:{kind:"error"});
+   }
+   finally{controller=undefined;schedule();}
   }
   function visible(){if(!document.hidden&&!controller){clearTimeout(timer);void refresh();}}
   void refresh();document.addEventListener("visibilitychange",visible);
