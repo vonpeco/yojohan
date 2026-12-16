@@ -565,3 +565,15 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
  .public-identity>.feed-notice{flex:1 0 100%;overflow-wrap:anywhere}
 }
 @media(max-width:350px){.public-shell .public-identity .brand b{font-size:21px}.public-shell .mobile-header-actions button{width:34px}.public-shell .public-identity .brand-mark{width:34px;height:34px;max-width:34px;max-height:34px}}
+
+
+/* On phones the active bottom tab identifies the section. Preserve semantic
+   headings for assistive technology without occupying any visual space. */
+@media(max-width:600px){
+ .public-shell .public-section-heading{
+  position:absolute!important;width:1px!important;height:1px!important;
+  padding:0!important;margin:0!important;border:0!important;
+  overflow:hidden!important;clip:rect(0,0,0,0);clip-path:inset(50%);
+  white-space:nowrap;pointer-events:none;
+ }
+}
