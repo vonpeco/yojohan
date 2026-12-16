@@ -3,13 +3,16 @@ import {forwardVisit} from "./analytics/visitors/forward.mjs";
 export default async function proxy(request:Request){
  // Probe only: no request metadata or visitor address is transmitted.
  if(new URL(request.url).pathname==="/api/visitors/connection-check"){
-  if(process.env.VERCEL_ENV!=="production"||process.env.VISITORS_CONNECTION_CHECK!=="true")return new Response(null,{status:404});
+  if(process.env.VERCEL_ENV!=="production"||process.env.VISITORS_CONNECTION_CHECK!=="true"||request.method!=="GET")return new Response(null,{status:404});
+  // Fixed status labels only; never log or return a token, claims, IP, or response body.
+  const result=(stage:string,status=503)=>new Response(null,{status,headers:{"Cache-Control":"no-store","X-Visitors-Check":stage}});
   const token=request.headers.get("x-vercel-oidc-token");
-  if(!token)return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+  if(!token)return result("identity-unavailable");
   try{
-   const result=await fetch("https://yojohan-visitors.madcapsoru.workers.dev/internal/connection-check",{headers:{Authorization:"Bearer "+token},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
-   return new Response(null,{status:result.status===204?204:503,headers:{"Cache-Control":"no-store"}});
-  }catch{return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});}
+   const response=await fetch("https://yojohan-visitors.madcapsoru.workers.dev/internal/connection-check",{headers:{Authorization:"Bearer "+token},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+   if(response.status===204)return result("connected",204);
+   return result(response.status===403?"identity-rejected":"worker-unavailable");
+  }catch{return result("connection-failed");}
  }
  if(process.env.VERCEL_ENV==="production"&&process.env.VISITORS_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"){
   try{
