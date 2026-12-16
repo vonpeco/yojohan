@@ -1,2 +1,2 @@
-# yojohan. Share prototype
-Android share target for X links. No X API, no credentials, no network access and no publication in this initial version. Share a public post via Android's system share sheet and select yojohan. Share; a toast confirms reception and the activity finishes. Build with Gradle 8.9 / JDK 17 / Android SDK 35. GitHub Actions uploads a debug APK. Debug signing is for testing only; stable signing and authenticated publishing are future work. The vector icon is provisional.
+# yojohan. Share
+v0.2.0: opens the official Feed in the browser with a validated X status ID. An explicit confirmation on the authenticated site is required; arbitrary external links must not trigger automatic public posts. No credentials stored by the APK. Browser login persistence uses the existing site settings. Automatic return after publication and native scoped authorization are not implemented. Debug APK is for testing.

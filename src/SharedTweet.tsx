@@ -4,6 +4,8 @@ import {createAccountFeedBridge,publicFeedPost} from "./accountFeedBridge";
 import type {Publication} from "./PublicPage";
 
 function readToken(){
+  const native=location.hash.match(/^#android-share-x=([1-9]\d{0,19})$/)?.[1];
+  if(native)return "native-"+native;
   const query=new URLSearchParams(location.search).get("share-x");
   if(query && /^[a-z0-9-]+$/.test(query))return query;
   return location.hash.match(/^#share-x=([a-z0-9-]+)$/)?.[1]??null;
@@ -11,6 +13,7 @@ function readToken(){
 
 async function readShare(token:string){
   if(token==="invalid")return null;
+  if(/^native-[1-9]\d{0,19}$/.test(token))return {id:token.slice(7),desktop:true,remove:async()=>true};
   const cache=await caches.open("yojohan-share-v1");
   const key=new URL("receive-x/"+token,location.href).href;
   const response=await cache.match(key);
@@ -51,6 +54,7 @@ export default function SharedTweet({publication,onPublished}:{
   const account=useGoogleAccount();
   const [token,setToken]=useState(readToken);
   const [running,setRunning]=useState(false);
+  const [approved,setApproved]=useState<string|null>(null);
   const [retry,setRetry]=useState(0);
   const [canRetry,setCanRetry]=useState(false);
   const attempted=useRef<string|null>(null);
@@ -85,6 +89,7 @@ export default function SharedTweet({publication,onPublished}:{
   },[token,account.verified]);
   useEffect(()=>{
     if(!token || active.current || running || attempted.current===token)return;
+    if(token.startsWith("native-")&&approved!==token){setMessage("Confirmá que querés publicar este enlace de X en tu Feed público.");return;}
     if(!account.verified && account.busy){
       setCanRetry(false);
       setMessage("Esperando la verificación de tu cuenta para publicar el enlace de X…");
@@ -104,7 +109,7 @@ export default function SharedTweet({publication,onPublished}:{
       if(readToken()===token){
         const url=new URL(location.href);
         url.searchParams.delete("share-x");
-        if(url.hash.startsWith("#share-x="))url.hash="";
+        if(url.hash.startsWith("#share-x=")||url.hash.startsWith("#android-share-x="))url.hash="";
         history.replaceState(history.state,"",url.pathname+url.search+url.hash);
         setToken(null);
       }
@@ -150,6 +155,6 @@ export default function SharedTweet({publication,onPublished}:{
       active.current=false;
       setRunning(false);
     });
-  },[token,account.busy,account.verified,publication,onPublished,running,retry]);
-  return message?<div className="feed-notice"><p role="status">{message}</p>{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
+  },[token,account.busy,account.verified,publication,onPublished,running,retry,approved]);
+  return message?<div className="feed-notice"><p role="status">{message}</p>{token?.startsWith("native-")&&approved!==token&&<><a href={"https://x.com/i/web/status/"+token.slice(7)} target="_blank" rel="noopener noreferrer">Ver post de X</a><button type="button" disabled={!account.verified||account.busy} onClick={()=>setApproved(token)}>Publicar en el Feed</button>{!account.verified&&<small>Iniciá sesión con Google y volvé a compartir el enlace.</small>}</>}{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
 }

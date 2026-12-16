@@ -16,12 +16,16 @@ public class ShareActivity extends Activity {
    CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
    Matcher m = POST.matcher(shared == null ? "" : shared);
    if (m.find()) {
-    Toast.makeText(this, "Enlace recibido. Publicación aún no habilitada.", Toast.LENGTH_LONG).show();
+    try {
+     startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://yojohan.net/feed/#android-share-x="+m.group(1))));
+    } catch (android.content.ActivityNotFoundException e) {
+     Toast.makeText(this, "No hay navegador disponible.", Toast.LENGTH_LONG).show();
+    }
    } else { Toast.makeText(this, "No se encontró un enlace válido de X.", Toast.LENGTH_LONG).show(); }
    finish(); return;
   }
   TextView text = new TextView(this); text.setGravity(Gravity.CENTER); text.setPadding(32,32,32,32);
-  text.setText("yojohan. Share\n\nCompartí un tweet desde X para probar la recepción.\nEsta versión todavía no publica en el Feed.");
+  text.setText("yojohan. Share\n\nCompartí un tweet desde X para probar la recepción.\nConfirmá la publicación en tu sesión de yojohan.");
   setContentView(text);
  }
 }
