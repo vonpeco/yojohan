@@ -31,8 +31,15 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
    }
   }
   for(const selector of [".feed-youtube",".feed-gallery"]){
-   const width=(await page.locator(selector).first().boundingBox())!.width;
-   expect(Math.abs(width-cap)).toBeLessThanOrEqual(1);
+   const item=page.locator(selector).first();
+   const bounds=(await item.boundingBox())!;
+   const expected=cap-(viewport.width<=600?24:0);
+   expect(Math.abs(bounds.width-expected)).toBeLessThanOrEqual(1);
+   if(viewport.width<=600){
+    const card=(await item.locator("xpath=ancestor::article").boundingBox())!;
+    expect(Math.abs(bounds.x-card.x-12)).toBeLessThanOrEqual(1);
+    expect(Math.abs(card.x+card.width-bounds.x-bounds.width-12)).toBeLessThanOrEqual(1);
+   }
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  });
