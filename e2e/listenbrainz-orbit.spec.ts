@@ -1,0 +1,32 @@
+import {test,expect} from "@playwright/test";
+test("Orbit reads current and last ListenBrainz tracks without credentials",async({page})=>{
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/schedule",r=>r.fulfill({json:[]}));
+ await page.route("**/api/ask?*",r=>r.fulfill({json:{accepting:false}}));
+ const base="https://api.listenbrainz.org/1/user/vonpeco/";
+ let active=true,empty=false,fail=false;
+ const track={track_metadata:{track_name:"Example song",artist_name:"Example artist",additional_info:{music_service:"music.youtube.com",origin_url:"https://music.youtube.com/watch?v=M7lc1UVf-VE"}}};
+ await page.route(base+"**",r=>{
+  expect(r.request().headers().authorization).toBeUndefined();
+  if(fail)return r.fulfill({status:503,body:"unavailable"});
+  const playing=r.request().url().endsWith("playing-now");
+  return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{payload:{playing_now:playing&&active,listens:empty||playing&&!active?[]:[track]}}});
+ });
+ await page.goto("/feed/");
+ const widget=page.getByLabel("Listening activity");
+ await expect(widget).toContainText("Now Listening");
+ await expect(widget).toContainText("Example song");
+ await expect(widget).toContainText("Example artist");
+ await expect(widget).toContainText("YouTube Music");
+ await expect(widget.getByRole("link",{name:/Example song/})).toHaveAttribute("href","https://music.youtube.com/watch?v=M7lc1UVf-VE");
+ active=false;await page.reload();
+ await expect(widget).toContainText("Last Listening");
+ await expect(widget).toContainText("Example song");
+ empty=true;await page.reload();
+ await expect(widget).toContainText("Todavía no hay canciones registradas.");
+ fail=true;await page.reload();
+ await expect(widget).toContainText("ListenBrainz no disponible");
+ await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Challenges",exact:true}).click();
+ await expect(widget).toHaveCount(0);
+});

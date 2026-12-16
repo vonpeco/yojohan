@@ -40,3 +40,9 @@
 }
 @media(max-width:900px){.feed-orbit{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 @media(max-width:420px){.feed-orbit{grid-template-columns:minmax(0,1fr)}}
+
+.orbit-live-track img,.orbit-music-placeholder{width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:5px}
+.orbit-music-placeholder{display:grid;place-items:center;background:#30283d;color:#b38be6}
+.orbit-live-track>div{min-width:0;flex:1}
+.orbit-live-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#b38be6;margin-left:auto}
+.orbit-listenbrainz-link{color:#b38be6;font-size:10px;text-decoration:none;align-self:flex-start}
