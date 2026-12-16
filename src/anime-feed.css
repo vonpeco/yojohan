@@ -269,3 +269,45 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .public-shell .feed-journal .feed-post-shared-youtube .feed-youtube-source{display:none}
 .public-shell .feed-journal .feed-post-shared-youtube .feed-youtube-actions:not(:has(button)){display:none}
 
+
+/* Opt-in native X preview, preserving the published light-card skin. */
+.public-shell .feed-journal.feed-native-preview .feed-post{
+ background:#1b1827;color:#eeeaf4;box-shadow:inset 0 0 0 1px #393146;color-scheme:dark;
+}
+.public-shell .feed-native-preview .feed-post .feed-post-author{border-bottom:1px solid #393146}
+.public-shell .feed-native-preview .feed-post :is(.feed-byline strong,.feed-text){color:#eeeaf4}
+.public-shell .feed-native-preview .feed-post :is(.feed-byline small,.feed-youtube-help){color:#b5adbf}
+.public-shell .feed-native-preview .feed-post :is(.feed-shared-x-label,.feed-shared-youtube-label){color:#b5adbf;border-color:#41374f}
+.public-shell .feed-native-preview .feed-post :is(.feed-anime,.feed-anime-context,.feed-anime-context span,.feed-inline-link,.feed-pinned,.feed-youtube-source,summary){color:#c6a5ee}
+.public-shell .feed-native-preview .feed-post :is(.feed-tags .feed-chip,.feed-youtube-actions .feed-chip){color:#d2b6f3;background:#2b2438;border-color:#443550}
+.public-shell .feed-native-preview .feed-post :is(.feed-public-actions .feed-action,.feed-public-actions .feed-like,.feed-post-management>.feed-action){color:#c9c0d5}
+.public-shell .feed-native-preview .feed-post .feed-public-actions .feed-like.liked{color:#c79aef}
+.public-shell .feed-native-preview .feed-post .feed-post-actions button:hover{background:#30273e;color:#eeeaf4}
+.public-shell .feed-native-preview .feed-post .feed-comments-body{border-color:#393146}
+.public-shell .feed-native-preview .feed-post :is(.feed-comments-body input:not([hidden]),.feed-comments-body textarea,textarea[aria-label="Editar texto de publicación"]){background:#15121f;color:#eeeaf4;border-color:#443550}
+.public-shell .feed-native-preview .feed-post .feed-comments-body :is(.ask-answer,.ask-publish){color:#eeeaf4}
+.public-shell .feed-native-preview .feed-post :is(.feed-media,.feed-gallery,.feed-youtube-preview,.feed-youtube iframe){border-color:#393146}
+.public-shell .feed-native-preview .feed-post .feed-x-video-viewport{background:#15121d}
+.feed-native-x{width:100%;min-width:0;box-sizing:border-box}
+.feed-native-x .react-tweet-theme{
+ --tweet-bg-color:#1b1827;
+ --tweet-bg-color-hover:#201b2e;
+ --tweet-quoted-bg-color-hover:#242033;
+ --tweet-border:1px solid #393146;
+ --tweet-font-color:#eeeaf4;
+ --tweet-font-color-secondary:#b5adbf;
+ --tweet-font-color-secondary-hover:#30273e;
+ --tweet-container-margin:0;
+ --tweet-container-max-width:100%;
+ --tweet-font-family:inherit;
+ --tweet-body-font-size:14px;
+ --tweet-body-line-height:1.45;
+ --tweet-header-font-size:13px;
+ border:0;border-radius:0;background:#1b1827;margin:0;width:100%;max-width:100%;box-sizing:border-box;
+}
+.feed-native-loading,.feed-native-fallback>a{display:block;padding:10px 12px;font-size:12px;color:#b5adbf}
+.feed-native-fallback>a{color:#c6a5ee}
+@media(min-width:980px){
+ .public-shell:has(.feed-native-preview) .public-identity{max-width:860.5px;box-sizing:border-box}
+ .public-shell:has(.feed-native-preview) .public-layout.with-orbit{max-width:860.5px;grid-template-columns:200px minmax(0,412.5px) 200px}
+}
