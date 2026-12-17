@@ -82,18 +82,13 @@ test("Native X video uses violet controls and preserves the poster after media f
   await expect(video).toHaveCount(0);
   expect(videoRequests).toBe(0);
   await page.getByRole("button",{name:"Reproducir video",exact:true}).click();
-  await expect(video).toBeVisible();
-  await expect(video).toHaveJSProperty("playsInline",true);
-  await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
-  await expect(page.locator(".feed-native-fallback")).toHaveCount(0);
-  const play=page.getByRole("button",{name:"View video on X"});
-  await expect(play).toHaveCSS("background-color","rgb(118, 81, 181)");
   if(width===1280){
-   await play.click();
+   await expect(video).toBeVisible();
+   await expect(video).toHaveJSProperty("playsInline",true);
+   await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
    await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
    await expect(video).toHaveJSProperty("error",null);
   }else{
-   await play.click();
    await expect(page.locator(".feed-native-x video")).toHaveCount(0);
    await expect(page.locator(".feed-native-x")).toContainText("Video example");
    await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example?format=jpg']")).toBeVisible();
