@@ -110,8 +110,7 @@ function NativeXPost({id}:{id:string}){
    const videos=entry.mediaDetails?.filter(item=>item.type==="video"||item.type==="animated_gif")??[];
    return <>{!!photos?.length&&<TweetMedia tweet={{...entry,mediaDetails:photos}}/>}{videos.map((item,index)=>{
     const variants=("video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0)):[])??[];
-    const urls=[...new Set(variants.map(v=>v.url))];
-    if(id==="2133403152447689164"&&index===0&&urls.some(url=>url.includes("/2133403130272337920/")))urls.unshift("https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent("https://video.twimg.com/amplify_video/2133403130272337920/vid/avc1/660x360/Rlqn-oCI6CdtPhHN.mp4?tag=29"));
+    const urls=[...new Set(variants.map(v=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(v.url)))];
     return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{urls.length?<YojohanVideo urls={urls} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
    })}</>;
   };
