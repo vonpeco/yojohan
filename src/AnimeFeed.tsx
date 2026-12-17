@@ -117,13 +117,24 @@ function NativeXPost({id}:{id:string}){
  const [officialPlayer,setOfficialPlayer]=useState(false);
  const [videoFailed,setVideoFailed]=useState(false);
  const [playRequested,setPlayRequested]=useState(false);
+ const nativeRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!playRequested||videoFailed||officialPlayer)return;
+  const root=nativeRef.current;
+  if(!root)return;
+  const play=()=>{const button=root.querySelector<HTMLButtonElement>('button[aria-label="View video on X"]');if(button){button.click();return true;}return false;};
+  if(play())return;
+  const observer=new MutationObserver(()=>{if(play())observer.disconnect();});
+  observer.observe(root,{childList:true,subtree:true});
+  return()=>observer.disconnect();
+ },[playRequested,videoFailed,officialPlayer]);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
  if(officialPlayer)return <XPreviewFallback id={id} initialOpen/>;
  if(data&&!error){
   const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
   const posterOnly=(media:typeof data.mediaDetails)=>media?.map(item=>item.type==="photo"?item:{...item,type:"photo" as const});
   const shownTweet=(!playRequested||videoFailed)?{...data,mediaDetails:posterOnly(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:posterOnly(data.quoted_tweet.mediaDetails)}:undefined}:data;
-  return <div className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
+  return <div ref={nativeRef} className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
    if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setVideoFailed(true);
   }}><EmbeddedTweet tweet={shownTweet}/>{videoMedia&&<div className="feed-native-video-actions">
    {!playRequested&&!videoFailed&&<button type="button" className="feed-chip" onClick={()=>setPlayRequested(true)}>Reproducir video</button>}
