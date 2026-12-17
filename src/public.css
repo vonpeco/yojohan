@@ -313,7 +313,9 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 .public-shell .public-section-content>.schedule-panel{margin:0}
 .public-shell .public-section-heading{padding-inline:0}
 @media(min-width:901px){
- .public-shell .public-section-content>.feed-timeline.feed-journal{max-width:var(--feed-timeline-max);margin-inline:0}
+ .public-shell .public-section-content>.feed-timeline.feed-journal,
+ .public-shell .public-section-content>.feed-shell{margin:0;width:90%}
+ .public-shell .public-section-content>.feed-timeline.feed-journal{max-width:var(--feed-timeline-max);margin-inline:27px}
 }
 @media(max-width:900px){
  .public-shell .public-section-content>.feed-timeline.feed-journal,
