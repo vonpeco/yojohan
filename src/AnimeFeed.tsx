@@ -88,7 +88,7 @@ function YojohanVideo({url,poster,id,gif}:{url:string;poster:string;id:string;gi
   const timer=window.setTimeout(()=>{if(!video.current||video.current.currentTime===0)setStatus("error");},8000);
   return()=>clearTimeout(timer);
  },[status]);
- if(status==="playing")return <video ref={video} src={url} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={()=>setStatus("error")} style={{width:"100%",display:"block",borderRadius:12}}/>;
+ if(status==="playing")return <video ref={video} src={url} crossOrigin={url.startsWith("https://yojohan-video.madcapsoru.workers.dev/")?"anonymous":undefined} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={()=>setStatus("error")} style={{width:"100%",display:"block",borderRadius:12}}/>;
  return <div style={{position:"relative",overflow:"hidden",borderRadius:12}}>
   <img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",display:"block"}}/>
   <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:status==="error"?"rgba(15,11,26,.55)":"transparent"}}>
@@ -107,7 +107,7 @@ function NativeXPost({id}:{id:string}){
    const videos=entry.mediaDetails?.filter(item=>item.type==="video"||item.type==="animated_gif")??[];
    return <>{!!photos?.length&&<TweetMedia tweet={{...entry,mediaDetails:photos}}/>}{videos.map((item,index)=>{
     const variant="video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0))[0]:undefined;
-    return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{variant?<YojohanVideo url={id==="2133403152447689164"&&index===0&&variant.url.includes("/2133403130272337920/")?"https://yojohan-video.madcapsoru.workers.dev/api/video":variant.url} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
+    return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{variant?<YojohanVideo url={id==="2133403152447689164"&&index===0&&variant.url.includes("/2133403130272337920/")?"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(variant.url):variant.url} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
    })}</>;
   };
   const quote=tweet.quoted_tweet;
