@@ -76,10 +76,10 @@ test("Native X video uses violet controls and preserves the poster after media f
   await page.setViewportSize({width,height:850});
   await page.goto("/feed/");
   const video=page.locator(".feed-native-x video");
-  await expect(page.getByRole("button",{name:"▶ Reproducir video",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Reproducir video",exact:true})).toBeVisible();
   await expect(video).toHaveCount(0);
   expect(videoRequests).toBe(0);
-  await page.getByRole("button",{name:"▶ Reproducir video",exact:true}).click();
+  await page.getByRole("button",{name:"Reproducir video",exact:true}).click();
   if(width===1280){
    await expect(video).toBeVisible();
    await expect(video).toHaveJSProperty("playsInline",true);
