@@ -19,7 +19,7 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
   const tweet={__typename:"Tweet",id_str:"1234567890",text:"Native X post",display_text_range:[0,13],created_at:"2025-01-01T00:00:00Z",lang:"en",user,entities:{hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]},favorite_count:1,conversation_count:0,reply_count:0,retweet_count:0};
   await page.route("https://react-tweet.vercel.app/api/tweet/**",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:tweet}}));
   await page.goto(classic?"/feed/?feedStyle=classic":"/feed/");
-  const x=page.locator(classic?".feed-x-video-viewport":".feed-native-x");
+  const x=page.locator(".feed-native-x");
   await expect(x).toBeVisible();
   const cap=(await x.boundingBox())!.width;
   const cardBounds=(await x.locator("xpath=ancestor::article").boundingBox())!;

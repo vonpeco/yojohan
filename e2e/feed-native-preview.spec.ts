@@ -21,8 +21,9 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>{requests++;return unavailable?r.fulfill({status:503,json:{error:"unavailable"}}):r.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:tweet}})});
  await page.goto("/feed/?feedStyle=classic");
  await expect(page.locator(".feed-post-shared-x")).toHaveCSS("background-color","rgb(255, 255, 255)");
- await expect(page.locator(".feed-x-video-frame")).toHaveAttribute("src",/[?&]theme=light/);
- expect(requests).toBe(0);
+ await expect(page.locator(".feed-native-x")).toContainText("Native X post");
+ await expect(page.locator(".feed-x-video-frame")).toHaveCount(0);
+ expect(requests).toBeGreaterThan(0);
  await page.goto("/feed/");
  const native=page.locator(".feed-native-x");
  await expect(native).toContainText("Native X post");
@@ -49,9 +50,6 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await expect(page.locator(".feed-native-fallback")).toBeVisible({timeout:12000});
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
- await page.locator(".feed-native-fallback").getByRole("button",{name:"Usar reproductor de X"}).click();
- await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
- await page.locator(".feed-native-fallback").getByRole("button",{name:"Cerrar reproductor"}).click();
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
 });
 
@@ -92,14 +90,11 @@ test("Native X video uses violet controls and preserves the poster after media f
    await expect(page.locator(".feed-native-x video")).toHaveCount(0);
    await expect(page.locator(".feed-native-x")).toContainText("Video example");
    await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example']")).toBeVisible();
-   await expect(page.getByRole("link",{name:"Ver video en X ↗",exact:true})).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+   await expect(page.getByRole("link",{name:"Ver en X ↗",exact:true})).toHaveAttribute("href","https://x.com/i/web/status/"+id);
    await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
   }
-  if(width===390){
-  await page.getByRole("button",{name:"Usar reproductor de X"}).click();
-  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
-  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
-  }
+  await expect(page.locator(".feed-x-card iframe")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Usar reproductor de X"})).toHaveCount(0);
   await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
  }
 });
