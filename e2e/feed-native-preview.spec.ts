@@ -48,7 +48,11 @@ test("Native dark Feed is the default and handles X API failure without losing p
  unavailable=true;await page.reload();
  await expect(page.locator(".feed-native-fallback")).toBeVisible({timeout:12000});
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
+ await page.locator(".feed-native-fallback").getByRole("button",{name:"Usar reproductor de X"}).click();
  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
+ await page.locator(".feed-native-fallback").getByRole("button",{name:"Cerrar reproductor"}).click();
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
 });
 
 test("Native X video uses violet controls and preserves the poster after media failure",async({page})=>{
@@ -61,28 +65,30 @@ test("Native X video uses violet controls and preserves the poster after media f
  await page.route("https://platform.twitter.com/**",r=>r.fulfill({contentType:"text/html",body:"<title>Official player</title>"}));
  await page.route("https://pbs.twimg.com/media/example*",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="purple"/></svg>'}));
  let blocked=false;
+ let videoRequests=0;
  const clip=Buffer.from("AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAQhbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAA0x0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAIAAABAAAAAALEbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAUABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACb21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAi9zdGJsAAAAv3N0c2QAAAAAAAAAAQAAAK9hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANWF2Y0MBZAAK/+EAGGdkAAqs2UQmwEQAAAMABAAAAwBQPEiWWAEABmjr48siwP34+AAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAPrAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAFAAABAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAAKhjdHRzAAAAAAAAABMAAAABAAAIAAAAAAEAABQAAAAAAQAACAAAAAABAAAAAAAAAAEAAAQAAAAAAQAAFAAAAAABAAAIAAAAAAEAAAAAAAAAAQAABAAAAAABAAAUAAAAAAEAAAgAAAAAAQAAAAAAAAABAAAEAAAAAAEAABQAAAAAAQAACAAAAAABAAAAAAAAAAEAAAQAAAAAAQAAEAAAAAACAAAEAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAFAAAAAEAAABkc3RzegAAAAAAAAAAAAAAFAAAAt0AAAAOAAAADAAAAAwAAAAMAAAAFAAAAA4AAAAMAAAADAAAABQAAAAOAAAADAAAAAwAAAAUAAAADgAAAAwAAAAMAAAAFAAAAA4AAAAMAAAAFHN0Y28AAAAAAAAAAQAABFEAAABhdWR0YQAAAFltZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYxLjcuMTAzAAAACGZyZWUAAAPzbWRhdAAAAq4GBf//qtxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDggMzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMTMgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0yIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0xMCBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAACdliIQAEf/+5+P8Cmx5EcS+BZAGNqbXcqLo1x7YozakvH3bhD2xGf0AAAAKQZokbEEf/rUr7wAAAAhBnkJ4h38FvQAAAAgBnmF0Q38HfAAAAAgBnmNqQ38HfQAAABBBmmhJqEFomUwII//+tSvvAAAACkGehkURLDv/Bb0AAAAIAZ6ldEN/B30AAAAIAZ6nakN/B3wAAAAQQZqsSahBbJlMCCH//qpX3gAAAApBnspFFSw7/wW9AAAACAGe6XRDfwd8AAAACAGe62pDfwd8AAAAEEGa8EmoQWyZTAh///6pnTUAAAAKQZ8ORRUsO/8FvQAAAAgBny10Q38HfQAAAAgBny9qQ38HfAAAABBBmzNJqEFsmUwIb//+p4+IAAAACkGfUUUVLDf/B30AAAAIAZ9yakN/B3w=","base64");
  await page.route("https://video.twimg.com/**",r=>{
+  videoRequests++;
   if(blocked)return r.fulfill({status:403,body:"Forbidden"});
   return r.fulfill({status:206,contentType:"video/mp4",headers:{"content-range":"bytes 0-"+(clip.length-1)+"/"+clip.length,"accept-ranges":"bytes"},body:clip});
  });
  for(const width of [1280,390]){
   blocked=width===390;
+  videoRequests=0;
   await page.setViewportSize({width,height:850});
   await page.goto("/feed/");
   const video=page.locator(".feed-native-x video");
-  await expect(video).toBeVisible();
-  await expect(video).toHaveJSProperty("playsInline",true);
-  await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
-  await expect(page.locator(".feed-native-fallback")).toHaveCount(0);
-  const play=page.getByRole("button",{name:"View video on X"});
-  await expect(play).toHaveCSS("background-color","rgb(118, 81, 181)");
+  await expect(page.getByRole("button",{name:"Reproducir video",exact:true})).toBeVisible();
+  await expect(video).toHaveCount(0);
+  expect(videoRequests).toBe(0);
+  await page.getByRole("button",{name:"Reproducir video",exact:true}).click();
   if(width===1280){
-   await play.click();
+   await expect(video).toBeVisible();
+   await expect(video).toHaveJSProperty("playsInline",true);
+   await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
    await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
    await expect(video).toHaveJSProperty("error",null);
   }else{
-   await play.click();
    await expect(page.locator(".feed-native-x video")).toHaveCount(0);
    await expect(page.locator(".feed-native-x")).toContainText("Video example");
    await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example?format=jpg']")).toBeVisible();

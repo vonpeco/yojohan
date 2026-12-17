@@ -102,8 +102,9 @@ function XVideoFrame({id,dark=false}: {id:string;dark?:boolean}) {
  </div>;
 }
 
-function XPreviewFallback({id}:{id:string}){
- return <div className="feed-native-fallback"><a href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Abrir publicación en X ↗</a><XVideoFrame id={id} dark/></div>;
+function XPreviewFallback({id,initialOpen=false}:{id:string;initialOpen?:boolean}){
+ const [open,setOpen]=useState(initialOpen);
+ return <div className="feed-native-fallback"><a href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Abrir publicación en X ↗</a><button type="button" className="feed-chip" onClick={()=>setOpen(value=>!value)}>{open?"Cerrar reproductor":"Usar reproductor de X"}</button>{open&&<XVideoFrame id={id} dark/>}</div>;
 }
 class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:boolean}>{
  state={failed:false};
@@ -115,15 +116,28 @@ function NativeXPost({id}:{id:string}){
  const [timedOut,setTimedOut]=useState(false);
  const [officialPlayer,setOfficialPlayer]=useState(false);
  const [videoFailed,setVideoFailed]=useState(false);
+ const [playRequested,setPlayRequested]=useState(false);
+ const nativeRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!playRequested||videoFailed||officialPlayer)return;
+  const root=nativeRef.current;
+  if(!root)return;
+  const play=()=>{const button=root.querySelector<HTMLButtonElement>('button[aria-label="View video on X"]');if(button){button.click();return true;}return false;};
+  if(play())return;
+  const observer=new MutationObserver(()=>{if(play())observer.disconnect();});
+  observer.observe(root,{childList:true,subtree:true});
+  return()=>observer.disconnect();
+ },[playRequested,videoFailed,officialPlayer]);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
- if(officialPlayer)return <XPreviewFallback id={id}/>;
+ if(officialPlayer)return <XPreviewFallback id={id} initialOpen/>;
  if(data&&!error){
   const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
   const posterOnly=(media:typeof data.mediaDetails)=>media?.map(item=>item.type==="photo"?item:{...item,type:"photo" as const});
-  const shownTweet=videoFailed?{...data,mediaDetails:posterOnly(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:posterOnly(data.quoted_tweet.mediaDetails)}:undefined}:data;
-  return <div className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
+  const shownTweet=(!playRequested||videoFailed)?{...data,mediaDetails:posterOnly(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:posterOnly(data.quoted_tweet.mediaDetails)}:undefined}:data;
+  return <div ref={nativeRef} className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
    if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setVideoFailed(true);
   }}><EmbeddedTweet tweet={shownTweet}/>{videoMedia&&<div className="feed-native-video-actions">
+   {!playRequested&&!videoFailed&&<button type="button" className="feed-chip" onClick={()=>setPlayRequested(true)}>Reproducir video</button>}
    {videoFailed&&<><small role="status">Este video no se puede reproducir directamente.</small><a className="feed-native-video-link" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver video en X ↗</a></>}
    <button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button>
   </div>}</div>;

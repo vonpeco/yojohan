@@ -141,7 +141,10 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
  const content=page.locator(".public-section-content");
  await expect(rail).toBeVisible();
  await expect(page.locator("article.feed-post")).toHaveCount(24);
- await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(12);
+ await expect(page.locator(".feed-native-fallback")).toHaveCount(12);
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
+ await page.locator(".feed-native-fallback").first().getByRole("button",{name:"Usar reproductor de X"}).click();
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(1);
  await expect(rail).toHaveCSS("position","sticky");
  await page.evaluate(()=>window.scrollTo(0,400));
  await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
