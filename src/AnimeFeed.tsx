@@ -80,15 +80,18 @@ class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:
  static getDerivedStateFromError(){return {failed:true};}
  render(){return this.state.failed?<XPreviewFallback id={this.props.id}/>:this.props.children;}
 }
-function YojohanVideo({url,poster,id,gif}:{url:string;poster:string;id:string;gif:boolean}){
+function YojohanVideo({urls,poster,id,gif}:{urls:string[];poster:string;id:string;gif:boolean}){
+ const [source,setSource]=useState(0);
+ const url=urls[source];
+ const nextSource=()=>{if(source+1<urls.length)setSource(source+1);else setStatus("error");};
  const [status,setStatus]=useState<"idle"|"playing"|"error">("idle");
  const video=useRef<HTMLVideoElement>(null);
  useEffect(()=>{
   if(status!=="playing")return;
-  const timer=window.setTimeout(()=>{if(!video.current||video.current.currentTime===0)setStatus("error");},8000);
+  const timer=window.setTimeout(()=>{if(!video.current||video.current.readyState<2)nextSource();},8000);
   return()=>clearTimeout(timer);
- },[status]);
- if(status==="playing")return <video ref={video} src={url} crossOrigin={url.startsWith("https://yojohan-video.madcapsoru.workers.dev/")?"anonymous":undefined} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={()=>setStatus("error")} style={{width:"100%",display:"block",borderRadius:12}}/>;
+ },[status,source]);
+ if(status==="playing")return <video key={url} ref={video} src={url} crossOrigin={url.startsWith("https://yojohan-video.madcapsoru.workers.dev/")?"anonymous":undefined} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={nextSource} style={{width:"100%",display:"block",borderRadius:12}}/>;
  return <div style={{position:"relative",overflow:"hidden",borderRadius:12}}>
   <img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",display:"block"}}/>
   <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:status==="error"?"rgba(15,11,26,.55)":"transparent"}}>
@@ -106,8 +109,10 @@ function NativeXPost({id}:{id:string}){
    const photos=entry.mediaDetails?.filter(item=>item.type==="photo");
    const videos=entry.mediaDetails?.filter(item=>item.type==="video"||item.type==="animated_gif")??[];
    return <>{!!photos?.length&&<TweetMedia tweet={{...entry,mediaDetails:photos}}/>}{videos.map((item,index)=>{
-    const variant="video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0))[0]:undefined;
-    return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{variant?<YojohanVideo url={"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(variant.url)} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
+    const variants=("video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0)):[])??[];
+    const urls=[...new Set(variants.map(v=>v.url))];
+    if(id==="2133403152447689164"&&index===0&&urls.some(url=>url.includes("/2133403130272337920/")))urls.unshift("https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent("https://video.twimg.com/amplify_video/2133403130272337920/vid/avc1/660x360/Rlqn-oCI6CdtPhHN.mp4?tag=29"));
+    return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{urls.length?<YojohanVideo urls={urls} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
    })}</>;
   };
   const quote=tweet.quoted_tweet;
