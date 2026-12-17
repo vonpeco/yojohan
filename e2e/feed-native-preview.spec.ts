@@ -48,7 +48,11 @@ test("Native dark Feed is the default and handles X API failure without losing p
  unavailable=true;await page.reload();
  await expect(page.locator(".feed-native-fallback")).toBeVisible({timeout:12000});
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
+ await page.locator(".feed-native-fallback").getByRole("button",{name:"Usar reproductor de X"}).click();
  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
+ await page.locator(".feed-native-fallback").getByRole("button",{name:"Cerrar reproductor"}).click();
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
 });
 
 test("Native X video uses violet controls and preserves the poster after media failure",async({page})=>{
