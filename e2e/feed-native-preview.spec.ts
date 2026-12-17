@@ -51,7 +51,7 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
 });
 
-test("Native X video selects MP4 and recovers with official dark player when media fails",async({page})=>{
+test("Native X video uses violet controls and preserves the poster after media failure",async({page})=>{
  const id="1234567890123456789";
  const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
  const tweet={__typename:"Tweet",id_str:id,text:"Video example",display_text_range:[0,13],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities:{hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]},favorite_count:2,conversation_count:0,mediaDetails:[{type:"video",media_url_https:"https://pbs.twimg.com/media/example.jpg",original_info:{width:640,height:360,focus_rects:[]},video_info:{aspect_ratio:[16,9],variants:[{content_type:"application/x-mpegURL",url:"https://video.twimg.com/example.m3u8"},{content_type:"video/mp4",bitrate:256000,url:"https://video.twimg.com/example.mp4"}]}}]};
@@ -68,8 +68,17 @@ test("Native X video selects MP4 and recovers with official dark player when med
   await expect(video).toHaveJSProperty("playsInline",true);
   await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
   await expect(page.locator(".feed-native-fallback")).toHaveCount(0);
-  if(width===1280)await page.getByRole("button",{name:"Usar reproductor de X"}).click();
-  else await page.getByRole("button",{name:"View video on X"}).click();
+  const play=page.getByRole("button",{name:"View video on X"});
+  await expect(play).toHaveCSS("background-color","rgb(118, 81, 181)");
+  if(width===390){
+   await play.click();
+   await expect(page.locator(".feed-native-x video")).toHaveCount(0);
+   await expect(page.locator(".feed-native-x")).toContainText("Video example");
+   await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example.jpg']")).toBeVisible();
+   await expect(page.getByRole("link",{name:"Ver video en X ↗",exact:true})).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+   await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
+  }
+  await page.getByRole("button",{name:"Usar reproductor de X"}).click();
   await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
   await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
   await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
