@@ -106,7 +106,7 @@ function NativeXPost({id}:{id:string}){
   const shownTweet={...data,mediaDetails:photos(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:photos(data.quoted_tweet.mediaDetails)}:undefined};
   return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={shownTweet}/>{media.map((item,index)=>{
    const variant="video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0))[0]:undefined;
-   return variant?<YojohanVideo key={index} url={variant.url} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback key={index} id={id}/>;
+   return variant?<YojohanVideo key={index} url={id==="2133403152447689164"&&index===0&&variant.url.includes("/2133403130272337920/")?"https://yojohan-video.madcapsoru.workers.dev/api/video":variant.url} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback key={index} id={id}/>;
   })}</div>;
  }
  if(error||timedOut||!isLoading)return <XPreviewFallback id={id}/>;
