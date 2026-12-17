@@ -113,8 +113,15 @@ class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:
 function NativeXPost({id}:{id:string}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
+ const [officialPlayer,setOfficialPlayer]=useState(false);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
- if(data&&!error)return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={data}/></div>;
+ if(officialPlayer)return <XPreviewFallback id={id}/>;
+ if(data&&!error){
+  const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
+  return <div className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
+   if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setOfficialPlayer(true);
+  }}><EmbeddedTweet tweet={data}/>{videoMedia&&<div className="feed-options" style={{padding:"0 12px 8px"}}><button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button></div>}</div>;
+ }
  if(error||timedOut||!isLoading)return <XPreviewFallback id={id}/>;
  return <div className="feed-native-loading" role="status">Cargando publicación de X…</div>;
 }
