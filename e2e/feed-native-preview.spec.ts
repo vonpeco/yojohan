@@ -50,3 +50,28 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
 });
+
+test("Native X video selects MP4 and recovers with official dark player when media fails",async({page})=>{
+ const id="1234567890123456789";
+ const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
+ const tweet={__typename:"Tweet",id_str:id,text:"Video example",display_text_range:[0,13],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities:{hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]},favorite_count:2,conversation_count:0,mediaDetails:[{type:"video",media_url_https:"https://pbs.twimg.com/media/example.jpg",original_info:{width:640,height:360,focus_rects:[]},video_info:{aspect_ratio:[16,9],variants:[{content_type:"application/x-mpegURL",url:"https://video.twimg.com/example.m3u8"},{content_type:"video/mp4",bitrate:256000,url:"https://video.twimg.com/example.mp4"}]}}]};
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"video",text:"https://x.com/example/status/"+id,createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false}]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:tweet}}));
+ await page.route("https://platform.twitter.com/**",r=>r.fulfill({contentType:"text/html",body:"<title>Official player</title>"}));
+ await page.route("https://video.twimg.com/**",r=>r.fulfill({status:403,body:"Forbidden"}));
+ for(const width of [1280,390]){
+  await page.setViewportSize({width,height:850});
+  await page.goto("/feed/");
+  const video=page.locator(".feed-native-x video");
+  await expect(video).toBeVisible();
+  await expect(video).toHaveJSProperty("playsInline",true);
+  await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
+  await expect(page.locator(".feed-native-fallback")).toHaveCount(0);
+  if(width===1280)await page.getByRole("button",{name:"Usar reproductor de X"}).click();
+  else await page.getByRole("button",{name:"View video on X"}).click();
+  await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
+  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+  await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
+ }
+});
