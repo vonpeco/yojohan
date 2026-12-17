@@ -14,7 +14,9 @@ export default async function proxy(request:Request){
    if(response.status===204)return result("connected",204);
    if(response.status===403){
     const stage=await checkVercel("Bearer "+token);
-    return result(stage==="verified"?"worker-identity-rejected":"local-"+stage);
+    const remote=response.headers.get("X-Visitors-Worker-Check");
+    const categories=["malformed","header","issuer","audience","scope","time-claims","time-window","keys-unavailable","key-mismatch","signature","verification-error"];
+    return result(stage==="verified"?(remote&&categories.includes(remote)?"worker-"+remote:"worker-identity-rejected"):"local-"+stage);
    }
    return result("worker-unavailable");
   }catch{return result("connection-failed");}
