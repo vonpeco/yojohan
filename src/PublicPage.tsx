@@ -25,7 +25,7 @@ import AskPeco from "./AskPeco";
 import Schedule from "./Schedule";
 import AnimeFeed, { FeedTimeline, type FeedPost } from "./AnimeFeed";
 import {projectComposerDrafts} from "../account-sync/destination/original-feed.mjs";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./public.css";
 import MalStatistics from "./MalBanner";
 import AnimeHistory from "./AnimeHistory";
@@ -231,6 +231,8 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
   const [mobileQuery,setMobileQuery]=useState("");
   const [postId,setPostId]=useState(()=>new URLSearchParams(window.location.search).get("post")||"");
   const [section,setSection]=useState<PublicSection>(()=>sectionFromLocation(window.location.pathname,import.meta.env.BASE_URL,window.location.search));
+  const previousSection=useRef(section);
+  useLayoutEffect(()=>{if(previousSection.current===section)return;previousSection.current=section;window.scrollTo({top:0,left:0,behavior:"instant"});},[section]);
   useEffect(()=>{const onPop=()=>{setSection(sectionFromLocation(window.location.pathname,import.meta.env.BASE_URL,window.location.search));setPostId(new URLSearchParams(window.location.search).get("post")||"");};window.addEventListener("popstate",onPop);return()=>window.removeEventListener("popstate",onPop);},[]);
   function navigateSection(id:PublicSection){const u=new URL(window.location.href);u.pathname=sectionAddress(import.meta.env.BASE_URL,slug,id);if(slug!=="vonpeco-challenges")u.searchParams.set("section",sectionPaths[id]);else u.searchParams.delete("section");if(id!=="feed"){u.searchParams.delete("post");setPostId("");}if(id!=="stacks"){u.searchParams.delete("stack");u.searchParams.delete("stacks");}if(u.href!==window.location.href)window.history.pushState(null,"",u);setSection(id);setMobileQuery("");setMobilePanel(null);}
   const [feedManageBusy,setFeedManageBusy]=useState(false),[feedManageNotice,setFeedManageNotice]=useState(""),[feedManageEnabled,setFeedManageEnabled]=useState(false);
