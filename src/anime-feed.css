@@ -291,8 +291,8 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-native-x{width:100%;min-width:0;box-sizing:border-box}
 .feed-native-x .react-tweet-theme{
  --tweet-bg-color:#1b1827;
- --tweet-bg-color-hover:#201b2e;
- --tweet-quoted-bg-color-hover:#242033;
+ --tweet-bg-color-hover:#1b1827;
+ --tweet-quoted-bg-color-hover:#1b1827;
  --tweet-border:1px solid #393146;
  --tweet-font-color:#eeeaf4;
  --tweet-font-color-secondary:#b5adbf;
