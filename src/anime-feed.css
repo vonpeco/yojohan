@@ -308,6 +308,11 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-native-loading,.feed-native-fallback>a{display:block;padding:10px 12px;font-size:12px;color:#b5adbf}
 .feed-native-fallback>a{color:#c6a5ee}
 @media(min-width:980px){
- .public-shell .public-section-content>.feed-timeline.feed-native-preview{--feed-content-max:100%;max-width:100%}
+ .public-shell .public-section-content>.feed-timeline.feed-native-preview{--feed-content-max:100%;max-width:var(--feed-timeline-max)}
  .public-shell .feed-native-preview .feed-post-content .feed-x-card{width:100%}
+}
+
+/* Desktop inset, scoped to the public content rail. */
+@media(min-width:901px){
+ .public-shell .public-section-content>.feed-timeline.feed-journal{width:90%;margin:0 27px;max-width:var(--feed-timeline-max)}
 }

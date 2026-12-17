@@ -183,9 +183,10 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
   expect(right!.y).toBeCloseTo(sidebar!.y,0);
   expect(right!.x).toBeGreaterThanOrEqual(content!.x+content!.width);
   const card=(await page.locator("article.feed-post").boundingBox())!;
-  expect(Math.abs(right!.x-card.x-card.width-24)).toBeLessThanOrEqual(1);
-  expect(Math.abs(card.x-sidebar!.x-sidebar!.width-24)).toBeLessThanOrEqual(1);
-  expect(card.width).toBeCloseTo(content!.width,0);
+  expect(card.x-content!.x).toBeCloseTo(27,0);
+  expect(card.width).toBeCloseTo(content!.width*.9,0);
+  expect(card.x+card.width).toBeLessThanOrEqual(right!.x);
+  expect(card.x-sidebar!.x-sidebar!.width).toBeCloseTo(51,0);
   expect(right!.width).toBeCloseTo(200,0);
   expect(header!.width).toBeCloseTo(sidebar!.width+content!.width+right!.width+48,0);
 
