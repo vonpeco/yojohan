@@ -77,14 +77,14 @@ test("only the feed owner can compose and publish from the mobile public page", 
   expect(posted).toBe(1);
 });
 
-test("X posts use the direct light player without redundant source links", async ({page}) => {
+test("Classic X posts use the direct light player without redundant source links", async ({page}) => {
   const id = "1234567890123456789";
   await page.route("**/api/publication?*", route => route.fulfill({json:{publication:{
     challenges:[],
     feedPosts:[{id:"test-x",animeTitle:"Kidou Senshi Victory Gundam",episode:28,text:"https://x.com/example/status/" + id,createdAt:"2026-12-06T00:00:00Z",spoiler:false,pinned:true}],
   }}}));
   await page.route("https://platform.twitter.com/embed/Tweet.html?*", route => route.fulfill({contentType:"text/html",body:`<body style="margin:0;height:760px">X player<script>parent.postMessage({"twttr.embed":{method:"twttr.private.resize",params:[{height:760}]}},"*");</script></body>`}));
-  await page.goto("/share/vonpeco-challenges");
+  await page.goto("/share/vonpeco-challenges?feedStyle=classic");
   await expect(page.locator('iframe[title="Reproductor de X"]')).toHaveAttribute("src", new RegExp("id=" + id));
   await expect(page.getByRole("button", {name:"View video on X"})).toHaveCount(0);
   await expect(page.locator(".feed-post-author time")).toHaveAttribute("datetime","2026-12-06T00:00:00Z");
@@ -185,15 +185,22 @@ test("Orbit fits inside the same Feed canvas at desktop and laptop widths",async
   const card=(await page.locator("article.feed-post").boundingBox())!;
   expect(Math.abs(right!.x-card.x-card.width-24)).toBeLessThanOrEqual(1);
   expect(Math.abs(card.x-sidebar!.x-sidebar!.width-24)).toBeLessThanOrEqual(1);
-  expect(card.width).toBeLessThanOrEqual(413);
+  expect(card.width).toBeCloseTo(content!.width,0);
   expect(right!.width).toBeCloseTo(200,0);
-  expect(header!.width).toBeLessThanOrEqual(862);
+  expect(header!.width).toBeCloseTo(sidebar!.width+content!.width+right!.width+48,0);
 
   await expect(orbit).toHaveCSS("position","static");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }
+ const feedHeader=(await page.locator(".public-identity").boundingBox())!;
+ const feedSidebar=(await page.locator(".public-sidebar").boundingBox())!;
  await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Challenges",exact:true}).click();
  await expect(orbit).toHaveCount(0);
+ const otherHeader=(await page.locator(".public-identity").boundingBox())!;
+ const otherSidebar=(await page.locator(".public-sidebar").boundingBox())!;
+ expect(otherHeader.x).toBeCloseTo(feedHeader.x,0);
+ expect(otherHeader.width).toBeCloseTo(feedHeader.width,0);
+ expect(otherSidebar.x).toBeCloseTo(feedSidebar.x,0);
  await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Feed",exact:true}).click();
  await page.setViewportSize({width:390,height:844});
  await expect(orbit).toBeVisible();
@@ -239,7 +246,7 @@ test("Mobile header retains the logo and opens real search, activity and profile
  await expect(header.locator(".brand-tagline")).toBeVisible();
 });
 
-test("All Feed posts share integrated white cards and source-specific content on mobile and desktop",async({page})=>{
+test("Classic Feed posts share integrated white cards and source-specific content on mobile and desktop",async({page})=>{
  const feedPosts=[
   {id:"shared-x",text:"https://x.com/example/status/1234567890123456789",tags:["X"],createdAt:"2026-12-15T00:00:00Z",spoiler:false,visibility:"public"},
   {id:"original",text:"Una publicación original",tags:["Gundam"],media:{kind:"image",url:"https://example.com/cover.png"},createdAt:"2026-12-14T00:00:00Z",spoiler:false,visibility:"public"},
@@ -251,7 +258,7 @@ test("All Feed posts share integrated white cards and source-specific content on
  await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
  await page.route("https://platform.twitter.com/embed/Tweet.html?*",r=>r.fulfill({contentType:"text/html",body:"<body>X post</body>"}));
  await page.setViewportSize({width:390,height:844});
- await page.goto("/feed/");
+ await page.goto("/feed/?feedStyle=classic");
  const card=page.locator(".feed-post-shared-x");
  const original=page.locator(".feed-post").filter({hasText:"Una publicación original"});
  await expect(card).toHaveCount(1);
