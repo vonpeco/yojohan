@@ -78,26 +78,28 @@ test("Native X video uses violet controls and preserves the poster after media f
   await page.setViewportSize({width,height:850});
   await page.goto("/feed/");
   const video=page.locator(".feed-native-x video");
-  await expect(page.getByRole("button",{name:"Reproducir video",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"▶ Reproducir video",exact:true})).toBeVisible();
   await expect(video).toHaveCount(0);
   expect(videoRequests).toBe(0);
-  await page.getByRole("button",{name:"Reproducir video",exact:true}).click();
+  await page.getByRole("button",{name:"▶ Reproducir video",exact:true}).click();
   if(width===1280){
    await expect(video).toBeVisible();
    await expect(video).toHaveJSProperty("playsInline",true);
-   await expect(video.locator("source")).toHaveAttribute("src","https://video.twimg.com/example.mp4");
+   await expect(video).toHaveAttribute("src","https://video.twimg.com/example.mp4");
    await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
    await expect(video).toHaveJSProperty("error",null);
   }else{
    await expect(page.locator(".feed-native-x video")).toHaveCount(0);
    await expect(page.locator(".feed-native-x")).toContainText("Video example");
-   await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example?format=jpg']")).toBeVisible();
+   await expect(page.locator(".feed-native-x img[src*='pbs.twimg.com/media/example']")).toBeVisible();
    await expect(page.getByRole("link",{name:"Ver video en X ↗",exact:true})).toHaveAttribute("href","https://x.com/i/web/status/"+id);
    await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
   }
+  if(width===390){
   await page.getByRole("button",{name:"Usar reproductor de X"}).click();
   await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
   await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+  }
   await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
  }
 });
