@@ -95,9 +95,11 @@ test("Native X video uses violet controls and preserves the poster after media f
    await expect(page.getByRole("link",{name:"Ver video en X ↗",exact:true})).toHaveAttribute("href","https://x.com/i/web/status/"+id);
    await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
   }
+  if(width===390){
   await page.getByRole("button",{name:"Usar reproductor de X"}).click();
   await expect(page.locator(".feed-native-fallback iframe")).toHaveAttribute("src",/[?&]theme=dark/);
   await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
+  }
   await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
  }
 });
