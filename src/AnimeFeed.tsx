@@ -102,8 +102,9 @@ function XVideoFrame({id,dark=false}: {id:string;dark?:boolean}) {
  </div>;
 }
 
-function XPreviewFallback({id}:{id:string}){
- return <div className="feed-native-fallback"><a href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Abrir publicación en X ↗</a><XVideoFrame id={id} dark/></div>;
+function XPreviewFallback({id,initialOpen=false}:{id:string;initialOpen?:boolean}){
+ const [open,setOpen]=useState(initialOpen);
+ return <div className="feed-native-fallback"><a href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Abrir publicación en X ↗</a><button type="button" className="feed-chip" onClick={()=>setOpen(value=>!value)}>{open?"Cerrar reproductor":"Usar reproductor de X"}</button>{open&&<XVideoFrame id={id} dark/>}</div>;
 }
 class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:boolean}>{
  state={failed:false};
@@ -116,7 +117,7 @@ function NativeXPost({id}:{id:string}){
  const [officialPlayer,setOfficialPlayer]=useState(false);
  const [videoFailed,setVideoFailed]=useState(false);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
- if(officialPlayer)return <XPreviewFallback id={id}/>;
+ if(officialPlayer)return <XPreviewFallback id={id} initialOpen/>;
  if(data&&!error){
   const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
   const posterOnly=(media:typeof data.mediaDetails)=>media?.map(item=>item.type==="photo"?item:{...item,type:"photo" as const});
