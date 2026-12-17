@@ -77,36 +77,34 @@ test("only the feed owner can compose and publish from the mobile public page", 
   expect(posted).toBe(1);
 });
 
-test("Classic X posts use the direct light player without redundant source links", async ({page}) => {
+test("Classic X posts use link-only fallback without official iframe", async ({page}) => {
   const id = "1234567890123456789";
   await page.route("**/api/publication?*", route => route.fulfill({json:{publication:{
     challenges:[],
     feedPosts:[{id:"test-x",animeTitle:"Kidou Senshi Victory Gundam",episode:28,text:"https://x.com/example/status/" + id,createdAt:"2026-12-06T00:00:00Z",spoiler:false,pinned:true}],
   }}}));
-  await page.route("https://platform.twitter.com/embed/Tweet.html?*", route => route.fulfill({contentType:"text/html",body:`<body style="margin:0;height:760px">X player<script>parent.postMessage({"twttr.embed":{method:"twttr.private.resize",params:[{height:760}]}},"*");</script></body>`}));
+  await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.fulfill({status:503,json:{error:"unavailable"}}));
   await page.goto("/share/vonpeco-challenges?feedStyle=classic");
-  await expect(page.locator('iframe[title="Reproductor de X"]')).toHaveAttribute("src", new RegExp("id=" + id));
+  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
   await expect(page.getByRole("button", {name:"View video on X"})).toHaveCount(0);
   await expect(page.locator(".feed-post-author time")).toHaveAttribute("datetime","2026-12-06T00:00:00Z");
   await expect(page.locator(".feed-byline .feed-pinned")).toHaveText("Publicación fijada");
   await expect(page.locator(".feed-anime-context span").first()).toHaveCSS("font-size","16px");
   await expect(page.locator(".feed-anime-context span").last()).toHaveCSS("font-size","16px");
-  const player = page.locator('iframe[title="Reproductor de X"]');
-  await expect(player).toHaveAttribute("scrolling", "no");
-  await expect(player).toHaveAttribute("src", /[?&]theme=light(?:&|$)/);
-  await expect(player).toHaveCSS("height", "762px");
+  await expect(page.locator(".feed-x-card iframe")).toHaveCount(0);
+  const player = page.locator(".feed-native-fallback");
   await expect(page.getByRole("link",{name:/Ver post en X/})).toHaveCount(0);
   await expect(page.locator(".public-feed-heading")).toHaveCSS("border-bottom-width","0px");
-  const viewport = page.locator(".feed-x-video-viewport");
+  const viewport = page.locator(".feed-x-card");
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({width, height:844});
     const byline = page.locator(".feed-post-author .feed-byline");
     await expect(byline).toHaveCSS("flex-wrap","nowrap");
     const frameBounds = (await player.boundingBox())!;
     const viewportBounds = (await viewport.boundingBox())!;
-    expect(frameBounds.width).toBeCloseTo(viewportBounds.width, 0);
+    expect(frameBounds.width).toBeLessThanOrEqual(viewportBounds.width+1);
     expect(viewportBounds.width).toBeLessThanOrEqual(413);
-    expect(frameBounds.height).toBeCloseTo(viewportBounds.height, 0);
+    expect(frameBounds.height).toBeGreaterThan(0);
     expect(viewportBounds.x + viewportBounds.width).toBeLessThanOrEqual(width);
     if(width<=600){
       const body=page.locator(".feed-timeline .feed-post-content").first();
@@ -143,8 +141,7 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
  await expect(page.locator("article.feed-post")).toHaveCount(24);
  await expect(page.locator(".feed-native-fallback")).toHaveCount(12);
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
- await page.locator(".feed-native-fallback").first().getByRole("button",{name:"Usar reproductor de X"}).click();
- await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(1);
+ await expect(page.locator(".feed-native-fallback a")).toHaveCount(12);
  await expect(rail).toHaveCSS("position","sticky");
  await page.evaluate(()=>window.scrollTo(0,400));
  await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
@@ -262,7 +259,7 @@ test("Classic Feed posts share integrated white cards and source-specific conten
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
  await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
  await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
- await page.route("https://platform.twitter.com/embed/Tweet.html?*",r=>r.fulfill({contentType:"text/html",body:"<body>X post</body>"}));
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.fulfill({status:503,json:{error:"unavailable"}}));
  await page.setViewportSize({width:390,height:844});
  await page.goto("/feed/?feedStyle=classic");
  const card=page.locator(".feed-post-shared-x");
@@ -272,7 +269,8 @@ test("Classic Feed posts share integrated white cards and source-specific conten
  await expect(card.locator(".feed-shared-x-label")).toBeVisible();
  await expect(card.getByText("Compartido desde X",{exact:true})).toBeVisible();
  await expect(card.locator(".feed-x-redundant-tag")).toBeHidden();
- await expect(card.locator("iframe")).toHaveAttribute("src",/[?&]theme=light(?:&|$)/);
+ await expect(card.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/1234567890123456789");
+  await expect(card.locator("iframe")).toHaveCount(0);
  await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
  await expect(card.getByRole("button",{name:"0 comentarios"})).toBeVisible();
  await expect(card.getByRole("button",{name:"Compartir publicación"})).toBeVisible();
@@ -306,7 +304,7 @@ test("Classic Feed posts share integrated white cards and source-specific conten
   await expect(original.locator(".feed-media")).toHaveCSS("max-width","calc(100% - 24px)");
 
   const author=(await card.locator(".feed-post-author").boundingBox())!;
-  const player=(await card.locator(".feed-x-video-viewport").boundingBox())!;
+  const player=(await card.locator(".feed-x-card").boundingBox())!;
   const actions=(await card.locator(".feed-public-actions").boundingBox())!;
   expect(author.y+author.height).toBeLessThanOrEqual(player.y+1);
   expect(player.y+player.height).toBeLessThanOrEqual(actions.y+1);
