@@ -111,41 +111,35 @@ class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:
  static getDerivedStateFromError(){return {failed:true};}
  render(){return this.state.failed?<XPreviewFallback id={this.props.id}/>:this.props.children;}
 }
+function YojohanVideo({url,poster,id,gif}:{url:string;poster:string;id:string;gif:boolean}){
+ const [status,setStatus]=useState<"idle"|"playing"|"error"|"official">("idle");
+ const video=useRef<HTMLVideoElement>(null);
+ useEffect(()=>{
+  if(status!=="playing")return;
+  const timer=window.setTimeout(()=>{if(!video.current||video.current.currentTime===0)setStatus("error");},8000);
+  return()=>clearTimeout(timer);
+ },[status]);
+ if(status==="official")return <XPreviewFallback id={id} initialOpen/>;
+ if(status==="playing")return <video ref={video} src={url} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={()=>setStatus("error")} style={{width:"100%",display:"block",borderRadius:12}}/>;
+ return <div style={{position:"relative",overflow:"hidden",borderRadius:12}}>
+  <img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",display:"block"}}/>
+  <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:status==="error"?"rgba(15,11,26,.55)":"transparent"}}>
+   {status==="idle"?<button type="button" className="feed-chip" onClick={()=>setStatus("playing")}>▶ Reproducir video</button>:<><a className="feed-chip" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver video en X ↗</a><button type="button" className="feed-chip" onClick={()=>setStatus("official")}>Usar reproductor de X</button></>}
+  </div>
+ </div>;
+}
 function NativeXPost({id}:{id:string}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
- const [officialPlayer,setOfficialPlayer]=useState(false);
- const [videoFailed,setVideoFailed]=useState(false);
- const [playRequested,setPlayRequested]=useState(false);
- const nativeRef=useRef<HTMLDivElement>(null);
- useEffect(()=>{
-  if(!playRequested||videoFailed||officialPlayer)return;
-  const timer=window.setTimeout(()=>{const video=nativeRef.current?.querySelector("video");if(!video||video.currentTime===0)setVideoFailed(true);},8000);
-  return()=>clearTimeout(timer);
- },[playRequested,videoFailed,officialPlayer]);
- useEffect(()=>{
-  if(!playRequested||videoFailed||officialPlayer)return;
-  const root=nativeRef.current;
-  if(!root)return;
-  const play=()=>{const button=root.querySelector<HTMLButtonElement>('button[aria-label="View video on X"]');if(button){button.click();return true;}return false;};
-  if(play())return;
-  const observer=new MutationObserver(()=>{if(play())observer.disconnect();});
-  observer.observe(root,{childList:true,subtree:true});
-  return()=>observer.disconnect();
- },[playRequested,videoFailed,officialPlayer]);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
- if(officialPlayer)return <XPreviewFallback id={id} initialOpen/>;
  if(data&&!error){
-  const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
-  const posterOnly=(media:typeof data.mediaDetails)=>media?.map(item=>item.type==="photo"?item:{...item,type:"photo" as const});
-  const shownTweet=(!playRequested||videoFailed)?{...data,mediaDetails:posterOnly(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:posterOnly(data.quoted_tweet.mediaDetails)}:undefined}:data;
-  return <div ref={nativeRef} className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
-   if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setVideoFailed(true);
-  }}><EmbeddedTweet tweet={shownTweet}/>{videoMedia&&<div className="feed-native-video-actions">
-   {!playRequested&&!videoFailed&&<button type="button" className="feed-chip" onClick={()=>{let meta=document.querySelector<HTMLMetaElement>('meta[name="referrer"]');if(!meta){meta=document.createElement("meta");meta.name="referrer";document.head.appendChild(meta);}meta.content="no-referrer";setPlayRequested(true);}}>Reproducir video</button>}
-   {videoFailed&&<><small role="status">Este video no se puede reproducir directamente.</small><a className="feed-native-video-link" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver video en X ↗</a></>}
-   <button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button>
-  </div>}</div>;
+  const photos=(media:typeof data.mediaDetails)=>media?.filter(item=>item.type==="photo");
+  const media=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].filter(item=>item.type==="video"||item.type==="animated_gif");
+  const shownTweet={...data,mediaDetails:photos(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:photos(data.quoted_tweet.mediaDetails)}:undefined};
+  return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={shownTweet}/>{media.map((item,index)=>{
+   const variant="video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0))[0]:undefined;
+   return variant?<YojohanVideo key={index} url={variant.url} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback key={index} id={id}/>;
+  })}</div>;
  }
  if(error||timedOut||!isLoading)return <XPreviewFallback id={id}/>;
  return <div className="feed-native-loading" role="status">Cargando publicación de X…</div>;
