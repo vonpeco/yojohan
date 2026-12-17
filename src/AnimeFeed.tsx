@@ -114,13 +114,19 @@ function NativeXPost({id}:{id:string}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
  const [officialPlayer,setOfficialPlayer]=useState(false);
+ const [videoFailed,setVideoFailed]=useState(false);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
  if(officialPlayer)return <XPreviewFallback id={id}/>;
  if(data&&!error){
   const videoMedia=[...(data.mediaDetails??[]),...(data.quoted_tweet?.mediaDetails??[])].some(media=>media.type==="video"||media.type==="animated_gif");
+  const posterOnly=(media:typeof data.mediaDetails)=>media?.map(item=>item.type==="photo"?item:{...item,type:"photo" as const});
+  const shownTweet=videoFailed?{...data,mediaDetails:posterOnly(data.mediaDetails),quoted_tweet:data.quoted_tweet?{...data.quoted_tweet,mediaDetails:posterOnly(data.quoted_tweet.mediaDetails)}:undefined}:data;
   return <div className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
-   if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setOfficialPlayer(true);
-  }}><EmbeddedTweet tweet={data}/>{videoMedia&&<div className="feed-options" style={{padding:"0 12px 8px"}}><button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button></div>}</div>;
+   if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setVideoFailed(true);
+  }}><EmbeddedTweet tweet={shownTweet}/>{videoMedia&&<div className="feed-native-video-actions">
+   {videoFailed&&<><small role="status">Este video no se puede reproducir directamente.</small><a className="feed-native-video-link" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver video en X ↗</a></>}
+   <button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button>
+  </div>}</div>;
  }
  if(error||timedOut||!isLoading)return <XPreviewFallback id={id}/>;
  return <div className="feed-native-loading" role="status">Cargando publicación de X…</div>;

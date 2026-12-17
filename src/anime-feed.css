@@ -316,3 +316,16 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 @media(min-width:901px){
  .public-shell .public-section-content>.feed-timeline.feed-journal{width:90%;margin:0 27px;max-width:var(--feed-timeline-max)}
 }
+
+/* Keep X video controls and error recovery within the native violet palette. */
+.feed-native-x button[aria-label="View video on X"]{
+ --tweet-color-blue-primary:#7651b5;
+ --tweet-color-blue-primary-hover:#9169c7;
+ border-color:#e8dcf6;
+}
+.feed-native-video-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 12px 10px}
+.feed-native-video-actions small{flex-basis:100%;color:#b5adbf;font-size:11px}
+.public-shell .feed-native-video-actions .feed-native-video-link,.public-shell .feed-native-video-actions .feed-chip{
+ color:#e6d3fa;background:#352844;border:1px solid #514065;border-radius:6px;padding:5px 8px;font-size:11px;text-decoration:none
+}
+.public-shell .feed-native-video-actions :is(.feed-native-video-link,.feed-chip):hover{background:#47365c}
