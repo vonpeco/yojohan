@@ -134,12 +134,14 @@ test("Classic X posts use the direct light player without redundant source links
 test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",async({page})=>{
  await page.setViewportSize({width:1440,height:650});
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:Array.from({length:24},(_,i)=>({id:"scroll-"+i,text:"Feed entry "+i+" "+(i%2===0?"https://x.com/example/status/1234567890":"https://youtu.be/M7lc1UVf-VE"),createdAt:"2025-01-01T00:00:00Z",visibility:"public",spoiler:false}))}}}));
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.fulfill({status:503,json:{error:"unavailable"}}));
  await page.route("https://platform.twitter.com/**",r=>r.fulfill({contentType:"text/html",body:"<title>Mock X</title>"}));
  await page.goto("/feed/");
  const rail=page.locator(".public-sidebar");
  const content=page.locator(".public-section-content");
  await expect(rail).toBeVisible();
  await expect(page.locator("article.feed-post")).toHaveCount(24);
+ await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(12);
  await expect(rail).toHaveCSS("position","sticky");
  await page.evaluate(()=>window.scrollTo(0,400));
  await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
