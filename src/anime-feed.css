@@ -335,3 +335,9 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-native-x .feed-native-play:hover{background:#7651b5;transform:scale(1.06)}
 .feed-native-x .feed-native-play:focus-visible{outline:2px solid white;outline-offset:4px}
 @media(prefers-reduced-motion:reduce){.feed-native-x .feed-native-play{transition:none;transform:none}}
+
+/* Soft overflow control; retain keyboard focus and existing menu behavior. */
+.feed-composer-compact .feed-composer-actions .feed-chip.feed-more{width:30px;height:30px;border:1px solid transparent;border-radius:50%;background:#292335;color:#b3a4c5;box-shadow:none;transition:background .15s,color .15s}
+.feed-composer-compact .feed-composer-actions .feed-chip.feed-more:is(:hover,[aria-expanded=true]){background:#352b43;color:#d9c5ef;border-color:transparent}
+.feed-composer-compact .feed-composer-actions .feed-chip.feed-more:focus-visible{outline:2px solid #a575d9;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.feed-composer-compact .feed-composer-actions .feed-chip.feed-more{transition:none}}
