@@ -120,6 +120,11 @@ function NativeXPost({id}:{id:string}){
  const nativeRef=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   if(!playRequested||videoFailed||officialPlayer)return;
+  const timer=window.setTimeout(()=>{const video=nativeRef.current?.querySelector("video");if(!video||video.currentTime===0)setVideoFailed(true);},8000);
+  return()=>clearTimeout(timer);
+ },[playRequested,videoFailed,officialPlayer]);
+ useEffect(()=>{
+  if(!playRequested||videoFailed||officialPlayer)return;
   const root=nativeRef.current;
   if(!root)return;
   const play=()=>{const button=root.querySelector<HTMLButtonElement>('button[aria-label="View video on X"]');if(button){button.click();return true;}return false;};
@@ -137,7 +142,7 @@ function NativeXPost({id}:{id:string}){
   return <div ref={nativeRef} className="feed-native-x" data-theme="dark" onErrorCapture={event=>{
    if(event.target instanceof HTMLVideoElement||event.target instanceof HTMLSourceElement)setVideoFailed(true);
   }}><EmbeddedTweet tweet={shownTweet}/>{videoMedia&&<div className="feed-native-video-actions">
-   {!playRequested&&!videoFailed&&<button type="button" className="feed-chip" onClick={()=>setPlayRequested(true)}>Reproducir video</button>}
+   {!playRequested&&!videoFailed&&<button type="button" className="feed-chip" onClick={()=>{let meta=document.querySelector<HTMLMetaElement>('meta[name="referrer"]');if(!meta){meta=document.createElement("meta");meta.name="referrer";document.head.appendChild(meta);}meta.content="no-referrer";setPlayRequested(true);}}>Reproducir video</button>}
    {videoFailed&&<><small role="status">Este video no se puede reproducir directamente.</small><a className="feed-native-video-link" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver video en X ↗</a></>}
    <button type="button" className="feed-chip" onClick={()=>setOfficialPlayer(true)}>Usar reproductor de X</button>
   </div>}</div>;
