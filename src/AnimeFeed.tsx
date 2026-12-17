@@ -92,7 +92,7 @@ function YojohanVideo({url,poster,id,gif}:{url:string;poster:string;id:string;gi
  return <div style={{position:"relative",overflow:"hidden",borderRadius:12}}>
   <img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",display:"block"}}/>
   <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:status==="error"?"rgba(15,11,26,.55)":"transparent"}}>
-   {status==="idle"?<button type="button" className="feed-chip" onClick={()=>setStatus("playing")}>▶ Reproducir video</button>:<><a className="feed-chip" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver en X ↗</a></>}
+   {status==="idle"?<button type="button" className="feed-native-play" aria-label="Reproducir video" title="Reproducir video" onClick={()=>setStatus("playing")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button>:<><a className="feed-chip" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver en X ↗</a></>}
   </div>
  </div>;
 }
