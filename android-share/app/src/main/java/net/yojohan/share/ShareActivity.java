@@ -2,6 +2,9 @@ package net.yojohan.share;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
+import android.view.MotionEvent;
+import android.view.WindowManager;
+import android.os.Build;
 import android.widget.*;
 import android.text.InputType;
 import android.security.keystore.KeyGenParameterSpec;
@@ -12,10 +15,9 @@ import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.*;
 public class ShareActivity extends Activity {
  private static final String ALIAS="yojohan-share-v1";
- private static final Pattern POST=Pattern.compile("(?i)https://(?:www\\.|mobile\\.)?(?:x\\.com|twitter\\.com)/(?:[a-z0-9_]+/status/|i/web/status/)([1-9][0-9]{0,19})(?![0-9])");
+
  private javax.crypto.SecretKey key() throws Exception {
   KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
   if(!ks.containsAlias(ALIAS)){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());g.generateKey();}
@@ -35,8 +37,26 @@ public class ShareActivity extends Activity {
   TextView title=new TextView(this);title.setText("yojohan. Share — Vincular dispositivo");layout.addView(title);
   EditText input=new EditText(this);input.setHint("Clave de vinculación");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);layout.addView(input);
   Button save=new Button(this);save.setText("Guardar clave");layout.addView(save);
-  save.setOnClickListener(v->{String t=input.getText().toString().trim();if(!t.matches("[a-f0-9]{64}")){input.setError("Clave inválida");return;}try{save(t);input.setText("");if(pending!=null)publish(pending,t);else{Toast.makeText(this,"Clave guardada",Toast.LENGTH_SHORT).show();finish();}}catch(Exception e){input.setError("No se pudo guardar");}});
+  save.setFilterTouchesWhenObscured(true);input.setFilterTouchesWhenObscured(true);
+  save.setOnClickListener(v->{String t=input.getText().toString().trim();if(!t.matches("[a-f0-9]{64}")){input.setError("Clave inválida");return;}try{save(t);input.setText("");if(pending!=null)confirm(pending,t);else{Toast.makeText(this,"Clave guardada",Toast.LENGTH_SHORT).show();finish();}}catch(Exception e){input.setError("No se pudo guardar");}});
   Button clear=new Button(this);clear.setText("Desvincular este dispositivo");layout.addView(clear);clear.setOnClickListener(v->{getPreferences(0).edit().clear().apply();finish();});setContentView(layout);
+ }
+ // Every incoming share is untrusted, including links claiming to come from X.
+ // ACTION_SEND/referrer/package extras cannot prove that the user initiated the share.
+ // Only an explicit, unobscured tap on this screen can authorize a network write.
+ private void confirm(String id,String token){
+  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(32,48,32,32);
+  TextView title=new TextView(this);title.setText("Publicar en el Feed público de yojohan.");layout.addView(title);
+  TextView link=new TextView(this);link.setText("https://x.com/i/web/status/"+id);layout.addView(link);
+  Button send=new Button(this){
+   @Override public boolean onFilterTouchEventForSecurity(MotionEvent event){
+    return (event.getFlags() & (MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))==0&&super.onFilterTouchEventForSecurity(event);
+   }
+  };
+  send.setText("Publicar");send.setFilterTouchesWhenObscured(true);layout.addView(send);
+  Button cancel=new Button(this);cancel.setText("Cancelar");layout.addView(cancel);
+  cancel.setOnClickListener(v->finish());
+  send.setOnClickListener(v->{send.setEnabled(false);publish(id,token);});setContentView(layout);
  }
  private void publish(String id,String token){
   TextView status=new TextView(this);status.setText("Publicando en yojohan…");status.setPadding(32,48,32,32);setContentView(status);
@@ -48,8 +68,18 @@ public class ShareActivity extends Activity {
   final int http=result;runOnUiThread(()->{if(http==200){Toast.makeText(this,"Publicado en yojohan",Toast.LENGTH_SHORT).show();finish();}else if(http==403){Toast.makeText(this,"Clave rechazada",Toast.LENGTH_LONG).show();setup(id);}else{status.setText("No se pudo publicar ("+http+"). Volvé a compartir para reintentar.");status.setOnClickListener(v->finish());}});
   }).start();
  }
- @Override public void onCreate(Bundle state){super.onCreate(state);Intent i=getIntent();String id=null;
-  if(Intent.ACTION_SEND.equals(i.getAction())){CharSequence s=i.getCharSequenceExtra(Intent.EXTRA_TEXT);Matcher m=POST.matcher(s==null?"":s);if(!m.find()){Toast.makeText(this,"Enlace inválido",Toast.LENGTH_SHORT).show();finish();return;}id=m.group(1);}
-  try{String t=token();if(id!=null&&t!=null){publish(id,t);return;}}catch(Exception ignored){}setup(id);
+ @Override public void onCreate(Bundle state){
+  super.onCreate(state);
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  if(Build.VERSION.SDK_INT>=31)getWindow().setHideOverlayWindows(true);
+  Intent i=getIntent();String id=null;
+  if(Intent.ACTION_SEND.equals(i.getAction())){
+   try{id=ShareInput.tweetId(i.getType(),i.getCharSequenceExtra(Intent.EXTRA_TEXT));}catch(RuntimeException ignored){}
+   if(id==null){Toast.makeText(this,"Enlace inválido o ambiguo de X",Toast.LENGTH_SHORT).show();finish();return;}
+  }else if(!Intent.ACTION_MAIN.equals(i.getAction())){
+   finish();return;
+  }
+  try{String t=token();if(id!=null&&t!=null){confirm(id,t);return;}}catch(Exception ignored){}
+  setup(id);
  }
 }

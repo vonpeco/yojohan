@@ -1,6 +1,9 @@
 name: Android Share APK
 on:
   push:
+    branches: [main]
+    paths: ['android-share/**', '.github/workflows/android-share.yml']
+  pull_request:
     paths: ['android-share/**', '.github/workflows/android-share.yml']
   workflow_dispatch:
 permissions:
@@ -17,7 +20,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p android-share assembleDebug
+      - name: Test share input validation
+        run: |
+          mkdir -p /tmp/share-input-test
+          javac -d /tmp/share-input-test android-share/app/src/main/java/net/yojohan/share/ShareInput.java android-share/tests/ShareInputTest.java
+          java -cp /tmp/share-input-test net.yojohan.share.ShareInputTest
+      - name: Compile debug APK
+        run: gradle -p android-share assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: yojohan-share-debug

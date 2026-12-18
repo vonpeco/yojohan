@@ -110,6 +110,30 @@ async function handlePublication(request, env, url, origin) {
   if (!workspace) return json({ error: "No existe un espacio sincronizado para autorizar esta publicación." }, 404, origin);
   const expected = await signUpdate(workspace.auth_key, 0, updatedAt, slug, serialized);
   if (!safeEqual(body.auth, expected)) return json({ error: "La autorización de publicación no es válida." }, 403, origin);
+  // The account Feed is independently managed by authenticated append/manage routes.
+  // A legacy encrypted workspace snapshot can have an older (or empty) Feed; it
+  // must not delete Android/account posts, undo edits, or resurrect deleted posts.
+  // Keep the current Feed atomically while allowing other snapshot fields to sync.
+  // This remains true if the Android publishing secret is later revoked.
+  if (slug === ACCOUNT_BRIDGE_SLUG && id === env.ACCOUNT_PUBLIC_WORKSPACE) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const current = await env.AWC_DB.prepare(
+        "SELECT payload FROM awc_publications WHERE slug = ? AND workspace_id = ?"
+      ).bind(slug, id).first();
+      if (!current) return json({error:"No existe el Feed administrado por la cuenta."}, 409, origin);
+      const live = JSON.parse(current.payload);
+      const posts = live.feedPosts ?? [];
+      if (!Array.isArray(posts)) return json({error:"El Feed guardado no es válido."}, 409, origin);
+      const savedAt = new Date().toISOString();
+      const next = JSON.stringify({...payload, feedPosts: posts, updatedAt: savedAt});
+      if (next.length > 500000) return json({error:"La publicación supera el tamaño permitido."}, 413, origin);
+      const saved = await env.AWC_DB.prepare(
+        "UPDATE awc_publications SET payload = ?, updated_at = ? WHERE slug = ? AND workspace_id = ? AND payload = ? RETURNING slug"
+      ).bind(next, savedAt, slug, id, current.payload).first();
+      if (saved) return json({ok:true, slug, updatedAt:savedAt, feedPreserved:true}, 200, origin);
+    }
+    return json({error:"El Feed cambió mientras se sincronizaba. Reintentá."}, 409, origin);
+  }
   const result = await env.AWC_DB.prepare(
     "INSERT INTO awc_publications (slug, workspace_id, updated_at, payload) VALUES (?, ?, ?, ?) ON CONFLICT(slug) DO UPDATE SET workspace_id = excluded.workspace_id, updated_at = excluded.updated_at, payload = excluded.payload WHERE awc_publications.workspace_id = excluded.workspace_id RETURNING slug"
   ).bind(slug, id, updatedAt, serialized).first();
@@ -895,7 +919,21 @@ async function handleAndroidShare(request,env,url,origin){
  const actual=await hash(auth.slice(7));let diff=0;
  for(let i=0;i<64;i++)diff|=actual.charCodeAt(i)^env.ANDROID_SHARE_TOKEN_HASH.charCodeAt(i);
  if(diff)return deny();
- const raw=await request.text();if(raw.length>128)return json({error:"Solicitud inválida"},400,origin);
+ if((request.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase()!=="application/json")return json({error:"Solicitud inválida"},400,origin);
+ // Enforce the size limit before accumulating an arbitrary request body.
+ if(!request.body)return json({error:"Solicitud inválida"},400,origin);
+ const reader=request.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+ let raw="",size=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();if(done)break;
+   size+=value.byteLength;
+   if(size>128){await reader.cancel();return json({error:"Solicitud inválida"},400,origin);}
+   raw+=decoder.decode(value,{stream:true});
+  }
+  raw+=decoder.decode();
+ }catch{await reader.cancel().catch(()=>{});return json({error:"Solicitud inválida"},400,origin);}
+ finally{reader.releaseLock();}
  let b;try{b=JSON.parse(raw)}catch{return json({error:"Solicitud inválida"},400,origin)}
  if(!exactBridge(b,["tweetId"])||typeof b.tweetId!=="string"||! /^[1-9][0-9]{0,19}$/.test(b.tweetId))return json({error:"Solicitud inválida"},400,origin);
  const id=env.ACCOUNT_PUBLIC_WORKSPACE,hex=await hash("yojohan:x:"+b.tweetId);
