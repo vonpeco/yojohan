@@ -25,10 +25,28 @@ jobs:
           mkdir -p /tmp/share-input-test
           javac -d /tmp/share-input-test android-share/app/src/main/java/net/yojohan/share/ShareInput.java android-share/tests/ShareInputTest.java
           java -cp /tmp/share-input-test net.yojohan.share.ShareInputTest
-      - name: Compile debug APK
-        run: gradle -p android-share assembleDebug
+      - name: Compile production and isolated test APKs
+        run: gradle -p android-share assembleDebug assembleStaging
+      - name: Verify separate endpoints and package identities
+        run: |
+          set -eu
+          staging=android-share/app/build/generated/source/buildConfig/staging/net/yojohan/share/BuildConfig.java
+          debug=android-share/app/build/generated/source/buildConfig/debug/net/yojohan/share/BuildConfig.java
+          grep -F 'APPLICATION_ID = "net.yojohan.share.staging"' "$staging"
+          grep -F 'https://yojohan-android-share-test.madcapsoru.workers.dev/api/android-share' "$staging"
+          grep -F 'STAGING_SHARE = true' "$staging"
+          if grep -F 'vonpeco-challenges-sync.madcapsoru.workers.dev' "$staging"; then exit 1; fi
+          grep -F 'APPLICATION_ID = "net.yojohan.share"' "$debug"
+          grep -F 'https://vonpeco-challenges-sync.madcapsoru.workers.dev/api/android-share' "$debug"
+          grep -F 'STAGING_SHARE = false' "$debug"
+          if grep -F 'yojohan-android-share-test.madcapsoru.workers.dev' "$debug"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: yojohan-share-debug
           path: android-share/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yojohan-share-staging
+          path: android-share/app/build/outputs/apk/staging/app-staging.apk
           if-no-files-found: error

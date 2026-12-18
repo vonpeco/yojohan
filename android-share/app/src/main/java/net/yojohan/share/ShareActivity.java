@@ -34,7 +34,7 @@ public class ShareActivity extends Activity {
  }
  private void setup(String pending){
   LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(32,48,32,32);
-  TextView title=new TextView(this);title.setText("yojohan. Share — Vincular dispositivo");layout.addView(title);
+  TextView title=new TextView(this);title.setText(BuildConfig.STAGING_SHARE?"yojohan. Share TEST — Vincular dispositivo de prueba":"yojohan. Share — Vincular dispositivo");layout.addView(title);
   EditText input=new EditText(this);input.setHint("Clave de vinculación");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);layout.addView(input);
   Button save=new Button(this);save.setText("Guardar clave");layout.addView(save);
   save.setFilterTouchesWhenObscured(true);input.setFilterTouchesWhenObscured(true);
@@ -46,7 +46,7 @@ public class ShareActivity extends Activity {
  // Only an explicit, unobscured tap on this screen can authorize a network write.
  private void confirm(String id,String token){
   LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(32,48,32,32);
-  TextView title=new TextView(this);title.setText("Publicar en el Feed público de yojohan.");layout.addView(title);
+  TextView title=new TextView(this);title.setText(BuildConfig.STAGING_SHARE?"TEST — Publicar solo en el Feed de prueba.":"Publicar en el Feed público de yojohan.");layout.addView(title);
   TextView link=new TextView(this);link.setText("https://x.com/i/web/status/"+id);layout.addView(link);
   Button send=new Button(this){
    @Override public boolean onFilterTouchEventForSecurity(MotionEvent event){
@@ -61,11 +61,11 @@ public class ShareActivity extends Activity {
  private void publish(String id,String token){
   TextView status=new TextView(this);status.setText("Publicando en yojohan…");status.setPadding(32,48,32,32);setContentView(status);
   new Thread(()->{int result=0;HttpURLConnection c=null;try{
-   c=(HttpURLConnection)new URL("https://vonpeco-challenges-sync.madcapsoru.workers.dev/api/android-share").openConnection();
+   c=(HttpURLConnection)new URL(BuildConfig.SHARE_ENDPOINT).openConnection();
    c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","application/json");
    byte[] data=("{\"tweetId\":\""+id+"\"}").getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(data.length);try(java.io.OutputStream out=c.getOutputStream()){out.write(data);}result=c.getResponseCode();
   }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}
-  final int http=result;runOnUiThread(()->{if(http==200){Toast.makeText(this,"Publicado en yojohan",Toast.LENGTH_SHORT).show();finish();}else if(http==403){Toast.makeText(this,"Clave rechazada",Toast.LENGTH_LONG).show();setup(id);}else{status.setText("No se pudo publicar ("+http+"). Volvé a compartir para reintentar.");status.setOnClickListener(v->finish());}});
+  final int http=result;runOnUiThread(()->{if(http==200){Toast.makeText(this,BuildConfig.STAGING_SHARE?"Publicado en el Feed de prueba":"Publicado en yojohan",Toast.LENGTH_SHORT).show();finish();}else if(http==403){Toast.makeText(this,"Clave rechazada",Toast.LENGTH_LONG).show();setup(id);}else{status.setText("No se pudo publicar ("+http+"). Volvé a compartir para reintentar.");status.setOnClickListener(v->finish());}});
   }).start();
  }
  @Override public void onCreate(Bundle state){
