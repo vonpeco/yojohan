@@ -2,5 +2,25 @@ plugins { id 'com.android.application' }
 android {
  namespace 'net.yojohan.share'
  compileSdk 35
- defaultConfig { applicationId 'net.yojohan.share'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2.0' }
+ defaultConfig {
+  applicationId 'net.yojohan.share'
+  minSdk 26
+  targetSdk 35
+  versionCode 4
+  versionName '0.3.1'
+  manifestPlaceholders = [shareAppLabel: 'yojohan. Share']
+  buildConfigField 'String', 'SHARE_ENDPOINT', '"https://vonpeco-challenges-sync.madcapsoru.workers.dev/api/android-share"'
+  buildConfigField 'boolean', 'STAGING_SHARE', 'false'
+ }
+ buildFeatures { buildConfig true }
+ buildTypes {
+  staging {
+   initWith debug
+   applicationIdSuffix '.staging'
+   versionNameSuffix '-test'
+   manifestPlaceholders = [shareAppLabel: 'yojohan. Share TEST']
+   buildConfigField 'String', 'SHARE_ENDPOINT', '"https://yojohan-android-share-test.madcapsoru.workers.dev/api/android-share"'
+   buildConfigField 'boolean', 'STAGING_SHARE', 'true'
+  }
+ }
 }
