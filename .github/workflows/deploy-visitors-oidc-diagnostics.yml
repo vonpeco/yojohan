@@ -1,4 +1,4 @@
-name: Deploy disabled Visitors OIDC diagnostics
+name: Deploy disabled Visitors OIDC diagnostics and key retrieval
 on:
   workflow_dispatch:
   push:

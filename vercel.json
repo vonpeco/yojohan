@@ -28,7 +28,9 @@
       "/statistics/:path*",
       "/history/:path*",
       "/favorites-by-year/:path*",
-      "/api/visitors/connection-check"
+      "/api/visitors/connection-check",
+      "/api/visitors/oidc-keys/team",
+      "/api/visitors/oidc-keys/global"
     ]
   }
 }
