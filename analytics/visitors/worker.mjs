@@ -1,4 +1,4 @@
-import {verifyVercel} from "./oidc.mjs";
+import {verifyVercel,checkVercel} from "./oidc.mjs";
 import {isIP} from "node:net";
 import {maskIp,retentionDays} from "./visit.mjs";
 const pages=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
@@ -38,7 +38,12 @@ export async function handleVisitors(request,env,{fetcher=fetch,now=new Date()}=
  const url=new URL(request.url);
  // Readiness probe is intentionally storage-free and works with collection OFF.
  if(url.pathname==="/internal/connection-check"&&request.method==="GET"&&!url.search){
-  if(!await verifyVercel(bearer(request),{fetcher,now}))return json({error:"Forbidden"},403);
+  const stage=await checkVercel(bearer(request),{fetcher,now});
+  if(stage!=="verified"){
+   const denied=json({error:"Forbidden"},403);
+   denied.headers.set("X-Visitors-Worker-Check",stage);
+   return denied;
+  }
   return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
  }
  if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
