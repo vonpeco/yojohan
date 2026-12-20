@@ -1,0 +1,28 @@
+name: X preview live diagnostic
+on:
+  push:
+    branches: [diagnostic/x-preview-dec20]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe public metadata (no credentials)
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const ids = ["2134179014776651931", "2134553260505862225"];
+          const origins = ["https://react-tweet.vercel.app/api/tweet/", "https://api.fxtwitter.com/status/"];
+          for (const id of ids) {
+            for (const base of origins) {
+              try {
+                const r = await fetch(base+id, {signal:AbortSignal.timeout(12000),headers:{Origin:"https://yojohan.net","User-Agent":"yojohan-preview-diagnostic"}});
+                const j = await r.json().catch(()=>null);
+                const t = j?.tweet ?? j?.data;
+                console.log(JSON.stringify({id,provider:new URL(base).hostname,http:r.status,code:j?.code,matched:(t?.id??t?.id_str)===id,author:!!(t?.author??t?.user),media:!!(t?.media??t?.mediaDetails),cors:r.headers.get("access-control-allow-origin")}));
+              } catch(e) {console.log(JSON.stringify({id,provider:new URL(base).hostname,error:String(e)}));}
+            }
+          }
+          JS
