@@ -1,0 +1,26 @@
+name: Android share readonly diagnostic
+on:
+  push:
+    branches: [diagnostic/x-preview-dec20]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public endpoint without credentials or writes
+        run: |
+          node --input-type=module <<'JS'
+          const base="https://vonpeco-challenges-sync.madcapsoru.workers.dev";
+          try{
+            const r=await fetch(base+"/api/publication?slug=vonpeco-challenges",{signal:AbortSignal.timeout(15000),cache:"no-store"});
+            const j=await r.json(); const p=j.publication;
+            const posts=Array.isArray(p?.feedPosts)?p.feedPosts:[];
+            console.log(JSON.stringify({probe:"public-feed",http:r.status,hasPublication:!!p,payloadChars:p?JSON.stringify(p).length:null,postCount:posts.length,latest:posts.slice().sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,3).map(x=>({createdAt:x.createdAt,xId:x.text?.match(/\\/status\\/(\\d+)/)?.[1]}))}));
+          }catch(e){console.log(JSON.stringify({probe:"public-feed",error:String(e)}))}
+          try{
+            const r=await fetch(base+"/api/android-share",{signal:AbortSignal.timeout(15000),method:"GET",redirect:"manual"});
+            console.log(JSON.stringify({probe:"android-route",http:r.status}));
+          }catch(e){console.log(JSON.stringify({probe:"android-route",error:String(e)}))}
+          JS
