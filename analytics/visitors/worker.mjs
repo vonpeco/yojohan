@@ -34,11 +34,11 @@ export async function purgeExpired(env,now=new Date()){
  if(!env.VISITORS_DB)throw Error("Visitor storage unavailable");
  await env.VISITORS_DB.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()).run();
 }
-export async function handleVisitors(request,env,{fetcher=fetch,now=new Date()}={}){
+export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(url,options),now=new Date()}={}){
  const url=new URL(request.url);
  // Readiness probe is intentionally storage-free and works with collection OFF.
  if(url.pathname==="/internal/connection-check"&&request.method==="GET"&&!url.search){
-  const stage=await checkVercel(bearer(request),{fetcher,now});
+  const stage=await checkVercel(bearer(request),{fetcher,now,allowRelay:true});
   if(stage!=="verified"){
    const denied=json({error:"Forbidden"},403);
    denied.headers.set("X-Visitors-Worker-Check",stage);
@@ -49,7 +49,7 @@ export async function handleVisitors(request,env,{fetcher=fetch,now=new Date()}=
  if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
  if(url.pathname==="/internal/visit"){
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
-  if(!await verifyVercel(bearer(request),{fetcher,now}))return json({error:"Forbidden"},403);
+  if(!await verifyVercel(bearer(request),{fetcher,now,allowRelay:true}))return json({error:"Forbidden"},403);
   let fields;try{fields=normalize(await readSmallJson(request),now);}catch{return json({error:"Invalid request"},400);}
   if(!fields)return json({error:"Invalid request"},400);
   try{await env.VISITORS_DB.prepare("INSERT INTO visitor_requests(at,expires_at,page,ip,country,source,device) VALUES(?,?,?,?,?,?,?)").bind(...fields).run();return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}

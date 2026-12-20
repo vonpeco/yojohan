@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {verifyVercel} from "../analytics/visitors/oidc.mjs";
+import {verifyVercel,checkVercel,relayVercelKeys} from "../analytics/visitors/oidc.mjs";
 import {handleVisitors} from "../analytics/visitors/worker.mjs";
 test("verify signed production identity, reject forged or wrong-scope tokens, probe never writes",async()=>{
  const now=new Date("2026-12-16T03:00:00Z"), t=now.getTime()/1000;
@@ -14,6 +14,30 @@ test("verify signed production identity, reject forged or wrong-scope tokens, pr
  assert.equal(await verifyVercel(valid,{fetcher,now}),true);
  for(const bad of [{environment:"preview"},{project_id:"wrong"},{owner_id:"wrong"},{exp:t-1},{aud:"wrong"},{iss:"https://evil.invalid"}])assert.equal(await verifyVercel(await sign(bad),{fetcher,now}),false);
  assert.equal(await verifyVercel(valid.slice(0,valid.lastIndexOf(".")+1)+"aaaa",{fetcher,now}),false);
+ const official="https://oidc.vercel.com/madcapsoru-5271/.well-known/jwks";
+ const relay="https://yojohan.vercel.app/api/visitors/oidc-keys/team";
+ const calls=[];
+ const unavailableThenRelay=async(url,options)=>{
+  calls.push(url);
+  assert.equal(options.redirect,"error");
+  assert.equal(new Headers(options.headers).get("Authorization"),null);
+  if(url===official)throw Error("unavailable");
+  assert.equal(url,relay);
+  return Response.json({keys:[{...jwk,kid:"test",alg:"RS256",use:"sig"}]});
+ };
+ assert.equal(await checkVercel(valid,{fetcher:unavailableThenRelay,now,allowRelay:true}),"verified");
+ assert.deepEqual(calls,[official,relay]);
+ calls.length=0;
+ assert.equal(await checkVercel(valid,{fetcher:unavailableThenRelay,now}),"keys-unavailable");
+ assert.deepEqual(calls,[official]);
+ assert.equal(await checkVercel(valid.slice(0,valid.lastIndexOf(".")+1)+"aaaa",{fetcher:unavailableThenRelay,now,allowRelay:true}),"signature");
+ assert.equal(await checkVercel(valid,{fetcher:async()=>new Response(null,{status:503}),now,allowRelay:true}),"keys-unavailable");
+ calls.length=0;
+ assert.equal(await checkVercel(await sign({iss:"https://evil.invalid"}),{fetcher:unavailableThenRelay,now,allowRelay:true}),"issuer");
+ assert.deepEqual(calls,[]);
+ const published=await relayVercelKeys("team",fetcher);
+ assert.deepEqual(Object.keys(published[0]).sort(),["alg","e","kid","kty","n","use"]);
+ assert.equal(await relayVercelKeys("evil",async()=>{throw Error("must not fetch");}),null);
  const request=new Request("https://example.workers.dev/internal/connection-check",{headers:{Authorization:valid}});
  assert.equal((await handleVisitors(request,{}, {fetcher,now})).status,204);
 });

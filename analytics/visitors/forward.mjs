@@ -5,7 +5,7 @@ export async function forwardVisit(request, trusted, env, fetcher=fetch){
  const event=classifyVisit(request,trusted);
  if(!event)return false;
  try{
-  const response=await fetcher(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.VISITORS_OIDC_TOKEN},body:JSON.stringify(event),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(2500)});
+  const response=await fetcher(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.VISITORS_OIDC_TOKEN},body:JSON.stringify(event),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(6500)});
   return response.status===204;
  }catch{return false;}
 }
