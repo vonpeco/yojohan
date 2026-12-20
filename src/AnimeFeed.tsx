@@ -99,7 +99,44 @@ function YojohanVideo({urls,poster,id,gif}:{urls:string[];poster:string;id:strin
   </div>
  </div>;
 }
-function NativeXPost({id}:{id:string}){
+type FxMedia={url?:string;thumbnail_url?:string;type?:string;formats?:{url?:string;container?:string;bitrate?:number}[]};
+type FxPost={id:string;text:string;author:{name:string;screen_name:string;avatar_url?:string};media?:{photos?:FxMedia[];videos?:FxMedia[]}};
+function trustedXMedia(value:unknown,host:string){
+ if(typeof value!=="string")return "";
+ try{const url=new URL(value);return url.protocol==="https:"&&url.hostname===host&&!url.username&&!url.password&&!url.port?url.href:"";}catch{return "";}
+}
+function AlternateXPreview({id}:{id:string}){
+ const [post,setPost]=useState<FxPost|null>(null);
+ const [loading,setLoading]=useState(true);
+ const [attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const timer=window.setTimeout(()=>controller.abort(),8000);
+  let active=true;
+  setLoading(true);setPost(null);
+  fetch("https://api.fxtwitter.com/status/"+id,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"})
+   .then(async response=>{if(!response.ok)throw Error();return response.json();})
+   .then(result=>{const t=result?.tweet;if(result?.code!==200||t?.id!==id||typeof t.text!=="string"||typeof t.author?.name!=="string"||typeof t.author?.screen_name!=="string")throw Error();if(active)setPost(t);})
+   .catch(()=>{}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
+  return()=>{active=false;controller.abort();window.clearTimeout(timer);};
+ },[id,attempt]);
+ if(loading)return <div className="feed-native-loading" role="status">Recuperando publicación de X…</div>;
+ if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
+ const avatar=trustedXMedia(post.author.avatar_url,"pbs.twimg.com");
+ const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4);
+ const videos=(Array.isArray(post.media?.videos)?post.media.videos:[]).slice(0,4);
+ return <div className="feed-native-x" data-theme="dark"><TweetContainer>
+  <div style={{display:"flex",alignItems:"center",gap:12}}>
+   {avatar&&<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" style={{width:44,height:44,borderRadius:"50%"}}/>}
+   <div><strong>{post.author.name}</strong><div style={{opacity:.7}}>@{post.author.screen_name}</div></div>
+  </div>
+  <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.text}</p>
+  {photos.map((photo,index)=>{const url=trustedXMedia(photo?.url,"pbs.twimg.com");return url?<img key={index} src={url} alt="Imagen de X" loading="lazy" referrerPolicy="no-referrer" style={{width:"100%",display:"block",borderRadius:12,marginTop:8}}/>:null;})}
+  {videos.map((item,index)=>{const formats=Array.isArray(item?.formats)?item.formats:[];const sources=[...new Set([item?.url,...formats.filter(v=>v?.container==="mp4").map(v=>v.url)].map(url=>trustedXMedia(url,"video.twimg.com")).filter(url=>url&&new URL(url).pathname.endsWith(".mp4")))].map(url=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(url));const poster=trustedXMedia(item?.thumbnail_url,"pbs.twimg.com");return poster?<div key={index} style={{marginTop:8}}>{sources.length?<YojohanVideo urls={sources} poster={poster} id={id} gif={item?.type==="gif"}/>:<img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",borderRadius:12}}/>}</div>:null;})}
+  <XPreviewFallback id={id}/>
+ </TweetContainer></div>;
+}
+function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
@@ -119,11 +156,11 @@ function NativeXPost({id}:{id:string}){
   if(!hasVideo(tweet)&&!(quote&&hasVideo(quote)))return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={data}/></div>;
   return <div className="feed-native-x" data-theme="dark"><TweetContainer><TweetHeader tweet={tweet}/>{tweet.in_reply_to_status_id_str&&<TweetInReplyTo tweet={tweet}/>}<TweetBody tweet={tweet}/>{renderMedia(tweet)}{quote&&<><QuotedTweet tweet={{...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type==="photo")}}/>{hasVideo(quote)&&renderMedia({...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type!=="photo")})}</>}<TweetInfo tweet={tweet}/><TweetActions tweet={tweet}/><TweetReplies tweet={tweet}/></TweetContainer></div>;
  }
- if(error||timedOut||!isLoading)return <XPreviewFallback id={id}/>;
+ if(error||timedOut||!isLoading)return allowAlternate?<AlternateXPreview id={id}/>:<XPreviewFallback id={id}/>;
  return <div className="feed-native-loading" role="status">Cargando publicación de X…</div>;
 }
-function XPostEmbed({id}: {id:string}) {
- return <div className="feed-x-card"><XPreviewBoundary key={id} id={id}><NativeXPost id={id}/></XPreviewBoundary></div>;
+function XPostEmbed({id,allowAlternate}: {id:string;allowAlternate:boolean}) {
+ return <div className="feed-x-card"><XPreviewBoundary key={id} id={id}><NativeXPost id={id} allowAlternate={allowAlternate}/></XPreviewBoundary></div>;
 }
 
 function feedDate(value:string) {
@@ -146,7 +183,7 @@ function PostContent({post,api,syncCode,slug,privateAccount=false}:{post:FeedPos
  const videos=[...new Map(parts.flatMap(p=>p.video&&p.video.id!==attached?.id?[[p.video.id,p.video] as const]:[])).values()];
  const visibleComment=parts.filter(part=>!part.video).map(part=>part.text).join("").trim();
  const text=visibleComment&&<p className="feed-text">{visibleComment}</p>;
- const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
+ const media=privateAccount&&!mediaAllowed&&(xPost||post.media||post.gallery?.length||videos.length)?<button type="button" className="feed-chip" onClick={()=>setMediaAllowed(true)}>Mostrar multimedia</button>:<>{xPost&&<XPostEmbed key={xPost.id} id={xPost.id} allowAlternate={!privateAccount&&post.visibility==="public"&&!post.draft}/>}<Media post={post} api={api} syncCode={syncCode} slug={slug}/>{videos.map(video=><YouTubePreview key={video.id+":"+video.start} video={video}/>)}</>;
  return post.spoiler
   ? <details onToggle={e=>setRevealed(e.currentTarget.open)}><summary>Mostrar spoiler</summary>{text}{revealed&&media}</details>
   : <>{text}{media}</>;
