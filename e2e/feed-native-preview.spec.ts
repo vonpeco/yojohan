@@ -14,7 +14,8 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
  await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
  await page.route("https://platform.twitter.com/**",r=>r.fulfill({contentType:"text/html",body:"<title>Fallback X</title>"}));
- let unavailable=false,requests=0;
+ let unavailable=false,alternateAvailable=false,requests=0;
+ await page.route("https://api.fxtwitter.com/status/**",r=>alternateAvailable?r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id,text:"Recovered X post",author:{name:"Recovered author",screen_name:"example"},media:{photos:[{url:"https://pbs.twimg.com/media/recovered.jpg"}]}}}}):r.fulfill({status:503,headers:{"access-control-allow-origin":"*"},json:{code:503}}));
  const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
  const entities={hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]};
  const tweet={__typename:"Tweet",id_str:id,text:"Native X post",display_text_range:[0,13],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities,favorite_count:25,conversation_count:2,reply_count:2,retweet_count:1,quoted_tweet:{id_str:"1234567890123456790",text:"Quoted example",display_text_range:[0,14],created_at:"2026-12-14T00:00:00Z",lang:"en",user,entities}};
@@ -50,7 +51,12 @@ test("Native dark Feed is the default and handles X API failure without losing p
  await expect(page.locator(".feed-native-fallback")).toBeVisible({timeout:12000});
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
- await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
+ alternateAvailable=true;
+ await page.getByRole("button",{name:"Reintentar vista previa"}).click();
+ await expect(page.locator(".feed-native-x")).toContainText("Recovered X post");
+ await expect(page.locator(".feed-native-x")).toContainText("Recovered author");
+ await expect(page.locator(".feed-native-x img")).toHaveAttribute("src","https://pbs.twimg.com/media/recovered.jpg");
+ await expect(page.locator(".feed-x-card iframe")).toHaveCount(0);
 });
 
 test("Native X video uses violet controls and preserves the poster after media failure",async({page})=>{
