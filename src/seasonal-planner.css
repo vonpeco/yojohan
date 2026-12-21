@@ -93,3 +93,19 @@
 .seasonal-grid .seasonal-card-meta .seasonal-date{font-size:14px}
 .seasonal-grid .seasonal-synopsis{scrollbar-gutter:stable}
 .seasonal-grid .seasonal-cover-label{padding-inline:8px}
+
+
+/* Trailer preview: overlay only, so card dimensions and selection controls are unchanged. */
+.seasonal-planner .seasonal-trailer-preview{position:absolute;top:7px;right:7px;z-index:2;width:min(88px,calc(100% - 14px));aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;gap:4px;padding:3px;border:1px solid #b18bde;border-radius:6px;background-color:#21172e;background-size:cover;background-position:center;color:#f5ecff;box-shadow:0 2px 8px #0008;cursor:pointer;isolation:isolate}
+.seasonal-trailer-icon{display:grid;place-items:center;width:26px;height:26px;flex-shrink:0;background:#8a55c4ee;border:1px solid #e4ceff;border-radius:50%}
+.seasonal-trailer-icon svg{margin-left:2px}
+.seasonal-trailer-label{font-size:10px;font-weight:600;text-shadow:0 1px 4px #000}
+.seasonal-trailer-preview:focus-visible{outline:2px solid #e4ceff;outline-offset:2px}
+.seasonal-trailer-preview{background-image:linear-gradient(#120d1d44,#120d1d88),var(--trailer-thumbnail)}
+@media (hover:hover) and (pointer:fine){
+ .seasonal-planner .seasonal-trailer-preview{opacity:0;pointer-events:none;background-image:none;transition:opacity .15s ease}
+ .seasonal-card:is(:hover,:focus-within) .seasonal-trailer-preview{opacity:1;pointer-events:auto;background-image:linear-gradient(#120d1d44,#120d1d88),var(--trailer-thumbnail)}
+}
+@media (prefers-reduced-motion:reduce){.seasonal-planner .seasonal-trailer-preview{transition:none}}
+.seasonal-trailer-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);padding:14px}
+.seasonal-trailer-player{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:6px;background:#09070c;margin:12px 0 0}
