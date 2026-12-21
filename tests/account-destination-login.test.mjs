@@ -1,4 +1,4 @@
-import test from "node:test";import assert from "node:assert/strict";import {checkDestination,destination,worker,clientOptions} from "../account-sync/destination/login/auth.mjs";
+import test from "node:test";import assert from "node:assert/strict";import {checkDestination,destination,worker,clientOptions,verifiedSessionOptions} from "../account-sync/destination/login/auth.mjs";
 const auth={getUser:async()=>({data:{user:{id:"owner"}}}),getSession:async()=>({data:{session:{user:{id:"owner"},access_token:"synthetic"}}})};
 test("destination identity verified against both Google and the dedicated Worker",async()=>{assert.equal(await checkDestination(auth,async(url,init)=>{assert.equal(url,worker+"/api/session");assert.equal(init.headers.Authorization,"Bearer synthetic");assert.equal(init.redirect,"error");return Response.json({userId:"owner",destination});}),true);});
 test("rejects foreign owner, wrong destination, missing session and unauthenticated requests",async()=>{for(const body of [{userId:"other",destination},{userId:"owner",destination:"staging"}])await assert.rejects(checkDestination(auth,async()=>Response.json(body)),/destino/);await assert.rejects(checkDestination(auth,async()=>new Response(null,{status:403})),/403/);await assert.rejects(checkDestination({...auth,getSession:async()=>({data:{session:null}})}),/sesión/);assert.equal(clientOptions({}).auth.storageKey,"yojohan-account-destination-v1");});
@@ -51,4 +51,15 @@ test("signout removal clears the remembered session for a new window",()=>{
  app.setItem(authStorageKey,"synthetic");
  app.removeItem(authStorageKey);
  assert.equal(createAuthStorage(memoryStorage(),local).getItem(authStorageKey),null);
+});
+
+test("one verified restoration connection uses live tokens only for the verified owner",async()=>{
+ let owner="owner",token="first",calls=0;
+ const currentAuth={getUser:async()=>({data:{user:{id:owner}}}),getSession:async()=>({data:{session:{user:{id:owner},access_token:token}}})};
+ const fetcher=async(url,init)=>{calls++;assert.equal(url,worker+"/api/session");assert.equal(init.headers.Authorization,"Bearer first");return Response.json({userId:"owner",destination,draftEditsEnabled:true});};
+ const options=await verifiedSessionOptions(currentAuth,"owner",fetcher);
+ assert.equal(options.owner,"owner");assert.equal(options.draftEditsEnabled,true);assert.equal(await options.getAccessToken(),"first");
+ token="refreshed";assert.equal(await options.getAccessToken(),"refreshed");assert.equal(calls,1);
+ owner="other";await assert.rejects(options.getAccessToken(),/Session changed/);await assert.rejects(verifiedSessionOptions(currentAuth,"owner",fetcher),/Google/);assert.equal(calls,1);
+ owner="owner";await assert.rejects(verifiedSessionOptions(currentAuth,"owner",async()=>new Response(null,{status:403})),/403/);
 });
