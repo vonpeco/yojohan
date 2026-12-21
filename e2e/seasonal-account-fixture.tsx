@@ -1,6 +1,6 @@
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
-import SeasonalPlanner,{type PlannerAccountStorage} from "../../src/SeasonalPlanner";
+import SeasonalPlanner,{type PlannerAccountStorage} from "../src/SeasonalPlanner";
 
 function AccountFixture(){
  const [selections,setSelections]=useState<Record<string,unknown>>({});
