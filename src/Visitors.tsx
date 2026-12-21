@@ -5,7 +5,7 @@ import "./visitors.css";
 
 const api="https://yojohan-visitors.madcapsoru.workers.dev";
 type Facet={kind:"page"|"hour"|"country"|"source"|"device";label:string;requests:number};
-type Summary={mode?:string;today:string;days:{day:string;requests:number}[];uniqueConnections?:number;repeatRequests?:number;breakdowns?:Facet[]};
+type Summary={mode?:string;timezone?:string;today:string;days:{day:string;requests:number}[];uniqueConnections?:number;repeatRequests?:number;breakdowns?:Facet[]};
 const number=new Intl.NumberFormat("es-AR");
 
 function Dashboard({close}:{close:()=>void}){
@@ -32,10 +32,11 @@ function Dashboard({close}:{close:()=>void}){
  },[version]);
  const daily=summary?.days??[],max=Math.max(1,...daily.map(d=>d.requests));
  const active=summary?.mode==="aggregate",todayCount=daily.find(d=>d.day===summary?.today)?.requests??0;
- const groups:[Facet["kind"],string][]=[["hour","Horarios (UTC)"],["country","Países"],["page","Secciones"],["source","Procedencia"],["device","Dispositivos"]];
+ const local=summary?.timezone==="UTC-3";
+ const groups:[Facet["kind"],string][]=[["hour",local?"Horarios (UTC−3)":"Horarios (UTC)"],["country","Países"],["page","Secciones"],["source","Procedencia"],["device","Dispositivos"]];
  return <dialog ref={dialog} className="visitors-dialog" aria-labelledby="visitors-title" onCancel={e=>{e.preventDefault();close();}}>
   <header className="visitors-header"><div><h2 id="visitors-title">Visitors</h2><small><LockKeyhole size={13}/> Private analytics</small></div><button type="button" onClick={close} aria-label="Close Visitors" autoFocus><X size={20}/></button></header>
-  <p className="visitors-note">Estadísticas agregadas del servidor · conexiones estimadas, no personas · días UTC.</p>
+  <p className="visitors-note">Estadísticas agregadas del servidor · conexiones estimadas, no personas · {summary&&!local?"días y horarios UTC":"días y horarios UTC−3 (Argentina)"}.</p>
   <div className="visitors-actions"><button type="button" onClick={()=>{setSummary(null);setVersion(v=>v+1);}} disabled={busy}>Actualizar</button></div>
   {busy&&<p role="status">Cargando visitas…</p>}{error&&<p role="alert">{error}</p>}
   {summary&&!active&&<p role="status">El registro agregado todavía no está disponible.</p>}

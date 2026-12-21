@@ -1,5 +1,5 @@
 import {checkVisitorSignature,parseVisitorSignature,VISITORS_PUBLIC_KEY} from "./signing.mjs";
-import {dayOf,sections,sources,devices,slots,estimateConnections} from "./visit.mjs";
+import {dayOf,utcDayOf,hourOf,sketchDay,sections,sources,devices,slots,estimateConnections} from "./visit.mjs";
 const accountEndpoint="https://yojohan-account.madcapsoru.workers.dev/api/session";
 const origin="https://yojohan.net";
 const accountDestination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
@@ -23,32 +23,39 @@ async function readSmallText(request){
  const reader=request.body.getReader();let size=0;const decoder=new TextDecoder("utf-8",{fatal:true});let value="";
  try{while(true){const {done,value:part}=await reader.read();if(done)break;size+=part.byteLength;if(size>2048){await reader.cancel();throw Error("too large");}value+=decoder.decode(part,{stream:true});}return value+decoder.decode();}finally{reader.releaseLock();}
 }
-function normalize(event,now){
+function normalize(event,now,legacy=false){
  if(!event||typeof event!=="object"||Array.isArray(event)||Object.keys(event).sort().join(",")!=="country,day,device,page,slot,source")return null;
  if(!sections.has(event.page)||!devices.has(event.device)||!sources.has(event.source))return null;
  if(typeof event.country!=="string"||!(/^(?:[A-Z]{2}|Unknown)$/.test(event.country)))return null;
  if(event.slot!==null&&(!Number.isInteger(event.slot)||event.slot<0||event.slot>=slots))return null;
  // A request may cross midnight in transit; do not create a cross-day linkage.
- if(event.day!==dayOf(now)&&event.day!==dayOf(new Date(now.getTime()-60000)))return null;
- return event;
+ const calendarDay=legacy?utcDayOf:dayOf;
+ if(event.day!==calendarDay(now)&&event.day!==calendarDay(new Date(now.getTime()-60000)))return null;
+ if(!legacy)return event;
+ // During rolling deploy, continue counting old proxy requests in Argentina time.
+ // An old UTC sketch is compatible only during the first three UTC hours.
+ const local=dayOf(now);
+ return {...event,day:local,slot:event.day===sketchDay(local)?event.slot:null};
 }
 export async function purgeExpired(env,now=new Date()){
  if(!env.VISITORS_DB)throw Error("Visitor storage unavailable");
  const db=env.VISITORS_DB;
  await db.batch([
-  db.prepare("DELETE FROM visitor_daily_slots WHERE day < ?").bind(dayOf(new Date(now.getTime()-days))),
-  db.prepare("DELETE FROM visitor_aggregate_counts WHERE day < ?").bind(dayOf(new Date(now.getTime()-29*days))),
+  db.prepare("DELETE FROM visitor_daily_slots WHERE day < ?").bind(utcDayOf(new Date(now.getTime()-days))),
+  db.prepare("DELETE FROM visitor_local_slots WHERE day < ?").bind(dayOf(new Date(now.getTime()-days))),
+  db.prepare("DELETE FROM visitor_aggregate_counts WHERE day < ?").bind(utcDayOf(new Date(now.getTime()-29*days))),
+  db.prepare("DELETE FROM visitor_local_counts WHERE day < ?").bind(dayOf(new Date(now.getTime()-29*days))),
   db.prepare("DELETE FROM visitor_aggregate_nonces WHERE expires_at <= ?").bind(Math.floor(now.getTime()/1000)),
   db.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()),
  ]);
 }
 async function aggregate(db,event,nonce,now){
- const facets=[["total","all"],["page",event.page],["hour",event.day===dayOf(now)?String(now.getUTCHours()).padStart(2,"0"):"23"],["country",event.country],["source",event.source],["device",event.device]];
+ const facets=[["total","all"],["page",event.page],["hour",event.day===dayOf(now)?hourOf(now):"23"],["country",event.country],["source",event.source],["device",event.device]];
  if(event.slot!==null)facets.push(["measured","all"]);
  // A duplicate nonce causes the whole D1 batch to roll back before any counts change.
  const statements=[db.prepare("INSERT INTO visitor_aggregate_nonces(nonce,expires_at) VALUES(?,?)").bind(nonce,Math.floor(now.getTime()/1000)+120)];
- for(const [kind,label] of facets)statements.push(db.prepare("INSERT INTO visitor_aggregate_counts(day,kind,label,requests) VALUES(?,?,?,1) ON CONFLICT(day,kind,label) DO UPDATE SET requests=requests+1").bind(event.day,kind,label));
- if(event.slot!==null)statements.push(db.prepare("INSERT OR IGNORE INTO visitor_daily_slots(day,slot) VALUES(?,?)").bind(event.day,event.slot));
+ for(const [kind,label] of facets)statements.push(db.prepare("INSERT INTO visitor_local_counts(day,kind,label,requests) VALUES(?,?,?,1) ON CONFLICT(day,kind,label) DO UPDATE SET requests=requests+1").bind(event.day,kind,label));
+ if(event.slot!==null)statements.push(db.prepare("INSERT OR IGNORE INTO visitor_local_slots(day,slot) VALUES(?,?)").bind(event.day,event.slot));
  await db.batch(statements);
 }
 export async function handleVisitors(request,env,{now=new Date(),verificationKey=VISITORS_PUBLIC_KEY}={}){
@@ -65,14 +72,15 @@ export async function handleVisitors(request,env,{now=new Date(),verificationKey
  }
  // Retire the raw-IP endpoint, including on legacy signed requests.
  if(url.pathname==="/internal/visit")return json({error:"Retired"},410);
- if(url.pathname==="/internal/aggregate"){
+ if(url.pathname==="/internal/aggregate"||url.pathname==="/internal/aggregate-local"){
+  const legacy=url.pathname==="/internal/aggregate";
   if(env.VISITORS_ENABLED!=="true"||env.VISITORS_READ_ENABLED!=="true"||!env.VISITORS_DB||!ownerConfigured(env))return json({error:"Disabled"},503);
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
   const authorization=bearer(request),parsed=parseVisitorSignature(authorization);
   if(!parsed)return json({error:"Forbidden"},403);
   let body;try{body=await readSmallText(request);}catch{return json({error:"Invalid request"},400);}
-  if(await checkVisitorSignature(authorization,"POST","/internal/aggregate",body,{now,publicKey:verificationKey})!=="verified")return json({error:"Forbidden"},403);
-  let event;try{event=normalize(JSON.parse(body),now);}catch{return json({error:"Invalid request"},400);}
+  if(await checkVisitorSignature(authorization,"POST",url.pathname,body,{now,publicKey:verificationKey})!=="verified")return json({error:"Forbidden"},403);
+  let event;try{event=normalize(JSON.parse(body),now,legacy);}catch{return json({error:"Invalid request"},400);}
   if(!event)return json({error:"Invalid request"},400);
   try{await aggregate(env.VISITORS_DB,event,parsed.nonce,now);return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}
   catch{return json({error:"Storage unavailable"},503);}
@@ -87,13 +95,13 @@ export async function handleVisitors(request,env,{now=new Date(),verificationKey
  const today=dayOf(now),week=dayOf(new Date(now.getTime()-6*days));
  try{
   const db=env.VISITORS_DB;
-  const totals=await db.prepare("SELECT day,requests FROM visitor_aggregate_counts WHERE kind='total' AND label='all' AND day>=? ORDER BY day").bind(week).all();
-  const measured=await db.prepare("SELECT requests FROM visitor_aggregate_counts WHERE day=? AND kind='measured' AND label='all'").bind(today).first();
-  const occupied=await db.prepare("SELECT COUNT(*) AS occupied FROM visitor_daily_slots WHERE day=?").bind(today).first();
-  const facets=await db.prepare("SELECT kind,label,requests FROM visitor_aggregate_counts WHERE day=? AND kind IN ('page','hour','country','source','device') ORDER BY kind,requests DESC,label").bind(today).all();
+  const totals=await db.prepare("SELECT day,requests FROM visitor_local_counts WHERE kind='total' AND label='all' AND day>=? ORDER BY day").bind(week).all();
+  const measured=await db.prepare("SELECT requests FROM visitor_local_counts WHERE day=? AND kind='measured' AND label='all'").bind(today).first();
+  const occupied=await db.prepare("SELECT COUNT(*) AS occupied FROM visitor_local_slots WHERE day=?").bind(today).first();
+  const facets=await db.prepare("SELECT kind,label,requests FROM visitor_local_counts WHERE day=? AND kind IN ('page','hour','country','source','device') ORDER BY kind,requests DESC,label").bind(today).all();
   const n=Number(measured?.requests??0),unique=estimateConnections(Number(occupied?.occupied??0),n);
   // Backward-compatible empty legacy fields during a rolling frontend deployment.
-  return json({mode:"aggregate",today,days:totals.results??[],uniqueConnections:unique,repeatRequests:Math.max(0,n-unique),breakdowns:facets.results??[],uniqueAddresses:0,recent:[],next:null},200,true);
+  return json({mode:"aggregate",timezone:"UTC-3",today,days:totals.results??[],uniqueConnections:unique,repeatRequests:Math.max(0,n-unique),breakdowns:facets.results??[],uniqueAddresses:0,recent:[],next:null},200,true);
 
  }catch{return json({error:"Storage unavailable"},503,true);}
 }

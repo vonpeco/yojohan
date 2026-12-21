@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {classifyVisit,dailySlot,estimateConnections,slots} from "../analytics/visitors/visit.mjs";
+import {classifyVisit,dailySlot,estimateConnections,slots,dayOf,hourOf,sketchDay} from "../analytics/visitors/visit.mjs";
 const now=new Date("2026-12-16T03:00:00Z"),key="12".repeat(32),trusted={ip:"192.0.2.15",country:"AR"};
 const req=(path="/feed/",headers={},method="GET")=>new Request("https://yojohan.net"+path,{method,headers:{accept:"text/html,application/xhtml+xml",...headers}});
 test("aggregate event has no IP, full identifier, precise time, or URL",async()=>{
  const event=await classifyVisit(req("/stacks/?secret=abc",{referer:"https://example.org/private?token=secret","user-agent":"Mobile browser","x-forwarded-for":"203.0.113.5"}),trusted,key,now);
  assert.deepEqual({...event,slot:null},{day:"2026-12-16",page:"stacks",country:"AR",source:"Other site",device:"mobile",slot:null});
- assert.equal(event.slot,await dailySlot(trusted.ip,key,event.day));assert.ok(event.slot>=0&&event.slot<slots);
+ assert.equal(event.slot,await dailySlot(trusted.ip,key,sketchDay(event.day)));assert.ok(event.slot>=0&&event.slot<slots);
  assert.ok(!JSON.stringify(event).includes("192.0.2.15"));assert.ok(!JSON.stringify(event).includes("example.org"));
 });
 test("honors privacy signals, excludes non-document traffic and known bots",async()=>{
@@ -23,4 +23,13 @@ test("daily sketch is limited, repeatable, rotates daily; no untrusted IP header
  assert.equal(await dailySlot(trusted.ip,"bad",event.day),null);
  assert.equal(estimateConnections(0,20),0);assert.equal(estimateConnections(4,10),4);assert.equal(estimateConnections(4,4),4);
  assert.ok(estimateConnections(1000,10000)>1000);
+});
+
+test("UTC−3 day changes at 03:00 UTC and local sketch matches compatible old UTC traffic",async()=>{
+ const before=new Date("2026-12-21T02:59:59Z"),after=new Date("2026-12-21T03:00:00Z");
+ assert.equal(dayOf(before),"2026-12-20");assert.equal(hourOf(before),"23");
+ assert.equal(dayOf(after),"2026-12-21");assert.equal(hourOf(after),"00");
+ const local=await classifyVisit(req(),trusted,key,before),legacy=await classifyVisit(req(),trusted,key,before,{legacy:true});
+ assert.equal(local.day,"2026-12-20");assert.equal(legacy.day,"2026-12-21");assert.equal(local.slot,legacy.slot);
+ assert.equal(sketchDay(local.day),"2026-12-21");assert.equal(sketchDay(dayOf(after)),"2026-12-22");
 });

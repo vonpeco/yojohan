@@ -5,7 +5,7 @@ export const VISITORS_PUBLIC_KEY="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUdwUjEMTpy
 const encoder=new TextEncoder();
 const curve={name:"ECDSA",namedCurve:"P-256"};
 const algorithm={name:"ECDSA",hash:"SHA-256"};
-const allowed=(method,path)=>method==="GET"&&path==="/internal/connection-check"||method==="POST"&&path==="/internal/aggregate";
+const allowed=(method,path)=>method==="GET"&&path==="/internal/connection-check"||method==="POST"&&(path==="/internal/aggregate"||path==="/internal/aggregate-local");
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const b64url=bytes=>b64(bytes).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 function decode(value){return Uint8Array.from(atob(value),c=>c.charCodeAt(0));}

@@ -15,9 +15,9 @@ test("forwarding off by default, honors opt-outs, requires new flag and independ
 });
 test("only aggregate categories and sketch bucket are forwarded",async()=>{
  const result=await forwardVisit(req("/feed?token=secret",{referer:"https://example.org/a?b=secret"}),{ip:"192.0.2.15",country:"AR"},env,async(url,options)=>{
- assert.equal(url,"https://yojohan-visitors.madcapsoru.workers.dev/internal/aggregate");
+ assert.equal(url,"https://yojohan-visitors.madcapsoru.workers.dev/internal/aggregate-local");
  assert.equal(options.redirect,"error");
- assert.equal(await checkVisitorSignature(options.headers.Authorization,"POST","/internal/aggregate",options.body,{publicKey}),"verified");
+ assert.equal(await checkVisitorSignature(options.headers.Authorization,"POST","/internal/aggregate-local",options.body,{publicKey}),"verified");
  const body=JSON.parse(options.body);
  assert.equal(body.page,"feed");assert.equal(body.source,"Other site");
  assert.ok(body.slot>=0&&body.slot<4096);
@@ -25,4 +25,10 @@ test("only aggregate categories and sketch bucket are forwarded",async()=>{
  return new Response(null,{status:204});
  });assert.equal(result,true);
  assert.equal(await forwardVisit(req(),{},env,async()=>{throw Error("offline");}),false);
+});
+
+test("old Worker 404 fallback during rolling deployment; no retry for ambiguous failure",async()=>{
+ const paths=[];assert.equal(await forwardVisit(req(),{ip:"192.0.2.15"},env,async(url)=>{paths.push(url);return new Response(null,{status:paths.length===1?404:204});}),true);
+ assert.equal(paths.length,2);assert.ok(paths[0].endsWith("/aggregate-local"));assert.ok(paths[1].endsWith("/aggregate"));
+ let n=0;assert.equal(await forwardVisit(req(),{},env,async()=>{n++;return new Response(null,{status:503});}),false);assert.equal(n,1);
 });
