@@ -107,9 +107,9 @@ test("Native X video uses violet controls and preserves the poster after media f
 });
 
 
-test("X preview loads quietly during both primary and alternate requests",async({page})=>{
+test("X-only cards occupy no space during cold primary and alternate requests",async({page})=>{
  const id="2133616700713050133";
- await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"quiet-x",text:"https://x.com/i/web/status/"+id,createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false}]}}}));
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"quiet-x",text:"https://x.com/i/web/status/"+id,createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false},{id:"unrelated",text:"Independent post stays visible",createdAt:"2026-12-15T00:00:00Z",visibility:"public",spoiler:false}]}}}));
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
  await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
  await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
@@ -122,18 +122,24 @@ test("X preview loads quietly during both primary and alternate requests",async(
  try{
   await page.goto("/feed/",{waitUntil:"domcontentloaded"});
   const card=page.locator(".feed-post-shared-x");
-  await expect(card).toBeVisible();
+  await expect(card).toBeAttached();
   await expect.poll(()=>primaryRequests).toBeGreaterThan(0);
+  await expect(card).toBeHidden();
+  await expect(card).toHaveCSS("display","none");
+  await expect(page.getByText("Independent post stays visible")).toBeVisible();
   await expect(card.locator(".feed-native-loading")).toHaveCount(0);
   await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
   await expect(card.locator(".feed-native-x")).toHaveCount(0);
   releasePrimary();
   await expect.poll(()=>alternateRequests,{timeout:12000}).toBe(1);
+  await expect(card).toBeHidden();
+  await expect(card).toHaveCSS("display","none");
   await expect(card.locator(".feed-native-loading")).toHaveCount(0);
   await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
   await expect(card.locator(".feed-native-x")).toHaveCount(0);
   releaseAlternate();
   await expect(card.locator(".feed-native-x")).toContainText("Eventually loaded X post");
+  await expect(card).toBeVisible();
   await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
  }finally{releasePrimary();releaseAlternate()}
 });
@@ -143,8 +149,8 @@ test("public X previews survive reload and refresh automatically without a blank
  const nativeId="1234567890123456789",alternateId="1234567890123456790";
  const base={createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false};
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[
-  {...base,id:"native-cache",text:"Native cache fixture https://x.com/example/status/"+nativeId},
-  {...base,id:"alternate-cache",text:"Alternate cache fixture https://x.com/example/status/"+alternateId}
+  {...base,id:"native-cache",text:"https://x.com/example/status/"+nativeId},
+  {...base,id:"alternate-cache",text:"https://x.com/example/status/"+alternateId}
  ]}}}));
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
  const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
@@ -166,8 +172,8 @@ test("public X previews survive reload and refresh automatically without a blank
   if(delayed)await alternateGate;
   return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id:alternateId,text:delayed?"Updated alternate preview":"Initial alternate preview",author:{name:"Example author",screen_name:"example"}}}});
  });
- const nativeCard=page.locator(".feed-post-shared-x").filter({hasText:"Native cache fixture"});
- const altCard=page.locator(".feed-post-shared-x").filter({hasText:"Alternate cache fixture"});
+ const nativeCard=page.locator(".feed-post-shared-x").first();
+ const altCard=page.locator(".feed-post-shared-x").last();
  try{
   await page.goto("/feed/");
   await expect(nativeCard.locator(".feed-native-x")).toContainText("Initial native preview");
@@ -176,6 +182,8 @@ test("public X previews survive reload and refresh automatically without a blank
   delayed=true;primaryRequests=0;alternateRequests=0;
   await page.reload({waitUntil:"domcontentloaded"});
   await expect.poll(()=>primaryRequests).toBeGreaterThanOrEqual(2);
+  await expect(nativeCard).toBeVisible();
+  await expect(altCard).toBeVisible();
   await expect(nativeCard.locator(".feed-native-x")).toContainText("Initial native preview");
   await expect(altCard.locator(".feed-native-x")).toContainText("Initial alternate preview");
   releasePrimary();

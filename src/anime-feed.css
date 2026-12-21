@@ -341,3 +341,7 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-composer-compact .feed-composer-actions .feed-chip.feed-more:is(:hover,[aria-expanded=true]){background:#352b43;color:#d9c5ef;border-color:transparent}
 .feed-composer-compact .feed-composer-actions .feed-chip.feed-more:focus-visible{outline:2px solid #a575d9;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.feed-composer-compact .feed-composer-actions .feed-chip.feed-more{transition:none}}
+
+/* A share with no independent content occupies no space until its preview or fallback renders.
+   The subtree remains mounted so native and alternate requests still run normally. */
+.feed-post.feed-post-x-only:has(> .feed-post-content > .feed-x-card:empty){display:none}
