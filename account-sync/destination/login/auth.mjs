@@ -24,9 +24,9 @@ export function createAuthStorage(temporary,persistent){
   }
  };
 }
-export async function checkDestination(auth,fetcher=fetch,{capabilities=false}={}){
+export async function checkDestination(auth,fetcher=fetch,{capabilities=false,expectedOwner}={}){
  const {data,error}=await auth.getUser();
- if(error||!data?.user||data.user.is_anonymous===true)throw Error("No se pudo verificar Google.");
+ if(error||!data?.user||data.user.is_anonymous===true||expectedOwner!==undefined&&data.user.id!==expectedOwner)throw Error("No se pudo verificar Google.");
  const {data:session,error:sessionError}=await auth.getSession();
  if(sessionError||!session?.session?.access_token||session.session.user.id!==data.user.id)throw Error("La sesión no coincide.");
  const response=await fetcher(worker+"/api/session",{headers:{Authorization:"Bearer "+session.session.access_token},cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)});
@@ -34,6 +34,20 @@ export async function checkDestination(auth,fetcher=fetch,{capabilities=false}={
  const result=await response.json();
  if(result.userId!==data.user.id||result.destination!==destination)throw Error("El destino no coincide.");
  return capabilities?{draftEditsEnabled:result.draftEditsEnabled===true}:true;
+}
+
+// One verified connection can be used immediately to open a remembered device.
+// Every records request still obtains a live token bound to this verified owner.
+export async function verifiedSessionOptions(auth,owner,fetcher=fetch){
+ if(typeof owner!=="string"||!owner)throw Error("Session unavailable");
+ const {draftEditsEnabled}=await checkDestination(auth,fetcher,{capabilities:true,expectedOwner:owner});
+ const getAccessToken=async()=>{
+  const {data,error}=await auth.getSession();
+  if(error||data?.session?.user?.id!==owner||!data.session.access_token)throw Error("Session changed");
+  return data.session.access_token;
+ };
+ await getAccessToken();
+ return {owner,getAccessToken,draftEditsEnabled};
 }
 
 export const appReturnKey="yojohan-account-return-to-original-v1";
