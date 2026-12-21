@@ -120,7 +120,7 @@ function AlternateXPreview({id}:{id:string}){
    .catch(()=>{}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
  },[id,attempt]);
- if(loading)return <div className="feed-native-loading" role="status">Recuperando publicación de X…</div>;
+ if(loading)return null;
  if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
  const avatar=trustedXMedia(post.author.avatar_url,"pbs.twimg.com");
  const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4);
@@ -157,7 +157,7 @@ function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
   return <div className="feed-native-x" data-theme="dark"><TweetContainer><TweetHeader tweet={tweet}/>{tweet.in_reply_to_status_id_str&&<TweetInReplyTo tweet={tweet}/>}<TweetBody tweet={tweet}/>{renderMedia(tweet)}{quote&&<><QuotedTweet tweet={{...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type==="photo")}}/>{hasVideo(quote)&&renderMedia({...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type!=="photo")})}</>}<TweetInfo tweet={tweet}/><TweetActions tweet={tweet}/><TweetReplies tweet={tweet}/></TweetContainer></div>;
  }
  if(error||timedOut||!isLoading)return allowAlternate?<AlternateXPreview id={id}/>:<XPreviewFallback id={id}/>;
- return <div className="feed-native-loading" role="status">Cargando publicación de X…</div>;
+ return null;
 }
 function XPostEmbed({id,allowAlternate}: {id:string;allowAlternate:boolean}) {
  return <div className="feed-x-card"><XPreviewBoundary key={id} id={id}><NativeXPost id={id} allowAlternate={allowAlternate}/></XPreviewBoundary></div>;

@@ -105,3 +105,35 @@ test("Native X video uses violet controls and preserves the poster after media f
   await expect(page.locator(".feed-post")).toHaveCSS("background-color","rgb(27, 24, 39)");
  }
 });
+
+
+test("X preview loads quietly during both primary and alternate requests",async({page})=>{
+ const id="2133616700713050133";
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"quiet-x",text:"https://x.com/i/web/status/"+id,createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false}]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
+ await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
+ let releasePrimary!:()=>void,releaseAlternate!:()=>void;
+ const primaryGate=new Promise<void>(resolve=>{releasePrimary=resolve});
+ const alternateGate=new Promise<void>(resolve=>{releaseAlternate=resolve});
+ let primaryRequests=0,alternateRequests=0;
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",async r=>{primaryRequests++;await primaryGate;return r.fulfill({status:503,headers:{"access-control-allow-origin":"*"},json:{error:"unavailable"}})});
+ await page.route("https://api.fxtwitter.com/status/**",async r=>{alternateRequests++;await alternateGate;return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id,text:"Eventually loaded X post",author:{name:"Example author",screen_name:"example"}}}})});
+ try{
+  await page.goto("/feed/",{waitUntil:"domcontentloaded"});
+  const card=page.locator(".feed-post-shared-x");
+  await expect(card).toBeVisible();
+  await expect.poll(()=>primaryRequests).toBeGreaterThan(0);
+  await expect(card.locator(".feed-native-loading")).toHaveCount(0);
+  await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
+  await expect(card.locator(".feed-native-x")).toHaveCount(0);
+  releasePrimary();
+  await expect.poll(()=>alternateRequests,{timeout:12000}).toBe(1);
+  await expect(card.locator(".feed-native-loading")).toHaveCount(0);
+  await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
+  await expect(card.locator(".feed-native-x")).toHaveCount(0);
+  releaseAlternate();
+  await expect(card.locator(".feed-native-x")).toContainText("Eventually loaded X post");
+  await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
+ }finally{releasePrimary();releaseAlternate()}
+});
