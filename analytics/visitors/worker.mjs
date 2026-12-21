@@ -1,7 +1,5 @@
 import {checkVisitorSignature,parseVisitorSignature,VISITORS_PUBLIC_KEY} from "./signing.mjs";
-import {isIP} from "node:net";
-import {maskIp,retentionDays} from "./visit.mjs";
-const pages=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
+import {dayOf,sections,sources,devices,slots,estimateConnections} from "./visit.mjs";
 const accountEndpoint="https://yojohan-account.madcapsoru.workers.dev/api/session";
 const origin="https://yojohan.net";
 const accountDestination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
@@ -26,16 +24,32 @@ async function readSmallText(request){
  try{while(true){const {done,value:part}=await reader.read();if(done)break;size+=part.byteLength;if(size>2048){await reader.cancel();throw Error("too large");}value+=decoder.decode(part,{stream:true});}return value+decoder.decode();}finally{reader.releaseLock();}
 }
 function normalize(event,now){
- if(!event||typeof event!=="object"||Array.isArray(event)||!pages.has(event.page)||!["bot","mobile","desktop","unknown"].includes(event.device))return null;
- if(event.ip!==null&&(typeof event.ip!=="string"||!isIP(event.ip)))return null;
- if(event.country!==null&&(typeof event.country!=="string"||!(/^[A-Z]{2}$/.test(event.country))))return null;
- let source=null;if(event.source!==null){try{if(typeof event.source!=="string"||event.source.length>250)return null;const url=new URL(event.source);if(!["http:","https:"].includes(url.protocol)||url.origin!==event.source)return null;source=url.origin;}catch{return null;}}
- // Use receipt time, never a caller-supplied expiry.
- return [now.toISOString(),new Date(now.getTime()+retentionDays*days).toISOString(),event.page,event.ip,event.country,source,event.device];
+ if(!event||typeof event!=="object"||Array.isArray(event)||Object.keys(event).sort().join(",")!=="country,day,device,page,slot,source")return null;
+ if(!sections.has(event.page)||!devices.has(event.device)||!sources.has(event.source))return null;
+ if(typeof event.country!=="string"||!(/^(?:[A-Z]{2}|Unknown)$/.test(event.country)))return null;
+ if(event.slot!==null&&(!Number.isInteger(event.slot)||event.slot<0||event.slot>=slots))return null;
+ // A request may cross midnight in transit; do not create a cross-day linkage.
+ if(event.day!==dayOf(now)&&event.day!==dayOf(new Date(now.getTime()-60000)))return null;
+ return event;
 }
 export async function purgeExpired(env,now=new Date()){
  if(!env.VISITORS_DB)throw Error("Visitor storage unavailable");
- await env.VISITORS_DB.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()).run();
+ const db=env.VISITORS_DB;
+ await db.batch([
+  db.prepare("DELETE FROM visitor_daily_slots WHERE day < ?").bind(dayOf(new Date(now.getTime()-days))),
+  db.prepare("DELETE FROM visitor_aggregate_counts WHERE day < ?").bind(dayOf(new Date(now.getTime()-29*days))),
+  db.prepare("DELETE FROM visitor_aggregate_nonces WHERE expires_at <= ?").bind(Math.floor(now.getTime()/1000)),
+  db.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()),
+ ]);
+}
+async function aggregate(db,event,nonce,now){
+ const facets=[["total","all"],["page",event.page],["hour",event.day===dayOf(now)?String(now.getUTCHours()).padStart(2,"0"):"23"],["country",event.country],["source",event.source],["device",event.device]];
+ if(event.slot!==null)facets.push(["measured","all"]);
+ // A duplicate nonce causes the whole D1 batch to roll back before any counts change.
+ const statements=[db.prepare("INSERT INTO visitor_aggregate_nonces(nonce,expires_at) VALUES(?,?)").bind(nonce,Math.floor(now.getTime()/1000)+120)];
+ for(const [kind,label] of facets)statements.push(db.prepare("INSERT INTO visitor_aggregate_counts(day,kind,label,requests) VALUES(?,?,?,1) ON CONFLICT(day,kind,label) DO UPDATE SET requests=requests+1").bind(event.day,kind,label));
+ if(event.slot!==null)statements.push(db.prepare("INSERT OR IGNORE INTO visitor_daily_slots(day,slot) VALUES(?,?)").bind(event.day,event.slot));
+ await db.batch(statements);
 }
 export async function handleVisitors(request,env,{now=new Date(),verificationKey=VISITORS_PUBLIC_KEY}={}){
  const url=new URL(request.url);
@@ -47,18 +61,20 @@ export async function handleVisitors(request,env,{now=new Date(),verificationKey
    denied.headers.set("X-Visitors-Worker-Check",stage);
    return denied;
   }
-  return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
+  return new Response(null,{status:204,headers:{"Cache-Control":"no-store","X-Visitors-Mode":"aggregate"}});
  }
- if(url.pathname==="/internal/visit"){
+ // Retire the raw-IP endpoint, including on legacy signed requests.
+ if(url.pathname==="/internal/visit")return json({error:"Retired"},410);
+ if(url.pathname==="/internal/aggregate"){
   if(env.VISITORS_ENABLED!=="true"||env.VISITORS_READ_ENABLED!=="true"||!env.VISITORS_DB||!ownerConfigured(env))return json({error:"Disabled"},503);
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
-  const authorization=bearer(request);
-  if(!parseVisitorSignature(authorization))return json({error:"Forbidden"},403);
+  const authorization=bearer(request),parsed=parseVisitorSignature(authorization);
+  if(!parsed)return json({error:"Forbidden"},403);
   let body;try{body=await readSmallText(request);}catch{return json({error:"Invalid request"},400);}
-  if(await checkVisitorSignature(authorization,"POST","/internal/visit",body,{now,publicKey:verificationKey})!=="verified")return json({error:"Forbidden"},403);
-  let fields;try{fields=normalize(JSON.parse(body),now);}catch{return json({error:"Invalid request"},400);}
-  if(!fields)return json({error:"Invalid request"},400);
-  try{await env.VISITORS_DB.prepare("INSERT INTO visitor_requests(at,expires_at,page,ip,country,source,device) VALUES(?,?,?,?,?,?,?)").bind(...fields).run();return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}
+  if(await checkVisitorSignature(authorization,"POST","/internal/aggregate",body,{now,publicKey:verificationKey})!=="verified")return json({error:"Forbidden"},403);
+  let event;try{event=normalize(JSON.parse(body),now);}catch{return json({error:"Invalid request"},400);}
+  if(!event)return json({error:"Invalid request"},400);
+  try{await aggregate(env.VISITORS_DB,event,parsed.nonce,now);return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}
   catch{return json({error:"Storage unavailable"},503);}
  }
  if(url.pathname!=="/api/visitors")return json({error:"Not found"},404);
@@ -68,16 +84,17 @@ export async function handleVisitors(request,env,{now=new Date(),verificationKey
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Authorization","Cache-Control":"no-store","Vary":"Origin"}});
  if(request.method!=="GET")return json({error:"Method not allowed"},405,true);
  if(!await ownerAllowed(request,env))return json({error:"Forbidden"},403,true);
- const reveal=url.searchParams.get("reveal")==="1";
- const before=url.searchParams.get("before");if(before!==null&&(!/^\d{1,15}$/.test(before)||!Number.isSafeInteger(Number(before))))return json({error:"Invalid cursor"},400,true);
- const today=now.toISOString().slice(0,10),week=new Date(now.getTime()-6*days).toISOString().slice(0,10);
+ const today=dayOf(now),week=dayOf(new Date(now.getTime()-6*days));
  try{
-  const db=env.VISITORS_DB,cutoff=now.toISOString();
-  const totals=await db.prepare("SELECT day,SUM(requests) AS requests FROM visitor_daily_counts WHERE day>=? GROUP BY day ORDER BY day").bind(week).all();
-  const uniques=await db.prepare("SELECT COUNT(DISTINCT ip) AS addresses FROM visitor_requests WHERE at>=? AND expires_at>? AND device!='bot'").bind(today+"T00:00:00.000Z",cutoff).first();
-  const rows=await db.prepare("SELECT id,at,page,ip,country,source,device FROM visitor_requests WHERE expires_at>? AND id<? ORDER BY id DESC LIMIT 51").bind(cutoff,before===null?Number.MAX_SAFE_INTEGER:Number(before)).all();
-  const recent=(rows.results??[]).slice(0,50).map(row=>({...row,ip:reveal?row.ip:maskIp(row.ip)}));
-  return json({today,days:totals.results??[],uniqueAddresses:uniques?.addresses??0,recent,next:(rows.results??[]).length>50?recent.at(-1).id:null},200,true);
+  const db=env.VISITORS_DB;
+  const totals=await db.prepare("SELECT day,requests FROM visitor_aggregate_counts WHERE kind='total' AND label='all' AND day>=? ORDER BY day").bind(week).all();
+  const measured=await db.prepare("SELECT requests FROM visitor_aggregate_counts WHERE day=? AND kind='measured' AND label='all'").bind(today).first();
+  const occupied=await db.prepare("SELECT COUNT(*) AS occupied FROM visitor_daily_slots WHERE day=?").bind(today).first();
+  const facets=await db.prepare("SELECT kind,label,requests FROM visitor_aggregate_counts WHERE day=? AND kind IN ('page','hour','country','source','device') ORDER BY kind,requests DESC,label").bind(today).all();
+  const n=Number(measured?.requests??0),unique=estimateConnections(Number(occupied?.occupied??0),n);
+  // Backward-compatible empty legacy fields during a rolling frontend deployment.
+  return json({mode:"aggregate",today,days:totals.results??[],uniqueConnections:unique,repeatRequests:Math.max(0,n-unique),breakdowns:facets.results??[],uniqueAddresses:0,recent:[],next:null},200,true);
+
  }catch{return json({error:"Storage unavailable"},503,true);}
 }
 export default {fetch(request,env){return handleVisitors(request,env);},scheduled(_event,env,ctx){ctx.waitUntil(purgeExpired(env));}};

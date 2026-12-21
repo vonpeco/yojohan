@@ -1,27 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {classifyVisit,maskIp} from "../analytics/visitors/visit.mjs";
-const now=new Date("2026-12-16T03:00:00Z");
-const trusted={ip:"192.0.2.15",country:"AR"};
+import {classifyVisit,dailySlot,estimateConnections,slots} from "../analytics/visitors/visit.mjs";
+const now=new Date("2026-12-16T03:00:00Z"),key="12".repeat(32),trusted={ip:"192.0.2.15",country:"AR"};
 const req=(path="/feed/",headers={},method="GET")=>new Request("https://yojohan.net"+path,{method,headers:{accept:"text/html,application/xhtml+xml",...headers}});
-test("ordinary HTML navigation has bounded fields and 30-day expiry",()=>{
- const event=classifyVisit(req("/stacks/?secret=abc",{referer:"https://example.org/private?token=secret","user-agent":"Mobile browser","x-forwarded-for":"203.0.113.5"}),trusted,now);
- assert.deepEqual(event,{at:"2026-12-16T03:00:00.000Z",expiresAt:"2027-01-15T03:00:00.000Z",page:"stacks",ip:"192.0.2.15",country:"AR",source:"https://example.org",device:"mobile"});
+test("aggregate event has no IP, full identifier, precise time, or URL",async()=>{
+ const event=await classifyVisit(req("/stacks/?secret=abc",{referer:"https://example.org/private?token=secret","user-agent":"Mobile browser","x-forwarded-for":"203.0.113.5"}),trusted,key,now);
+ assert.deepEqual({...event,slot:null},{day:"2026-12-16",page:"stacks",country:"AR",source:"Other site",device:"mobile",slot:null});
+ assert.equal(event.slot,await dailySlot(trusted.ip,key,event.day));assert.ok(event.slot>=0&&event.slot<slots);
+ assert.ok(!JSON.stringify(event).includes("192.0.2.15"));assert.ok(!JSON.stringify(event).includes("example.org"));
 });
-test("honors privacy signals and excludes non-document traffic",()=>{
- for(const headers of [{"sec-gpc":"1"},{dnt:"1"},{"sec-purpose":"prefetch"},{"sec-fetch-dest":"image"},{accept:"application/json"}])assert.equal(classifyVisit(req("/feed",headers),trusted,now),null);
- for(const path of ["/account","/api/visitors","/assets/main.js","/unknown"])assert.equal(classifyVisit(req(path),trusted,now),null);
- assert.equal(classifyVisit(req("/feed",{},"POST"),trusted,now),null);
- assert.equal(classifyVisit(req(),{...trusted,owner:true},now),null);
+test("honors privacy signals, excludes non-document traffic and known bots",async()=>{
+ for(const headers of [{"sec-gpc":"1"},{dnt:"1"},{cookie:"other=x; yojohan-analytics-opt-out=1"},{"sec-purpose":"prefetch"},{"sec-fetch-dest":"image"},{accept:"application/json"},{"user-agent":"Googlebot"}])assert.equal(await classifyVisit(req("/feed",headers),trusted,key,now),null);
+ for(const path of ["/account","/api/visitors","/assets/main.js","/unknown"])assert.equal(await classifyVisit(req(path),trusted,key,now),null);
+ assert.equal(await classifyVisit(req("/feed",{},"POST"),trusted,key,now),null);
+ assert.equal(await classifyVisit(req(),{...trusted,owner:true},key,now),null);
 });
-test("no identity inferred from client-supplied IP headers",()=>{
- const event=classifyVisit(req("/feed",{"x-forwarded-for":"203.0.113.5"}),{},now);
- assert.equal(event.ip,null);
- assert.equal(event.country,null);
- assert.equal(maskIp("192.0.2.15"),"192.0.2.x");
- assert.equal(maskIp("2001:db8::1"),"IPv6 · ocultada");
-});
-
-test("explicit site opt-out suppresses collection",()=>{
- assert.equal(classifyVisit(req("/feed",{cookie:"other=x; yojohan-analytics-opt-out=1"}),trusted,now),null);
+test("daily sketch is limited, repeatable, rotates daily; no untrusted IP header",async()=>{
+ const event=await classifyVisit(req("/feed",{"x-forwarded-for":"203.0.113.5",referer:"https://x.com/name/status/123"}),{},key,now);
+ assert.equal(event.slot,null);assert.equal(event.country,"Unknown");assert.equal(event.source,"X");
+ assert.equal(await dailySlot("2001:0db8::1",key,event.day),await dailySlot("2001:db8::1",key,event.day));
+ assert.notEqual(await dailySlot(trusted.ip,key,event.day),await dailySlot(trusted.ip,key,"2026-12-17"));
+ assert.equal(await dailySlot(trusted.ip,"bad",event.day),null);
+ assert.equal(estimateConnections(0,20),0);assert.equal(estimateConnections(4,10),4);assert.equal(estimateConnections(4,4),4);
+ assert.ok(estimateConnections(1000,10000)>1000);
 });

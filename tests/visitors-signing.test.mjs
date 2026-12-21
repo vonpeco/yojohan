@@ -6,8 +6,8 @@ import {handleVisitors} from "../analytics/visitors/worker.mjs";
 const pair=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
 const privateKey=pair.privateKey.export({type:"pkcs8",format:"der"}).toString("base64");
 const publicKey=pair.publicKey.export({type:"spki",format:"der"}).toString("base64");
-const now=new Date("2026-12-16T03:00:00Z"),probe="/internal/connection-check",visit="/internal/visit";
-const body=JSON.stringify({page:"feed",ip:"192.0.2.1",country:"AR",source:null,device:"desktop"});
+const now=new Date("2026-12-16T03:00:00Z"),probe="/internal/connection-check",visit="/internal/aggregate";
+const body=JSON.stringify({day:"2026-12-16",page:"feed",slot:15,country:"AR",source:"Direct / unknown",device:"desktop"});
 const check=(header,method,path,text="",time=now)=>checkVisitorSignature(header,method,path,text,{now:time,publicKey});
 test("signed short-lived requests are scoped to method, path, timestamp and exact body",async()=>{
  const signed=await signVisitorRequest(privateKey,"POST",visit,body,now);
@@ -32,7 +32,7 @@ test("signed production probe works disabled without storage or outbound network
 });
 test("collection stays disabled; signed body passes verification before writes",async()=>{
  let writes=0;
- const db={prepare(sql){assert.match(sql,/INSERT INTO visitor_requests/);return {bind(){return this;},async run(){writes++;return {success:true};}};}};
+ const db={prepare(sql){assert.match(sql,/INSERT (?:OR IGNORE )?INTO visitor_(?:aggregate_(?:counts|nonces)|daily_slots)/);return {bind(){return this;}};},async batch(statements){assert.equal(statements.length,9);writes++;}};
  const auth=await signVisitorRequest(privateKey,"POST",visit,body,now);
  const req=(text=body)=>new Request("https://example.workers.dev"+visit,{method:"POST",headers:{"Content-Type":"application/json",Authorization:auth},body:text});
  const options={now,verificationKey:publicKey};
@@ -41,5 +41,9 @@ test("collection stays disabled; signed body passes verification before writes",
  assert.equal((await handleVisitors(req(body.replace("feed","stacks")),{...configured,VISITORS_ENABLED:"true"},options)).status,403);
  assert.equal(writes,0);
  assert.equal((await handleVisitors(req(),{...configured,VISITORS_ENABLED:"true"},options)).status,204);
+ assert.equal(writes,1);
+ const rawBody=JSON.stringify({...JSON.parse(body),ip:"192.0.2.15"});
+ const rawAuth=await signVisitorRequest(privateKey,"POST",visit,rawBody,now);
+ assert.equal((await handleVisitors(new Request("https://example.workers.dev"+visit,{method:"POST",headers:{"Content-Type":"application/json",Authorization:rawAuth},body:rawBody}),{...configured,VISITORS_ENABLED:"true"},options)).status,400);
  assert.equal(writes,1);
 });

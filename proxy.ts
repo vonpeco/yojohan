@@ -18,7 +18,11 @@ export default async function proxy(request:Request){
   if(stage!=="verified")return result("local-"+stage);
   try{
    const response=await fetch("https://yojohan-visitors.madcapsoru.workers.dev/internal/connection-check",{headers:{Authorization:authorization},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
-   if(response.status===204)return result("connected",204);
+   if(response.status===204){
+    const ready=result("connected",204);
+    if(response.headers.get("X-Visitors-Mode")==="aggregate"&&process.env.VISITORS_AGGREGATE_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"&&/^[0-9a-f]{64}$/i.test(process.env.VISITORS_SKETCH_KEY_V1??""))ready.headers.set("X-Visitors-Mode","aggregate-ready");
+    return ready;
+   }
    if(response.status===403){
     const code=response.headers.get("X-Visitors-Worker-Check");
     return result(code&&["malformed","time-window","signature","verification-error"].includes(code)?"worker-"+code:"worker-identity-rejected");
@@ -26,7 +30,7 @@ export default async function proxy(request:Request){
    return result("worker-unavailable");
   }catch{return result("connection-failed");}
  }
- if(process.env.VERCEL_ENV==="production"&&process.env.VISITORS_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"){
+ if(process.env.VERCEL_ENV==="production"&&process.env.VISITORS_AGGREGATE_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"){
   try{
    const trusted={ip:ipAddress(request),country:geolocation(request).country};
    waitUntil(forwardVisit(request,trusted,process.env));

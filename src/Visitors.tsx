@@ -4,15 +4,14 @@ import {getVerifiedFeedSession,useGoogleAccount} from "./GoogleAccount";
 import "./visitors.css";
 
 const api="https://yojohan-visitors.madcapsoru.workers.dev";
-type Visit={id:number;at:string;page:string;ip:string|null;country:string|null;source:string|null;device:string};
-type Summary={today:string;days:{day:string;requests:number}[];uniqueAddresses:number;recent:Visit[];next:number|null};
-const fmt=new Intl.DateTimeFormat("es-AR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Argentina/Buenos_Aires"});
+type Facet={kind:"page"|"hour"|"country"|"source"|"device";label:string;requests:number};
+type Summary={mode?:string;today:string;days:{day:string;requests:number}[];uniqueConnections?:number;repeatRequests?:number;breakdowns?:Facet[]};
 const number=new Intl.NumberFormat("es-AR");
 
 function Dashboard({close}:{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [summary,setSummary]=useState<Summary|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(true);
- const [reveal,setReveal]=useState(false),[cursor,setCursor]=useState<number|null>(null),[version,setVersion]=useState(0);
+ const [version,setVersion]=useState(0);
  useEffect(()=>{const element=dialog.current;element?.showModal();return()=>{element?.close();};},[]);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
@@ -22,8 +21,6 @@ function Dashboard({close}:{close:()=>void}){
     const session=await getVerifiedFeedSession(),token=await session.getAccessToken();
     if(!active)return;
     const url=new URL(api+"/api/visitors");
-    if(reveal)url.searchParams.set("reveal","1");
-    if(cursor!==null)url.searchParams.set("before",String(cursor));
     const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
     if(!response.ok)throw Error("Unavailable");
     const data=await response.json() as Summary;
@@ -32,27 +29,30 @@ function Dashboard({close}:{close:()=>void}){
    finally{if(active)setBusy(false);}
   })();
   return()=>{active=false;controller.abort();};
- },[reveal,cursor,version]);
+ },[version]);
  const daily=summary?.days??[],max=Math.max(1,...daily.map(d=>d.requests));
- const toggle=()=>{setSummary(null);setReveal(v=>!v);setCursor(null);};
- const changePage=(next:number|null)=>{setSummary(null);setCursor(next);};
+ const active=summary?.mode==="aggregate",todayCount=daily.find(d=>d.day===summary?.today)?.requests??0;
+ const groups:[Facet["kind"],string][]=[["hour","Horarios (UTC)"],["country","Países"],["page","Secciones"],["source","Procedencia"],["device","Dispositivos"]];
  return <dialog ref={dialog} className="visitors-dialog" aria-labelledby="visitors-title" onCancel={e=>{e.preventDefault();close();}}>
   <header className="visitors-header"><div><h2 id="visitors-title">Visitors</h2><small><LockKeyhole size={13}/> Private analytics</small></div><button type="button" onClick={close} aria-label="Close Visitors" autoFocus><X size={20}/></button></header>
-  <p className="visitors-note">Solicitudes al servidor · no equivalen a personas. Totales por día UTC, horas locales.</p>
-  <div className="visitors-actions"><button type="button" onClick={()=>{setSummary(null);setVersion(v=>v+1);}} disabled={busy}>Actualizar</button><button type="button" onClick={toggle} aria-pressed={reveal}>{reveal?"Ocultar IP completas":"Mostrar IP completas"}</button></div>
+  <p className="visitors-note">Estadísticas agregadas del servidor · conexiones estimadas, no personas · días UTC.</p>
+  <div className="visitors-actions"><button type="button" onClick={()=>{setSummary(null);setVersion(v=>v+1);}} disabled={busy}>Actualizar</button></div>
   {busy&&<p role="status">Cargando visitas…</p>}{error&&<p role="alert">{error}</p>}
-  {summary&&<>
+  {summary&&!active&&<p role="status">El registro agregado todavía no está disponible.</p>}
+  {summary&&active&&<>
    <div className="visitors-metrics">
-    <div><small>Requests today</small><strong>{number.format(daily.find(d=>d.day===summary.today)?.requests??0)}</strong></div>
-    <div><small>Unique IPs today</small><strong>{number.format(summary.uniqueAddresses)}</strong></div>
-    <div><small>Last 7 days</small><strong>{number.format(daily.reduce((total,d)=>total+d.requests,0))}</strong></div>
+    <div><small>Visitas hoy</small><strong>{number.format(todayCount)}</strong></div>
+    <div><small>Conexiones únicas aprox.</small><strong>{number.format(summary.uniqueConnections??0)}</strong></div>
+    <div><small>Visitas repetidas aprox.</small><strong>{number.format(summary.repeatRequests??0)}</strong></div>
+    <div><small>Últimos 7 días</small><strong>{number.format(daily.reduce((total,d)=>total+d.requests,0))}</strong></div>
    </div>
-   <div className="visitors-chart" aria-label="Solicitudes diarias">{daily.map(d=><div key={d.day}><span title={String(d.requests)} style={{height:(d.requests/max*100)+"%"}}/><small>{d.day.slice(5)}</small></div>)}</div>
-   <h3>Recent requests</h3>
-   <div className="visitors-table-wrap"><table><thead><tr><th>Fecha</th><th>IP</th><th>País</th><th>Sección</th><th>Origen</th><th>Dispositivo</th></tr></thead><tbody>{summary.recent.map(row=><tr key={row.id}><td>{fmt.format(new Date(row.at))}</td><td>{row.ip??"—"}</td><td>{row.country??"—"}</td><td>{row.page}</td><td>{row.source??"—"}</td><td>{row.device}</td></tr>)}</tbody></table>{!summary.recent.length&&<p>No hay solicitudes registradas.</p>}</div>
-   <div className="visitors-actions">{cursor!==null&&<button onClick={()=>changePage(null)}>Más recientes</button>}{summary.next!==null&&<button onClick={()=>changePage(summary.next)}>Anteriores</button>}</div>
+   {daily.length>0&&<div className="visitors-chart" aria-label="Solicitudes diarias">{daily.map(d=><div key={d.day}><span title={String(d.requests)} style={{height:(d.requests/max*100)+"%"}}/><small>{d.day.slice(5)}</small></div>)}</div>}
+   {todayCount===0?<p>No hay visitas registradas hoy.</p>:<div className="visitors-breakdowns">{groups.map(([kind,label])=>{
+     const rows=(summary.breakdowns??[]).filter(row=>row.kind===kind).sort((a,b)=>kind==="hour"?a.label.localeCompare(b.label):b.requests-a.requests);
+     return <section key={kind}><h3>{label}</h3>{rows.length===0?<p className="visitors-note">Sin datos</p>:<table><tbody>{rows.map(row=><tr key={row.label}><td>{kind==="hour"?row.label+":00":row.label}</td><td>{number.format(row.requests)}</td></tr>)}</tbody></table>}</section>;
+    })}</div>}
   </>}
-  <p className="visitors-note">IP disponibles durante un máximo de 30 días. Las estadísticas históricas no incluyen direcciones IP.</p>
+  <p className="visitors-note">Sin IPs almacenadas ni historial individual. Las redes compartidas, VPN y cambios de conexión pueden alterar la estimación; no compara visitantes entre días.</p>
  </dialog>;
 }
 export default function Visitors(){
