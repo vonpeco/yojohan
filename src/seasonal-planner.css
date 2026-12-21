@@ -114,3 +114,9 @@
 @media (prefers-reduced-motion:reduce){.seasonal-trailer-slot,.seasonal-planner .seasonal-trailer-preview{transition:none}}
 .seasonal-trailer-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);padding:14px}
 .seasonal-trailer-player{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:6px;background:#09070c;margin:12px 0 0}
+
+/* Keep account write feedback beside the affected selection, not only above the catalog. */
+.seasonal-card .seasonal-save-status{font-size:10px;line-height:1.25;color:var(--yo-violet-light);flex-shrink:0;display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.seasonal-card .seasonal-save-status[role="alert"]{color:#eda0ad}
+.seasonal-planner .seasonal-save-status button{padding:3px 5px;font-size:10px;color:var(--yo-violet-light)}
+.seasonal-card[aria-busy=true] .seasonal-actions select{cursor:progress}
