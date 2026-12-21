@@ -21,7 +21,7 @@ export function createWorkspaceSession({keys,openRecords,draftEditsEnabled,devic
  async function run(action){check();if(busy)throw Error("Operation in progress");busy=true;try{const result=await action();check();return result;}finally{busy=false;}}
  function requireRecords(){if(!records)throw Error("Account not unlocked");return records;}
  async function read(){
-  const result=projectDraft(await readAccountWithOrder(requireRecords()));check();
+  const result=projectDraft(await readAccountWithOrder(requireRecords(),{pageSize:50}));check();
   revision=result.revision;blocked=false;
   return {projection:result.projection,revision};
  }
