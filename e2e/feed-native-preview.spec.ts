@@ -137,3 +137,53 @@ test("X preview loads quietly during both primary and alternate requests",async(
   await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
  }finally{releasePrimary();releaseAlternate()}
 });
+
+
+test("public X previews survive reload and refresh automatically without a blank card",async({page})=>{
+ const nativeId="1234567890123456789",alternateId="1234567890123456790";
+ const base={createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false};
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[
+  {...base,id:"native-cache",text:"Native cache fixture https://x.com/example/status/"+nativeId},
+  {...base,id:"alternate-cache",text:"Alternate cache fixture https://x.com/example/status/"+alternateId}
+ ]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
+ const entities={hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]};
+ let delayed=false,primaryRequests=0,alternateRequests=0;
+ let releasePrimary!:()=>void,releaseAlternate!:()=>void;
+ const primaryGate=new Promise<void>(resolve=>{releasePrimary=resolve});
+ const alternateGate=new Promise<void>(resolve=>{releaseAlternate=resolve});
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",async r=>{
+  const id=new URL(r.request().url()).pathname.split("/").pop();
+  primaryRequests++;
+  if(delayed)await primaryGate;
+  if(id===alternateId)return r.fulfill({status:503,headers:{"access-control-allow-origin":"*"},json:{error:"unavailable"}});
+  const text=delayed?"Updated native preview":"Initial native preview";
+  return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:{__typename:"Tweet",id_str:nativeId,text,display_text_range:[0,text.length],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities,favorite_count:1,conversation_count:0,reply_count:0,retweet_count:0}}});
+ });
+ await page.route("https://api.fxtwitter.com/status/**",async r=>{
+  alternateRequests++;
+  if(delayed)await alternateGate;
+  return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id:alternateId,text:delayed?"Updated alternate preview":"Initial alternate preview",author:{name:"Example author",screen_name:"example"}}}});
+ });
+ const nativeCard=page.locator(".feed-post-shared-x").filter({hasText:"Native cache fixture"});
+ const altCard=page.locator(".feed-post-shared-x").filter({hasText:"Alternate cache fixture"});
+ try{
+  await page.goto("/feed/");
+  await expect(nativeCard.locator(".feed-native-x")).toContainText("Initial native preview");
+  await expect(altCard.locator(".feed-native-x")).toContainText("Initial alternate preview");
+  await expect.poll(()=>page.evaluate(([a,b])=>{const rows=JSON.parse(localStorage.getItem("yojohan:public-x-preview:v1")||"{}");return [rows[a]?.kind,rows[b]?.kind]},[nativeId,alternateId])).toEqual(["native","alternate"]);
+  delayed=true;primaryRequests=0;alternateRequests=0;
+  await page.reload({waitUntil:"domcontentloaded"});
+  await expect.poll(()=>primaryRequests).toBeGreaterThanOrEqual(2);
+  await expect(nativeCard.locator(".feed-native-x")).toContainText("Initial native preview");
+  await expect(altCard.locator(".feed-native-x")).toContainText("Initial alternate preview");
+  releasePrimary();
+  await expect(nativeCard.locator(".feed-native-x")).toContainText("Updated native preview");
+  await expect.poll(()=>alternateRequests,{timeout:12000}).toBeGreaterThan(0);
+  await expect(altCard.locator(".feed-native-x")).toContainText("Initial alternate preview");
+  releaseAlternate();
+  await expect(altCard.locator(".feed-native-x")).toContainText("Updated alternate preview");
+  await expect(page.locator(".feed-native-loading")).toHaveCount(0);
+ }finally{releasePrimary();releaseAlternate()}
+});
