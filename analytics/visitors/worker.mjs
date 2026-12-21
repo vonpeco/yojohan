@@ -4,17 +4,20 @@ import {maskIp,retentionDays} from "./visit.mjs";
 const pages=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
 const accountEndpoint="https://yojohan-account.madcapsoru.workers.dev/api/session";
 const origin="https://yojohan.net";
+const accountDestination="d7b493dc-29c9-4c89-a973-5c17f68f73aa";
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const days=86400000;
 const json=(body,status=200,cors=false)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",...(cors?{"Access-Control-Allow-Origin":origin,"Vary":"Origin"}:{})}});
 const bearer=(request)=>request.headers.get("Authorization")??"";
-async function ownerAllowed(request,env,fetcher){
+function ownerConfigured(env){return typeof env.VISITORS_OWNER_ID==="string"&&uuid.test(env.VISITORS_OWNER_ID)&&typeof env.VISITORS_ACCOUNT_SERVICE?.fetch==="function";}
+async function ownerAllowed(request,env){
  const authorization=bearer(request);
- if(typeof env.VISITORS_OWNER_ID!=="string"||!(/^[0-9a-f-]{36}$/i.test(env.VISITORS_OWNER_ID))||authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization))return false;
+ if(!ownerConfigured(env)||authorization.length>8192||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization))return false;
  try{
-  const response=await fetcher(accountEndpoint,{headers:{Authorization:authorization,Origin:origin,Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(5000)});
+  const response=await env.VISITORS_ACCOUNT_SERVICE.fetch(new Request(accountEndpoint,{method:"GET",headers:{Authorization:authorization,Origin:origin,Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(5000)}));
   if(!response.ok)return false;
   const data=await response.json();
-  return data?.userId===env.VISITORS_OWNER_ID;
+  return data?.userId===env.VISITORS_OWNER_ID&&data?.destination===accountDestination;
  }catch{return false;}
 }
 async function readSmallText(request){
@@ -34,7 +37,7 @@ export async function purgeExpired(env,now=new Date()){
  if(!env.VISITORS_DB)throw Error("Visitor storage unavailable");
  await env.VISITORS_DB.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()).run();
 }
-export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(url,options),now=new Date(),verificationKey=VISITORS_PUBLIC_KEY}={}){
+export async function handleVisitors(request,env,{now=new Date(),verificationKey=VISITORS_PUBLIC_KEY}={}){
  const url=new URL(request.url);
  // Readiness probe is intentionally storage-free and works with collection OFF.
  if(url.pathname==="/internal/connection-check"&&request.method==="GET"&&!url.search){
@@ -46,8 +49,8 @@ export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(u
   }
   return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
  }
- if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
  if(url.pathname==="/internal/visit"){
+  if(env.VISITORS_ENABLED!=="true"||env.VISITORS_READ_ENABLED!=="true"||!env.VISITORS_DB||!ownerConfigured(env))return json({error:"Disabled"},503);
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
   const authorization=bearer(request);
   if(!parseVisitorSignature(authorization))return json({error:"Forbidden"},403);
@@ -59,10 +62,12 @@ export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(u
   catch{return json({error:"Storage unavailable"},503);}
  }
  if(url.pathname!=="/api/visitors")return json({error:"Not found"},404);
+ // The authenticated dashboard can read existing statistics while collection is OFF.
+ if(env.VISITORS_READ_ENABLED!=="true"||!env.VISITORS_DB||!ownerConfigured(env))return json({error:"Disabled"},503);
  if(request.headers.get("Origin")!==origin)return json({error:"Forbidden"},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Authorization","Cache-Control":"no-store","Vary":"Origin"}});
  if(request.method!=="GET")return json({error:"Method not allowed"},405,true);
- if(!await ownerAllowed(request,env,fetcher))return json({error:"Forbidden"},403,true);
+ if(!await ownerAllowed(request,env))return json({error:"Forbidden"},403,true);
  const reveal=url.searchParams.get("reveal")==="1";
  const before=url.searchParams.get("before");if(before!==null&&(!/^\d{1,15}$/.test(before)||!Number.isSafeInteger(Number(before))))return json({error:"Invalid cursor"},400,true);
  const today=now.toISOString().slice(0,10),week=new Date(now.getTime()-6*days).toISOString().slice(0,10);

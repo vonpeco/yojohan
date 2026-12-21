@@ -5,8 +5,12 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 [vars]
 VISITORS_ENABLED = "false"
+VISITORS_READ_ENABLED = "false"
 # VISITORS_OWNER_ID: set to the existing verified owner subject in deployment settings.
-# VISITORS_INGEST_SECRET: configure as a secret, never in source.
+# Signing private key is Vercel production-only; Worker uses pinned public key.
+# [[services]]
+# binding = "VISITORS_ACCOUNT_SERVICE"
+# service = "yojohan-account"
 # [[d1_databases]]
 # binding = "VISITORS_DB"
 # database_name = "yojohan-visitors"
