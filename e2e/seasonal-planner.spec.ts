@@ -102,3 +102,80 @@ test("published seasonal choices are visible without login and cannot be changed
  await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Seasonal Planner",exact:true}).click();
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
 });
+
+
+test("seasonal trailers are hover previews, load only after play, and close without changing choices",async({page})=>{
+ const videoId="gY5nDXOtv_o";
+ const embed="https://www.youtube-nocookie.com/embed/"+videoId+"?autoplay=1&playsinline=1";
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"With trailer",type:"TV",members:100},{malId:12,title:"No trailer",type:"TV",members:50},{malId:13,title:"Invalid trailer",type:"TV",members:25}],meta:{}}}));
+ await page.route("https://jikan.lucashdo.com/v1/anime/**",r=>{
+  const id=Number(new URL(r.request().url()).pathname.split("/").pop());
+  return r.fulfill({json:{data:{malId:id,studios:[],genres:[],synopsis:"Loaded details "+id,trailer:{youtubeId:id===11?videoId:id===13?"https://example.invalid/":null,embedUrl:"https://example.invalid/untrusted"}},meta:{}}});
+ });
+ await page.route("https://i.ytimg.com/**",r=>r.fulfill({status:404,body:""}));
+ let playerRequests=0;
+ await page.route("https://www.youtube-nocookie.com/**",r=>{playerRequests++;return r.fulfill({contentType:"text/html",body:"<p>Mock video player</p>"})});
+ // Upgrade an old cache entry without a trailer field instead of hiding trailers for six hours.
+ await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-public-detail:v1",JSON.stringify({"11":{at:Date.now(),data:{studios:[],genres:[],synopsis:"Old details",source:"",date:"",rating:"",episodes:null,stale:false}}})));
+ await page.goto("/seasonal-planner/");
+ const card=page.locator(".seasonal-card").filter({hasText:"With trailer"});
+ await card.scrollIntoViewIfNeeded();
+ const button=card.getByRole("button",{name:"Play trailer for With trailer"});
+ await expect(button).toHaveCount(1);
+ await page.locator(".seasonal-planner h2").hover();
+ await expect(button).toHaveCSS("opacity","0");
+ expect(playerRequests).toBe(0);
+ await card.hover();
+ await expect(button).toHaveCSS("opacity","1");
+ await expect(button).toHaveCSS("background-image",/i\.ytimg\.com/);
+ await expect(card).toHaveCSS("height","260px");
+ await page.getByRole("combobox",{name:"Selection for With trailer"}).selectOption("planning");
+ await button.click();
+ const dialog=page.getByRole("dialog",{name:"Trailer for With trailer"});
+ await expect(dialog).toBeVisible();
+ await expect(dialog.locator("iframe")).toHaveAttribute("src",embed);
+ await expect(dialog.getByRole("link",{name:"Watch on YouTube"})).toHaveAttribute("href","https://www.youtube.com/watch?v="+videoId);
+ await expect.poll(()=>playerRequests).toBe(1);
+ await dialog.getByRole("button",{name:"Close",exact:true}).click();
+ await expect(dialog).not.toBeVisible();
+ await expect(page.locator(".seasonal-trailer-player")).toHaveCount(0);
+ await expect(page.getByRole("combobox",{name:"Selection for With trailer"})).toHaveValue("planning");
+ for(const [title,id] of [["No trailer",12],["Invalid trailer",13]] as const){
+  const other=page.locator(".seasonal-card").filter({hasText:title});
+  await other.scrollIntoViewIfNeeded();
+  await expect(other).toContainText("Loaded details "+id);
+  await expect(other.getByRole("button",{name:/Play trailer/})).toHaveCount(0);
+ }
+ await page.getByRole("button",{name:"List",exact:true}).click();
+ await card.hover();
+ await expect(button).toHaveCSS("opacity","1");
+ await button.click();
+ await expect(dialog).toBeVisible();
+ await page.keyboard.press("Escape");
+ await expect(dialog).not.toBeVisible();
+ await expect(page.locator(".seasonal-trailer-player")).toHaveCount(0);
+});
+
+test("seasonal trailer is accessible without hover on touch screens",async({browser})=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ try{
+  const page=await context.newPage();
+  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Mobile anime",type:"TV"}],meta:{}}}));
+  await page.route("https://jikan.lucashdo.com/v1/anime/**",r=>r.fulfill({json:{data:{malId:11,studios:[],genres:[],trailer:{youtubeId:"gY5nDXOtv_o"}},meta:{}}}));
+  await page.route("https://i.ytimg.com/**",r=>r.fulfill({status:404,body:""}));
+  await page.route("https://www.youtube-nocookie.com/**",r=>r.fulfill({contentType:"text/html",body:"<p>Mock player</p>"}));
+  await page.goto("http://127.0.0.1:4173/seasonal-planner/");
+  await page.locator(".seasonal-card").filter({hasText:"Mobile anime"}).scrollIntoViewIfNeeded();
+  const button=page.getByRole("button",{name:"Play trailer for Mobile anime"});
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toHaveCSS("opacity","1");
+  await button.tap();
+  const dialog=page.getByRole("dialog",{name:"Trailer for Mobile anime"});
+  await expect(dialog).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await dialog.getByRole("button",{name:"Close",exact:true}).tap();
+  await expect(page.locator(".seasonal-trailer-player")).toHaveCount(0);
+ }finally{await context.close()}
+});

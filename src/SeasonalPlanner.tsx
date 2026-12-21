@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
-import {CalendarRange,Download,Upload,LayoutGrid,List,Heart} from "lucide-react";
+import type {CSSProperties} from "react";
+import {CalendarRange,Download,Upload,LayoutGrid,List,Heart,Play} from "lucide-react";
 import "./seasonal-planner.css";
 import {parseSyncCode} from "./cloudSync.js";
 import {syncPlanner} from "./plannerSync.js";
@@ -50,7 +51,10 @@ function initialLayout(){try{return localStorage.getItem(VIEW_KEY)==="list"?"lis
 function displayDate(value:string){if(!/^\d{4}(?:-\d{2})?(?:-\d{2})?$/.test(value))return "TBA";if(value.length===4)return value;const d=new Date(value+(value.length===7?"-01":"")+"T00:00:00Z");if(Number.isNaN(d.getTime()))return "TBA";return new Intl.DateTimeFormat("en-US",{month:"long",...(value.length===10?{day:"numeric"} as const:{}),year:"numeric",timeZone:"UTC"}).format(d)}
 function SeasonalCard({anime:a,layout,choice,rank,disabled,onChange}:{anime:Anime;layout:"list"|"grid";choice:string;rank?:number;disabled:boolean;onChange:(value:string)=>void}){
  const {ref,data,failed,retry}=useSeasonalDetails(a.id);
- const modal=useRef<HTMLDialogElement>(null);
+ const modal=useRef<HTMLDialogElement>(null),trailerModal=useRef<HTMLDialogElement>(null);
+ const [playingTrailer,setPlayingTrailer]=useState(false);
+ const trailerId=data?.trailerId;
+ function showTrailer(){if(!trailerId||!trailerModal.current)return;trailerModal.current.showModal();setPlayingTrailer(true)}
  const studio=data?.studios.join(", ")||a.studios;
  const genres=data?.genres.length?data.genres:a.genres.split(",").map(g=>g.trim()).filter(Boolean);
  const synopsis=data?.synopsis||a.synopsis,source=data?.source||a.source,date=a.date||data?.date||"",episodes=data?.episodes??a.episodes;
@@ -58,7 +62,7 @@ function SeasonalCard({anime:a,layout,choice,rank,disabled,onChange}:{anime:Anim
  const title=<a className="seasonal-title" title={a.title} href={url} target="_blank" rel="noopener noreferrer">{a.title}</a>;
  const detailsButton=<button type="button" className="seasonal-more" onClick={()=>modal.current?.showModal()}>Details</button>;
  return <article ref={ref} className="seasonal-card" data-choice={choice}>
-  <div className="seasonal-cover">{a.cover?<img src={a.cover} alt="" loading="lazy"/>:null}{layout==="grid"&&<div className="seasonal-cover-label">{title}<p title={studio}>{studio||"Studio TBA"}</p></div>}</div>
+  <div className="seasonal-cover">{a.cover?<img src={a.cover} alt="" loading="lazy"/>:null}{layout==="grid"&&<div className="seasonal-cover-label">{title}<p title={studio}>{studio||"Studio TBA"}</p></div>}{trailerId&&<button type="button" className="seasonal-trailer-preview" style={{"--trailer-thumbnail":`url("https://i.ytimg.com/vi/${trailerId}/mqdefault.jpg")`} as CSSProperties} aria-label={"Play trailer for "+a.title} title="Play trailer" onClick={showTrailer}><span className="seasonal-trailer-icon"><Play size={16} fill="currentColor" aria-hidden="true"/></span><span className="seasonal-trailer-label">Trailer</span></button>}</div>
   <div className="seasonal-info">
    {layout==="list"&&<div className="seasonal-list-title">{title}<p>{studio||"Studio TBA"}</p></div>}
    <div className="seasonal-card-meta"><div><p className="seasonal-air-label">{a.continuing?"Continuing": "Premiere"}</p><p className="seasonal-date">{layout==="grid"?displayDate(date):date||"TBA"}</p></div>{rank!==undefined&&<span className="seasonal-popularity" title="Popularity within this season group (MAL members)"><Heart size={14} aria-hidden="true"/> #{rank}</span>}</div>
@@ -67,6 +71,7 @@ function SeasonalCard({anime:a,layout,choice,rank,disabled,onChange}:{anime:Anim
    <div className="seasonal-card-footer"><div className="seasonal-genres">{genres.slice(0,3).map(g=><span key={g}>{g}</span>)}</div><div className="seasonal-actions"><select disabled={disabled} aria-label={"Selection for "+a.title} value={choice} onChange={e=>onChange(e.target.value)}><option value="">Not selected</option>{Object.entries(choices).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>{detailsButton}</div></div>
   </div>
   <dialog ref={modal} className="seasonal-detail-dialog" aria-label={"Details for "+a.title}><div className="seasonal-dialog-heading"><h3>{a.title}</h3><button type="button" onClick={()=>modal.current?.close()}>Close</button></div><p>{displayDate(date)} · {a.type} · {episodes?episodes+" episodes":"Episodes TBA"}</p><p>Studio: {studio||"TBA"} · Source: {source||"TBA"}</p>{genres.length>0&&<p>Genres: {genres.join(", ")}</p>}{data?.rating&&<p>Rating: {data.rating}</p>}{data?.stale&&<p>Cached details</p>}<p className="seasonal-full-synopsis">{synopsis||(failed?"Details unavailable.":data?"Synopsis TBA.":"Loading details…")}</p>{failed&&<button type="button" onClick={retry}>Retry details</button>}<a href={url} target="_blank" rel="noopener noreferrer">View on MyAnimeList</a></dialog>
+  {trailerId&&<dialog ref={trailerModal} className="seasonal-detail-dialog seasonal-trailer-dialog" aria-label={"Trailer for "+a.title} onClose={()=>setPlayingTrailer(false)}><div className="seasonal-dialog-heading"><h3>{a.title}</h3><button type="button" onClick={()=>trailerModal.current?.close()}>Close</button></div>{playingTrailer&&<iframe className="seasonal-trailer-player" title={"YouTube trailer for "+a.title} src={"https://www.youtube-nocookie.com/embed/"+trailerId+"?autoplay=1&playsinline=1"} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}<a href={"https://www.youtube.com/watch?v="+trailerId} target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a></dialog>}
  </article>
 }
 
