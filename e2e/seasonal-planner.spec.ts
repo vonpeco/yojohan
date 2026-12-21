@@ -20,6 +20,14 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  await page.setViewportSize({width:390,height:844});
  await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect(choice).toBeVisible();
+ await choice.selectOption("skipping");
+ await expect(choice).toHaveValue("skipping");
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
+ await choice.selectOption("");
+ await expect(choice).toHaveValue("");
+ await expect(page.getByRole("button",{name:"My selection (0)"})).toBeVisible();
+ await page.reload();
+ await expect(choice).toHaveValue("");
 });
 
 test("compact season catalog is grouped and searched without extra requests",async({page})=>{
