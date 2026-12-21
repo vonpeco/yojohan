@@ -77,7 +77,7 @@ test("ordinary Google access presents one sign-in flow and no edit-recovery step
 test("seasonal publication action exposes locked account state without publishing browser choices",()=>{
  const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const planner=read("src/SeasonalPlanner.tsx"),page=read("src/PublicPage.tsx");
- assert.ok(planner.includes('disabled={!onPublish||syncBusy||!accountChoices||accountBlocked}'));
+ assert.ok(planner.includes('disabled={!onPublish||syncBusy||!accountChoices||accountBlocked||hasPending}'));
  assert.ok(planner.includes('ownerAccess==="locked"'));
  assert.ok(planner.includes('onPublish(publicChoices(accountChoices))'));
  assert.ok(page.includes('account.snapshot?"ready":account.busy?"opening":"locked"'));
