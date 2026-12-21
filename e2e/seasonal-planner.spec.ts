@@ -120,6 +120,7 @@ test("seasonal trailers are hover previews, load only after play, and close with
  await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-public-detail:v1",JSON.stringify({"11":{at:Date.now(),data:{studios:[],genres:[],synopsis:"Old details",source:"",date:"",rating:"",episodes:null,stale:false}}})));
  await page.goto("/seasonal-planner/");
  const card=page.locator(".seasonal-card").filter({hasText:"With trailer"});
+ await card.scrollIntoViewIfNeeded();
  const button=card.getByRole("button",{name:"Play trailer for With trailer"});
  await expect(button).toHaveCount(1);
  await page.locator(".seasonal-planner h2").hover();
@@ -166,6 +167,7 @@ test("seasonal trailer is accessible without hover on touch screens",async({brow
   await page.route("https://i.ytimg.com/**",r=>r.fulfill({status:404,body:""}));
   await page.route("https://www.youtube-nocookie.com/**",r=>r.fulfill({contentType:"text/html",body:"<p>Mock player</p>"}));
   await page.goto("http://127.0.0.1:4173/seasonal-planner/");
+  await page.locator(".seasonal-card").filter({hasText:"Mobile anime"}).scrollIntoViewIfNeeded();
   const button=page.getByRole("button",{name:"Play trailer for Mobile anime"});
   await button.scrollIntoViewIfNeeded();
   await expect(button).toHaveCSS("opacity","1");
