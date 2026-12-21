@@ -448,3 +448,23 @@ test("seasonal recovery imports missing browser choices atomically and preserves
  assert.equal((await importSeasonalChoicesDraft({client:f.client,selections,expectedRevision:2})).unchanged,true);
  assert.equal(revision,2);assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
 });
+
+import {saveSeasonalBatchDraft} from "../account-sync/destination/account-draft.mjs";
+test("batching planner changes preserves other selections, supports removal and detects stale revisions",async()=>{
+ const f=fixture(),entry=(id,choice)=>({anime:{id,title:"Anime "+id,cover:"",type:"TV",episodes:12,studios:"",source:"",synopsis:"",date:"",genres:""},choice,year:2027,season:"winter"});
+ const first="2027-winter-42",second="2027-winter-43",third="2027-winter-44";
+ const original={collection:"seasonalPlanner",id:first,payload:{value:entry(42,"planning")}};
+ f.imported.push(original);f.rows.push({...structuredClone(original),sequence:3,revision:1,deletedAt:null});
+ await saveVerifiedOrder(f);let revision=0,writes=0;
+ f.client.saveDraft=async(expected,payload)=>{if(expected!==revision)return {ok:false,conflict:true};writes++;f.rows.push({collection:"settings",id:"account:workspace-draft:v1",payload:structuredClone(payload),sequence:f.rows.length+1,revision:++revision,deletedAt:null});return {ok:true,revision};};
+ let result=await saveSeasonalBatchDraft({client:f.client,changes:{[first]:null,[second]:entry(43,"skipping"),[third]:entry(44,"considering")},expectedRevision:0});
+ assert.equal(writes,1);assert.equal(result.revision,1);
+ assert.deepEqual(result.projection.workspace.seasonalPlanner,{[second]:entry(43,"skipping"),[third]:entry(44,"considering")});
+ assert.equal((await saveSeasonalBatchDraft({client:f.client,changes:{[second]:null},expectedRevision:0})).conflict,true);
+ await assert.rejects(saveSeasonalBatchDraft({client:f.client,changes:{bad:null,[third]:null},expectedRevision:1}),/Invalid/);
+ assert.equal(writes,1);
+ result=await saveSeasonalBatchDraft({client:f.client,changes:{[first]:entry(42,"planning"),[second]:null},expectedRevision:1});
+ assert.equal(writes,2);assert.deepEqual(result.projection.workspace.seasonalPlanner,{[first]:entry(42,"planning"),[third]:entry(44,"considering")});
+ assert.ok((await saveSeasonalBatchDraft({client:f.client,changes:{[first]:entry(42,"planning")},expectedRevision:2})).unchanged);
+ assert.deepEqual((await readAccountWithOrder(f.client)).imported,f.imported);
+});
