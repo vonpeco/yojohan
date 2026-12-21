@@ -36,9 +36,10 @@ test("collection stays disabled; signed body passes verification before writes",
  const auth=await signVisitorRequest(privateKey,"POST",visit,body,now);
  const req=(text=body)=>new Request("https://example.workers.dev"+visit,{method:"POST",headers:{"Content-Type":"application/json",Authorization:auth},body:text});
  const options={now,verificationKey:publicKey};
- assert.equal((await handleVisitors(req(),{VISITORS_ENABLED:"false",VISITORS_DB:db},options)).status,503);
- assert.equal((await handleVisitors(req(body.replace("feed","stacks")),{VISITORS_ENABLED:"true",VISITORS_DB:db},options)).status,403);
+ const configured={VISITORS_READ_ENABLED:"true",VISITORS_OWNER_ID:"11111111-1111-4111-8111-111111111111",VISITORS_ACCOUNT_SERVICE:{fetch:async()=>{throw Error("ingestion must not consult owner auth");}},VISITORS_DB:db};
+ assert.equal((await handleVisitors(req(),{...configured,VISITORS_ENABLED:"false"},options)).status,503);
+ assert.equal((await handleVisitors(req(body.replace("feed","stacks")),{...configured,VISITORS_ENABLED:"true"},options)).status,403);
  assert.equal(writes,0);
- assert.equal((await handleVisitors(req(),{VISITORS_ENABLED:"true",VISITORS_DB:db},options)).status,204);
+ assert.equal((await handleVisitors(req(),{...configured,VISITORS_ENABLED:"true"},options)).status,204);
  assert.equal(writes,1);
 });
