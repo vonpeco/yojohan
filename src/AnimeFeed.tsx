@@ -4,6 +4,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmbeddedTweet, useTweet, enrichTweet, TweetContainer, TweetHeader, TweetInReplyTo, TweetBody, TweetMedia, TweetInfo, TweetActions, TweetReplies, QuotedTweet } from "react-tweet";
 import avatar from "../avatar.png";
 import "./anime-feed.css";
+import {readPublicXPreview,rememberPublicXPreview,forgetPublicXPreview} from "./publicXPreviewCache";
 import {readFeedImage, uploadFeedImage, type CloudImage} from "./feedMedia";
 import type {AccountMedia} from "./accountFeedBridge";
 import {youtubeVideo,youtubeTextParts,youtubeEmbed,type YouTubeVideo} from "./feedYouTube.mjs";
@@ -105,7 +106,30 @@ function trustedXMedia(value:unknown,host:string){
  if(typeof value!=="string")return "";
  try{const url=new URL(value);return url.protocol==="https:"&&url.hostname===host&&!url.username&&!url.password&&!url.port?url.href:"";}catch{return "";}
 }
-function AlternateXPreview({id}:{id:string}){
+type NativeTweet=NonNullable<ReturnType<typeof useTweet>["data"]>;
+type XPreviewSnapshot={kind:"native";data:NativeTweet}|{kind:"alternate";data:FxPost};
+function validFxPost(t:unknown,id:string):t is FxPost{
+ const v=t as FxPost|null;
+ return !!v&&v.id===id&&typeof v.text==="string"&&typeof v.author?.name==="string"&&typeof v.author?.screen_name==="string";
+}
+function readXPreviewSnapshot(id:string):XPreviewSnapshot|null{
+ const cached=readPublicXPreview(id);
+ if(!cached)return null;
+ if(cached.kind==="alternate"&&validFxPost(cached.data,id))return {kind:"alternate",data:cached.data};
+ if(cached.kind==="native"){
+  const t=cached.data as NativeTweet;
+  if(t?.id_str===id&&typeof t.text==="string"&&t.user&&t.entities)return {kind:"native",data:t};
+ }
+ return null;
+}
+// A bad cached object cannot permanently hide a later valid network response.
+class XPreviewSnapshotCard extends Component<{id:string;snapshot:XPreviewSnapshot},{failed:boolean}>{
+ state={failed:false};
+ static getDerivedStateFromError(){return {failed:true};}
+ componentDidUpdate(prev:Readonly<{id:string;snapshot:XPreviewSnapshot}>){if(this.state.failed&&prev.snapshot.data!==this.props.snapshot.data)this.setState({failed:false});}
+ render(){const {id,snapshot}=this.props;return this.state.failed?<XPreviewFallback id={id}/>:snapshot.kind==="native"?<NativeXCard id={id} data={snapshot.data}/>:<FxXCard id={id} post={snapshot.data}/>;}
+}
+function AlternateXPreview({id,cached}:{id:string;cached:XPreviewSnapshot|null}){
  const [post,setPost]=useState<FxPost|null>(null);
  const [loading,setLoading]=useState(true);
  const [attempt,setAttempt]=useState(0);
@@ -116,12 +140,15 @@ function AlternateXPreview({id}:{id:string}){
   setLoading(true);setPost(null);
   fetch("https://api.fxtwitter.com/status/"+id,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"})
    .then(async response=>{if(!response.ok)throw Error();return response.json();})
-   .then(result=>{const t=result?.tweet;if(result?.code!==200||t?.id!==id||typeof t.text!=="string"||typeof t.author?.name!=="string"||typeof t.author?.screen_name!=="string")throw Error();if(active)setPost(t);})
-   .catch(()=>{}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
+   .then(result=>{const t=result?.tweet;if(result?.code!==200||!validFxPost(t,id))throw Error();if(active){setPost(t);rememberPublicXPreview(id,{kind:"alternate",data:t});}})
+   .catch(()=>{if(active)forgetPublicXPreview(id);}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
  },[id,attempt]);
- if(loading)return null;
+ if(loading)return cached&&attempt===0?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
  if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
+ return <XPreviewSnapshotCard id={id} snapshot={{kind:"alternate",data:post}}/>;
+}
+function FxXCard({id,post}:{id:string;post:FxPost}){
  const avatar=trustedXMedia(post.author.avatar_url,"pbs.twimg.com");
  const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4);
  const videos=(Array.isArray(post.media?.videos)?post.media.videos:[]).slice(0,4);
@@ -139,8 +166,15 @@ function AlternateXPreview({id}:{id:string}){
 function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
+ const [snapshot]=useState(()=>allowAlternate?readXPreviewSnapshot(id):null);
+ const cached=allowAlternate?snapshot:null;
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
- if(data&&!error){
+ useEffect(()=>{if(allowAlternate&&data&&!error&&data.id_str===id)rememberPublicXPreview(id,{kind:"native",data});},[allowAlternate,data,error,id]);
+ if(data&&!error)return <XPreviewSnapshotCard id={id} snapshot={{kind:"native",data}}/>;
+ if(error||timedOut||!isLoading)return allowAlternate?<AlternateXPreview id={id} cached={cached}/>:<XPreviewFallback id={id}/>;
+ return cached?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
+}
+function NativeXCard({id,data}:{id:string;data:NativeTweet}){
   const tweet=enrichTweet(data);
   const renderMedia=(entry:typeof tweet|NonNullable<typeof tweet.quoted_tweet>)=>{
    const photos=entry.mediaDetails?.filter(item=>item.type==="photo");
@@ -155,9 +189,6 @@ function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
   const hasVideo=(entry:typeof tweet|NonNullable<typeof quote>)=>entry.mediaDetails?.some(item=>item.type==="video"||item.type==="animated_gif");
   if(!hasVideo(tweet)&&!(quote&&hasVideo(quote)))return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={data}/></div>;
   return <div className="feed-native-x" data-theme="dark"><TweetContainer><TweetHeader tweet={tweet}/>{tweet.in_reply_to_status_id_str&&<TweetInReplyTo tweet={tweet}/>}<TweetBody tweet={tweet}/>{renderMedia(tweet)}{quote&&<><QuotedTweet tweet={{...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type==="photo")}}/>{hasVideo(quote)&&renderMedia({...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type!=="photo")})}</>}<TweetInfo tweet={tweet}/><TweetActions tweet={tweet}/><TweetReplies tweet={tweet}/></TweetContainer></div>;
- }
- if(error||timedOut||!isLoading)return allowAlternate?<AlternateXPreview id={id}/>:<XPreviewFallback id={id}/>;
- return null;
 }
 function XPostEmbed({id,allowAlternate}: {id:string;allowAlternate:boolean}) {
  return <div className="feed-x-card"><XPreviewBoundary key={id} id={id}><NativeXPost id={id} allowAlternate={allowAlternate}/></XPreviewBoundary></div>;
