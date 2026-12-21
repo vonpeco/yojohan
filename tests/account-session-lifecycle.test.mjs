@@ -58,10 +58,10 @@ test("trusted device unlock is available only after verification and keeps revoc
 
 test("ordinary Google access presents one sign-in flow and no edit-recovery step on trusted devices",()=>{
  const provider=readFileSync(new URL("../src/GoogleAccount.tsx",import.meta.url),"utf8");
- assert.ok(provider.includes('await lifecycle.unlock(getVerifiedFeedSession,undefined)'));
+ assert.ok(provider.includes('await lifecycle.unlock(restoreSession,undefined)'));
  assert.ok(!provider.includes('Recuperando edición'));
  assert.ok(!provider.includes('Activar edición'));
- assert.ok(provider.includes('opening?"Iniciando sesión…"'));
+ assert.ok(provider.includes('opening&&loginRequested?"Iniciando sesión…"'));
  assert.ok(provider.includes('const needsRecovery=account.verified&&!account.snapshot&&!account.busy'));
  assert.ok(provider.includes('needsRecovery&&<>{account.trusted&&'));
  assert.ok(provider.includes('<details className="account-device-options" id="account-recovery-options"><summary>Recuperar acceso</summary>{recoveryForm}</details>'));
@@ -80,5 +80,17 @@ test("seasonal publication action exposes locked account state without publishin
  assert.ok(planner.includes('disabled={!onPublish||syncBusy||!accountChoices||accountBlocked||hasPending}'));
  assert.ok(planner.includes('ownerAccess==="locked"'));
  assert.ok(planner.includes('onPublish(publicChoices(accountChoices))'));
- assert.ok(page.includes('account.snapshot?"ready":account.busy?"opening":"locked"'));
+ assert.ok(page.includes('account.snapshot?"ready":account.busy?undefined:"locked"'));
+});
+
+test("automatic session restoration is quiet, deduplicated and reuses only the current verified connection",()=>{
+ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+ const provider=read("src/GoogleAccount.tsx"),page=read("src/PublicPage.tsx");
+ assert.ok(provider.includes('if(event==="INITIAL_SESSION"){setTimeout(initial,0);return;}'));
+ assert.ok(provider.includes('if(!closed&&!initialStarted){initialStarted=true;void verify(client);}'));
+ assert.ok(provider.includes('const quietOpening=opening&&!loginRequested'));
+ assert.ok(provider.includes('visibility:"hidden"'));
+ assert.ok(page.includes('account.verified&&!account.snapshot&&!account.busy?" mobile-account-open"'));
+ assert.ok(provider.includes('restoreSession=()=>restoreAttempt===0?Promise.resolve(connection):getVerifiedFeedSession()'));
+ assert.ok(provider.includes('if(!connection||connection.owner!==deviceOwner)throw Error("Session changed")'));
 });
