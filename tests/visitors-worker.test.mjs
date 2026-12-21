@@ -35,7 +35,7 @@ test("verified owner reads aggregates while ingestion is off, no address or slot
  const revealed=await handleVisitors(dashboard("a.b.c","?reveal=1"),env,{now});assert.deepEqual(await revealed.json(),data);
 });
 test("ingestion remains off independently of dashboard access; unsigned requests fail closed; purge still works",async()=>{
- const req=()=>new Request("https://example.workers.dev/internal/aggregate",{method:"POST",headers:{Authorization:"Bearer invalid","Content-Type":"application/json"},body:JSON.stringify({page:"feed",ip:"192.0.2.15",country:"AR",source:null,device:"desktop"})});
+ const req=()=>new Request("https://example.workers.dev/internal/aggregate-local",{method:"POST",headers:{Authorization:"Bearer invalid","Content-Type":"application/json"},body:JSON.stringify({page:"feed",ip:"192.0.2.15",country:"AR",source:null,device:"desktop"})});
  assert.equal((await handleVisitors(req(),env,{now})).status,503);
  assert.equal((await handleVisitors(req(),{...env,VISITORS_ENABLED:"true",VISITORS_READ_ENABLED:"false"},{now})).status,503);
  assert.equal((await handleVisitors(req(),{...env,VISITORS_ENABLED:"true"},{now})).status,403);

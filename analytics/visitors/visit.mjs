@@ -6,7 +6,13 @@ export const slots=4096;
 export const sections=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
 export const sources=new Set(["Direct / unknown","X","Google","YouTube","Reddit","MyAnimeList","Discord","Instagram","Facebook","Other site"]);
 export const devices=new Set(["mobile","desktop","unknown"]);
-export function dayOf(now){return now.toISOString().slice(0,10);}
+export const offsetMs=3*60*60*1000;
+export function utcDayOf(now){return now.toISOString().slice(0,10);}
+export function dayOf(now){return utcDayOf(new Date(now.getTime()-offsetMs));}
+export function hourOf(now){return String(new Date(now.getTime()-offsetMs).getUTCHours()).padStart(2,"0");}
+// Label daily sketches by the UTC date on which the Argentine day ends.
+// This preserves the sketch created shortly before local midnight on the old UTC release.
+export function sketchDay(localDay){return utcDayOf(new Date(Date.parse(localDay+"T00:00:00Z")+86400000));}
 function sourceOf(value,origin){
  try{
   const ref=new URL(value||"");if(!["https:","http:"].includes(ref.protocol)||ref.origin===origin)return "Direct / unknown";
@@ -27,7 +33,7 @@ export async function dailySlot(ip,key,day){
  // 12 bits only. Collisions are intentional. No full hash leaves this function.
  return ((digest[0]<<8)|digest[1])&(slots-1);
 }
-export async function classifyVisit(request,trusted,key,now=new Date()){
+export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=false}={}){
  const url=new URL(request.url),h=request.headers;
  if(url.origin!=="https://yojohan.net"||request.method!=="GET")return null;
  if(h.get("sec-gpc")==="1"||h.get("dnt")==="1")return null;
@@ -39,8 +45,8 @@ export async function classifyVisit(request,trusted,key,now=new Date()){
  const ua=h.get("user-agent")||"";if(/bot|crawler|spider|slurp/i.test(ua))return null;
  const device=/mobile|android|iphone/i.test(ua)?"mobile":ua?"desktop":"unknown";
  const country=/^[A-Z]{2}$/.test(trusted?.country??"")?trusted.country:"Unknown";
- const day=dayOf(now);
- return {day,page:path||"feed",country,source:sourceOf(h.get("referer"),url.origin),device,slot:await dailySlot(trusted?.ip,key,day)};
+ const day=legacy?utcDayOf(now):dayOf(now);
+ return {day,page:path||"feed",country,source:sourceOf(h.get("referer"),url.origin),device,slot:await dailySlot(trusted?.ip,key,legacy?day:sketchDay(day))};
 }
 export function estimateConnections(occupied,measured){
  if(!occupied||!measured)return 0;
