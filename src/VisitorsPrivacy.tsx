@@ -9,8 +9,8 @@ export default function VisitorsPrivacy(){
   const next=optedOut();setDisabled(next);setMessage(next?"Registro desactivado en este navegador.":disabled?"Preferencia eliminada.":"No se pudo guardar la preferencia.");
  }
  return <details className="visitors-privacy"><summary>Privacy · Privacidad</summary>
- <p>Cuando está habilitado, yojohan. registra solicitudes de páginas en el servidor para conocer el uso del sitio. El registro puede incluir fecha, sección, dirección IP, país aproximado, dominio de procedencia y tipo general de dispositivo. No identifica personas ni utiliza huellas digitales o cookies publicitarias.</p>
- <p>El historial es privado para la administradora. Las IP se conservan hasta 30 días y después quedan únicamente estadísticas agregadas sin direcciones IP. El servicio utiliza Vercel y Cloudflare. Se respetan las señales Global Privacy Control y Do Not Track.</p>
+ <p>Cuando está habilitado, yojohan. cuenta solicitudes de páginas en el servidor para conocer el uso del sitio. Conserva estadísticas agrupadas por día, hora, sección, país aproximado, procedencia general y dispositivo, sin registrar IPs completas, URLs de origen ni historiales individuales.</p>
+ <p>La dirección de red se utiliza de forma transitoria para estimar conexiones únicas mediante grupos pequeños que cambian cada día. No se guarda la dirección ni un identificador individual; los grupos se eliminan después del día siguiente y los totales agrupados tras 30 días. Las cifras son aproximadas. Solo la administradora accede al panel. El servicio utiliza Vercel y Cloudflare y respeta Global Privacy Control, Do Not Track y la opción de desactivar el registro.</p>
  <button type="button" onClick={change}>{disabled?"Permitir registro de visitas":"Desactivar registro de visitas"}</button><small role="status">{message}</small>
  <p>La preferencia se guarda mediante una cookie de este sitio. No afecta registros anteriores ni el funcionamiento de la página.</p></details>;
 }

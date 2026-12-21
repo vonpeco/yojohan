@@ -1,0 +1,153 @@
+name: Deploy privacy-preserving Visitors aggregates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-visitors-aggregates.yml']
+permissions:
+  contents: read
+concurrency:
+  group: provision-visitors-d1
+  cancel-in-progress: false
+jobs:
+  link:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify existing owner and deploy only the aggregate endpoint
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_VISITORS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {readFile} from "node:fs/promises";
+          const {CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account}=process.env;
+          if(!token||!(/^[a-f0-9]{32}$/i.test(account||"")))throw Error("Cloudflare credentials unavailable.");
+          const base="https://api.cloudflare.com/client/v4/accounts/"+account;
+          const name="yojohan-visitors",script="/workers/scripts/"+name;
+          async function api(path,method="GET",body){
+            const form=body instanceof FormData;
+            const response=await fetch(base+path,{method,headers:{Authorization:"Bearer "+token,...(body&&!form?{"Content-Type":"application/json"}:{})},body:body?(form?body:JSON.stringify(body)):undefined,redirect:"error",signal:AbortSignal.timeout(20000)});
+            const data=await response.json().catch(()=>null);
+            if(!response.ok||data?.success!==true)throw Error("Cloudflare "+method+" failed: HTTP "+response.status+" at "+path.replace(/\/d1\/database\/.+/,"/d1/database/[id]"));
+            return data;
+          }
+          const matches=[];
+          for(let page=1;page<=100;page++){
+            const data=await api("/d1/database?page="+page+"&per_page=100");
+            if(!Array.isArray(data.result))throw Error("Unexpected database list.");
+            matches.push(...data.result.filter(d=>d.name===name));
+            if(data.result.length<100||page*100>=data.result_info?.total_count)break;
+            if(page===100)throw Error("Database listing incomplete.");
+          }
+          if(matches.length!==1||!matches[0].uuid)throw Error("Dedicated database missing or ambiguous.");
+          const id=matches[0].uuid;
+          const db=(await api("/d1/database/"+encodeURIComponent(id))).result;
+          if(db?.name!==name||db.uuid!==id)throw Error("Wrong database.");
+          async function noRecords(){
+            for(const table of ["visitor_requests","visitor_daily_counts"]){
+              const q=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:"SELECT COUNT(*) AS count FROM "+table});
+              if(q.result?.[0]?.success!==true||Number(q.result[0]?.results?.[0]?.count)!==0)throw Error("Expected empty visitor storage.");
+            }
+          }
+          await noRecords();
+          const byName=settings=>{
+            if(!Array.isArray(settings?.bindings))throw Error("Unexpected Worker bindings.");
+            const map=new Map(settings.bindings.map(b=>[b.name,b]));
+            if(map.size!==settings.bindings.length)throw Error("Duplicate bindings.");
+            return map;
+          };
+          // Read only existing authoritative owner settings. Never log values or touch either source.
+          const accountSettings=byName((await api("/workers/scripts/yojohan-account/settings")).result);
+          const legacySettings=byName((await api("/workers/scripts/vonpeco-challenges-sync/settings")).result);
+          if(accountSettings.get("ACCOUNT_DB")?.type!=="d1"||accountSettings.get("ACCOUNT_DB").id===id||legacySettings.get("AWC_DB")?.type!=="d1"||legacySettings.get("AWC_DB").id===id)throw Error("Account database isolation not verified.");
+          const oldService=legacySettings.get("ACCOUNT_AUTH_SERVICE");
+          if(oldService?.type!=="service"||oldService.service!=="yojohan-account"||oldService.environment&&oldService.environment!=="production")throw Error("Existing owner authentication service mismatch.");
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          const allowed=accountSettings.get("ACCOUNT_ALLOWED_SUBJECTS");
+          const existingOwner=legacySettings.get("ACCOUNT_PUBLIC_OWNER");
+          if(!["plain_text","secret_text"].includes(allowed?.type)||!["plain_text","secret_text"].includes(existingOwner?.type))throw Error("Authoritative owner bindings missing.");
+          const values=allowed.type==="plain_text"?String(allowed.text||"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean):null;
+          if(values&&(!values.length||!values.every(v=>uuid.test(v))))throw Error("Invalid account allowlist.");
+          const bridgeOwner=existingOwner.type==="plain_text"?String(existingOwner.text||"").trim().toLowerCase():null;
+          if(bridgeOwner!==null&&!uuid.test(bridgeOwner))throw Error("Invalid configured owner.");
+          const owner=bridgeOwner??(values?.length===1?values[0]:null);
+          if(!owner||values&&!values.includes(owner))throw Error("Owner cannot be uniquely verified from readable settings; no changes made.");
+          const settings=(await api(script+"/settings")).result;
+          const prior=byName(settings);
+          const baseBindings=[{name:"VISITORS_DB",type:"d1",id},{name:"VISITORS_ENABLED",type:"plain_text",text:"false"}];
+          const newBindings=[...baseBindings,{name:"VISITORS_OWNER_ID",type:"plain_text",text:owner},{name:"VISITORS_READ_ENABLED",type:"plain_text",text:"true"},{name:"VISITORS_ACCOUNT_SERVICE",type:"service",service:"yojohan-account",environment:"production"}];
+          const matchesBindings=(map,list)=>map.size===list.length&&list.every(b=>Object.entries(b).every(([k,v])=>map.get(b.name)?.[k]===v||k==="environment"&&v==="production"&&map.get(b.name)?.[k]===undefined));
+          if(!matchesBindings(prior,newBindings))throw Error("Refusing to replace differently configured or enabled Visitors Worker.");
+          const enabledBindings=newBindings.map(b=>b.name==="VISITORS_ENABLED"?{...b,text:"true"}:b);
+          const sql=(await readFile("analytics/visitors/aggregate-schema.sql","utf8")).split("\n").filter(line=>!line.trim().startsWith("--")).join("\n").split(";").map(p=>p.trim()).filter(Boolean);
+          for(const statement of sql){
+            if(!/^CREATE (?:TABLE|INDEX) IF NOT EXISTS visitor_(?:aggregate_|daily_slots)/i.test(statement))throw Error("Unexpected schema statement.");
+            const q=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:statement});
+            if(q.result?.[0]?.success!==true)throw Error("Aggregate schema migration failed.");
+          }
+          const schedule=(await api(script+"/schedules")).result;
+          const scheduled=Array.isArray(schedule)?schedule:schedule?.schedules;
+          if(!Array.isArray(scheduled)||!scheduled.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule missing.");
+          const domain=(await api("/workers/subdomain")).result;
+          if(domain?.subdomain!=="madcapsoru"||(await api(script+"/subdomain")).result?.enabled!==true)throw Error("Unexpected dedicated Worker route.");
+          const form=new FormData();
+          form.append("metadata",new Blob([JSON.stringify({main_module:"worker.mjs",compatibility_date:"2026-12-01",compatibility_flags:["nodejs_compat"],bindings:enabledBindings})],{type:"application/json"}));
+          for(const file of ["worker.mjs","visit.mjs","signing.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
+          await api(script,"PUT",form);
+          if(!matchesBindings(byName((await api(script+"/settings")).result),enabledBindings))throw Error("Aggregate configuration verification failed.");
+          const host="https://yojohan-visitors.madcapsoru.workers.dev";
+          async function check(path,options,status,expect){
+            for(let attempt=0;attempt<8;attempt++){
+              try{
+                const r=await fetch(host+path,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+                if(r.status===status&&(!expect||expect(r)))return;
+              }catch{}
+              if(attempt<7)await new Promise(resolve=>setTimeout(resolve,5000));
+            }
+            throw Error("Unexpected HTTP response for "+path+" (expected "+status+").");
+          }
+          await check("/internal/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},410);
+          await check("/internal/aggregate",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},403);
+          await check("/api/visitors",{headers:{Origin:"https://yojohan.net"}},403);
+          await check("/api/visitors",{headers:{Origin:"https://yojohan.net",Authorization:"Bearer a.b.c"}},403);
+          await check("/api/visitors",{method:"OPTIONS",headers:{Origin:"https://yojohan.net","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"Authorization"}},204,r=>r.headers.get("Access-Control-Allow-Origin")==="https://yojohan.net");
+          await check("/api/visitors",{method:"OPTIONS",headers:{Origin:"https://example.invalid","Access-Control-Request-Method":"GET"}},403);
+          await noRecords();
+          const finalSchedule=(await api(script+"/schedules")).result;
+          const entries=Array.isArray(finalSchedule)?finalSchedule:finalSchedule?.schedules;
+          if(!Array.isArray(entries)||!entries.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule verification failed.");
+          console.log("Private owner access intact, old IP endpoint retired, unsigned requests rejected, retention scheduled.");
+          const probeUrl="https://yojohan.net/api/visitors/connection-check";
+          let ready=false;
+          for(let attempt=0;attempt<45;attempt++){
+            const probe=await fetch(probeUrl,{redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000)}).catch(()=>null);
+            if(probe?.status===204&&probe.headers.get("X-Visitors-Check")==="connected"&&probe.headers.get("X-Visitors-Mode")==="aggregate-ready"){ready=true;break;}
+            await new Promise(resolve=>setTimeout(resolve,8000));
+          }
+          if(!ready)throw Error("Public production aggregate connection not confirmed.");
+          console.log("New production aggregate connection confirmed on yojohan.net.");
+          // One actual HTML navigation; verify only aggregate counts, never read or log slots.
+          const total=async()=>{
+            const q=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:"SELECT COALESCE(SUM(requests),0) AS count FROM visitor_aggregate_counts WHERE kind='page' AND label='history'"});
+            if(q.result?.[0]?.success!==true)throw Error("Aggregate smoke query failed.");
+            return Number(q.result[0]?.results?.[0]?.count);
+          };
+          const before=await total();
+          const visit=await fetch("https://yojohan.net/history",{headers:{Accept:"text/html","User-Agent":"Yojohan deployment verification"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
+          if(!visit.ok)throw Error("Public HTML request failed.");
+          let counted=false;
+          for(let attempt=0;attempt<10;attempt++){
+            if(await total()>before){counted=true;break;}
+            await new Promise(resolve=>setTimeout(resolve,1500));
+          }
+          if(!counted)throw Error("No increased aggregate count after public HTML navigation.");
+          await noRecords();
+          console.log("Production HTML smoke request increased aggregate page count; legacy raw-IP tables remain empty. Smoke request contributes to statistics.");
+          JS
