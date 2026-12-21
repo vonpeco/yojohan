@@ -454,18 +454,28 @@ export async function importSeasonalChoicesDraft({client,selections,expectedRevi
  return commitNewFeedDraft(client,current,next,expectedRevision);
 }
 export async function saveSeasonalOverrideDraft({client,id,value,expectedRevision}){
- if(!validSeasonalOverride(id,value)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid planner request");
- const state=await readAccountWithOrder(client),current=projectDraft(state);
+ return saveSeasonalBatchDraft({client,changes:{[id]:value},expectedRevision});
+}
+// Apply a group of explicit status changes in one revision-checked encrypted draft.
+// The imported snapshot and all other sections are preserved.
+export async function saveSeasonalBatchDraft({client,changes,expectedRevision}){
+ if(!changes||typeof changes!=="object"||Array.isArray(changes)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid planner request");
+ const entries=Object.entries(changes);
+ if(!entries.length||entries.length>100||entries.some(([id,value])=>!validSeasonalOverride(id,value)))throw Error("Invalid planner request");
+ const options={pageSize:50};
+ const state=await readAccountWithOrder(client,options),current=projectDraft(state);
  if(current.revision!==expectedRevision)return {ok:false,conflict:true};
  const planner=current.projection.workspace.seasonalPlanner;
- if(JSON.stringify(planner[id]??null)===JSON.stringify(value))return {ok:true,unchanged:true,...current};
- const overrides=(current.payload.seasonalOverrides??[]).filter(r=>r.id!==id);
+ const changed=entries.filter(([id,value])=>JSON.stringify(planner[id]??null)!==JSON.stringify(value));
+ if(!changed.length)return {ok:true,unchanged:true,...current};
+ const ids=new Set(changed.map(([id])=>id));
+ const overrides=(current.payload.seasonalOverrides??[]).filter(r=>!ids.has(r.id));
  const basePayload={...current.payload,seasonalOverrides:overrides};
  const without=projectDraft({...state,draft:{revision:expectedRevision,payload:basePayload}});
- if(JSON.stringify(without.projection.workspace.seasonalPlanner[id]??null)!==JSON.stringify(value))overrides.push({id,value});
+ for(const [id,value] of changed)if(JSON.stringify(without.projection.workspace.seasonalPlanner[id]??null)!==JSON.stringify(value))overrides.push({id,value});
  const next={...current.payload,seasonalOverrides:overrides};
  projectDraft({...state,draft:{revision:expectedRevision,payload:next}});
- return commitNewFeedDraft(client,current,next,expectedRevision);
+ return commitNewFeedDraft(client,current,next,expectedRevision,options);
 }
 export async function saveAskReplyDraft({client,id,text,expectedRevision}){
  if(!validReply(text)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error("Invalid reply request");
