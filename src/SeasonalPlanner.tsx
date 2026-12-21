@@ -78,8 +78,8 @@ function SeasonalCard({anime:a,layout,choice,rank,disabled,saving,saveFailed,syn
 }
 
 function publicChoices(saved:SavedMap){return Object.fromEntries(Object.entries(saved).map(([key,{anime:a,choice,year,season}])=>[key,{anime:{id:a.id,title:a.title,cover:a.cover,type:a.type,episodes:a.episodes,date:a.date,...(a.continuing===true?{continuing:true}:{})},choice,year,season}]))}
-export type PlannerAccountStorage={selections:unknown;save:(id:string,value:Saved|null)=>Promise<void>;refresh:()=>Promise<void>;importChoices?:(selections:SavedMap)=>Promise<void>};
-export default function SeasonalPlanner({privateMode=false,syncCode="",api="",accountStorage,published,onPublish,ownerAccess,onRecover}:{privateMode?:boolean;syncCode?:string;api?:string;accountStorage?:PlannerAccountStorage;published?:unknown;onPublish?:(value:unknown)=>Promise<void>;ownerAccess?:"opening"|"locked"|"ready";onRecover?:()=>void}={}){
+export type PlannerAccountStorage={selections:unknown;saveBatch:(changes:Record<string,Saved|null>)=>Promise<void>;refresh:()=>Promise<void>;importChoices?:(selections:SavedMap)=>Promise<void>};
+export default function SeasonalPlanner({privateMode=false,syncCode="",api="",accountStorage,published,onPublish,ownerAccess,onRecover,onPendingChange}:{privateMode?:boolean;syncCode?:string;api?:string;accountStorage?:PlannerAccountStorage;published?:unknown;onPublish?:(value:unknown)=>Promise<void>;ownerAccess?:"opening"|"locked"|"ready";onRecover?:()=>void;onPendingChange?:(pending:boolean)=>void}={}){
  const accountMode=!!accountStorage;
  const publicMode=!accountMode&&!privateMode&&published!==undefined&&published!==null;
  let publicSaved:SavedMap|null=null;
@@ -98,7 +98,18 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  const missingBrowser=Object.keys(browserChoices).filter(id=>!Object.hasOwn(accountChoices??{},id)).length;
  const conflictingBrowser=Object.entries(browserChoices).filter(([id,v])=>accountChoices?.[id]&&accountChoices[id].choice!==v.choice).length;
  const [accountBlocked,setAccountBlocked]=useState(false);
- const [pendingChoice,setPendingChoice]=useState<{id:string;value:string}|null>(null),[failedChoice,setFailedChoice]=useState<string|null>(null);
+ const [pendingChoices,setPendingChoices]=useState<Record<string,Saved|null>>({});
+ const pendingCount=Object.keys(pendingChoices).length,hasPending=pendingCount>0;
+ const accountStorageRef=useRef(accountStorage);accountStorageRef.current=accountStorage;
+ const accountAvailable=!!accountChoices;
+ const displayedSaved={...saved};
+ if(accountMode)for(const [id,value] of Object.entries(pendingChoices)){if(value===null)delete displayedSaved[id];else displayedSaved[id]=value;}
+ useEffect(()=>{onPendingChange?.(hasPending);},[hasPending,onPendingChange]);
+ useEffect(()=>{
+  if(!hasPending)return;
+  const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=""};
+  window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn)
+ },[hasPending]);
  const [catalog,setCatalog]=useState<Anime[]>([]),[stale,setStale]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [retry,setRetry]=useState(0),[view,setView]=useState<"all"|"selected">(publicMode?"selected":"all"),[filter,setFilter]=useState<"all"|Choice>("all");
@@ -155,26 +166,40 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  async function refreshAccount(){
   if(!accountStorage||syncing.current)return;
   syncing.current=true;setSyncBusy(true);
-  try{await accountStorage.refresh();setAccountBlocked(false);setFailedChoice(null);setNotice("Choices refreshed.")}
+  try{await accountStorage.refresh();setAccountBlocked(false);setNotice("Choices refreshed.")}
   catch{setNotice("Could not refresh choices.")}
   finally{syncing.current=false;setSyncBusy(false)}
  }
+ // Accept clicks while a write is in flight; coalesce the newest choice per title.
+ // Only the next batch is transmitted, using the latest confirmed account revision.
+ useEffect(()=>{
+  if(!accountMode||!accountAvailable||accountBlocked||syncBusy||!hasPending)return;
+  const timer=window.setTimeout(()=>{
+   const storage=accountStorageRef.current;
+   if(!storage||syncing.current)return;
+   const batch=Object.fromEntries(Object.entries(pendingChoices).slice(0,100));
+   syncing.current=true;setSyncBusy(true);setNotice("");
+   void (async()=>{
+    try{
+     await storage.saveBatch(batch);
+     setPendingChoices(previous=>{const next={...previous};for(const [id,value] of Object.entries(batch))if(Object.hasOwn(next,id)&&next[id]===value)delete next[id];return next});
+     setNotice("Saved to your account.");
+    }catch{
+     setAccountBlocked(true);setNotice("Choices not confirmed. Sync choices to retry pending changes.");
+    }finally{syncing.current=false;setSyncBusy(false)}
+   })();
+  },180);
+  return()=>window.clearTimeout(timer);
+ },[accountMode,accountAvailable,accountBlocked,syncBusy,hasPending,pendingChoices]);
  function change(a:Anime,value:string){
   if(publicMode)return;
   if(accountStorage){
-   if(!accountChoices||accountBlocked||syncing.current)return;
+   if(!accountChoices)return;
    const id=prefix+a.id;
-   if((accountChoices[id]?.choice||"")===value)return;
+   if((displayedSaved[id]?.choice||"")===value)return;
    const entry=validChoice(value)?{anime:a,choice:value,year,season}:null;
-   syncing.current=true;setSyncBusy(true);setNotice("");setFailedChoice(null);
-   // The displayed option follows the user's input while a verified account write is pending.
-   // The published/confirmed selections and counters still use the account snapshot.
-   setPendingChoice({id,value});
-   void (async()=>{
-    try{await accountStorage.save(id,entry);setNotice("Saved to your account.")}
-    catch{setAccountBlocked(true);setFailedChoice(id);setNotice("Save not confirmed. Refresh choices before retrying.")}
-    finally{setPendingChoice(null);syncing.current=false;setSyncBusy(false)}
-   })();
+   setPendingChoices(previous=>({...previous,[id]:entry}));
+   onPendingChange?.(true);
    return;
   }
   try{const updated={...readState(key).selections},id=prefix+a.id;if(validChoice(value))updated[id]={anime:a,choice:value,year,season};else delete updated[id];persist(updated)}
@@ -183,7 +208,7 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  function selectSeason(y:number,s:Season){setYear(y);setSeason(s);setQuery("");setFilter("all");setFormat("All")}
  function backup(){const blob=new Blob([JSON.stringify({version:1,selections:saved},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="yojohan-seasonal-planner.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  async function importAccountChoices(incoming:SavedMap){
-  if(!accountStorage?.importChoices||!accountChoices||accountBlocked||syncing.current)return;
+  if(!accountStorage?.importChoices||!accountChoices||accountBlocked||syncing.current||hasPending)return;
   const missing=Object.fromEntries(Object.entries(incoming).filter(([id])=>!Object.hasOwn(accountChoices!,id)));
   const conflicts=Object.entries(incoming).filter(([id,v])=>accountChoices![id]&&accountChoices![id].choice!==v.choice).length;
   if(!Object.keys(missing).length){setNotice("No missing choices. Existing account selections preserved."+(conflicts?" "+conflicts+" different statuses kept in the account.":""));return;}
@@ -194,17 +219,17 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
   finally{syncing.current=false;setSyncBusy(false);}
  }
  async function restore(file?:File){if(!file||publicMode||syncing.current)return;try{if(file.size>5_000_000)throw Error();const data=JSON.parse(await file.text());if(data.version!==1)throw Error();const incoming=decode(data.selections);if(accountMode){await importAccountChoices(incoming);return;}if(persist({...readState(key).selections,...incoming}))setNotice("Selections imported. Other saved selections were preserved.")}catch{setNotice("Invalid planner backup. No selections changed.")}}
- const selected=Object.entries(saved).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v);
- const filtered=(view==="selected"?selected.map(v=>catalog.find(a=>a.id===v.anime.id)??v.anime):catalog).filter(a=>(!query||[a.title,a.studios,a.genres].join(" ").toLowerCase().includes(query.toLowerCase()))&&(filter==="all"||saved[prefix+a.id]?.choice===filter));
+ const selected=Object.entries(displayedSaved).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v);
+ const filtered=(view==="selected"?selected.map(v=>catalog.find(a=>a.id===v.anime.id)??v.anime):catalog).filter(a=>(!query||[a.title,a.studios,a.genres].join(" ").toLowerCase().includes(query.toLowerCase()))&&(filter==="all"||displayedSaved[prefix+a.id]?.choice===filter));
  const groups=GROUPS.map(name=>({name,items:filtered.filter(a=>groupOf(a)===name)})).filter(g=>g.items.length>0);
  const visibleGroups=groups.filter(g=>format==="All"||g.name===format);
  const rank=new Map<number,number>();for(const group of GROUPS){catalog.filter(a=>groupOf(a)===group&&a.members!==undefined).sort((a,b)=>b.members!-a.members!).forEach((a,i)=>rank.set(a.id,i+1))}
- function renderCard(a:Anime){const id=prefix+a.id,saving=pendingChoice?.id===id;return <SeasonalCard key={a.id} anime={a} layout={layout} choice={saving?pendingChoice!.value:saved[id]?.choice||""} rank={rank.get(a.id)} disabled={publicMode||syncBusy||accountMode&&(!accountChoices||accountBlocked)} saving={saving} saveFailed={failedChoice===id} syncBusy={syncBusy} onRefresh={()=>void refreshAccount()} onChange={value=>change(a,value)}/>}
+ function renderCard(a:Anime){const id=prefix+a.id,pending=Object.hasOwn(pendingChoices,id);return <SeasonalCard key={a.id} anime={a} layout={layout} choice={displayedSaved[id]?.choice||""} rank={rank.get(a.id)} disabled={publicMode||(!accountMode&&syncBusy)||accountMode&&!accountChoices} saving={pending&&!accountBlocked} saveFailed={pending&&accountBlocked} syncBusy={syncBusy} onRefresh={()=>void refreshAccount()} onChange={value=>change(a,value)}/>}
 
 
  return <section className="seasonal-planner">
  <header className="public-section-heading"><div><h2>Seasonal Planner</h2><p>Discover your next season</p></div><CalendarRange size={22} aria-hidden="true"/></header>
- {(ownerAccess||onPublish)&&<div className="seasonal-controls">{(onPublish||ownerAccess)&&<button type="button" disabled={!onPublish||syncBusy||!accountChoices||accountBlocked} onClick={()=>{if(!accountChoices||syncing.current||!onPublish)return;syncing.current=true;setSyncBusy(true);setNotice("");void onPublish(publicChoices(accountChoices)).then(()=>setNotice("Public planner updated.")).catch(()=>setNotice("Publication not confirmed. Private choices preserved. Reload before retrying.")).finally(()=>{syncing.current=false;setSyncBusy(false)});}}>Publish choices</button>}{ownerAccess==="locked"&&<><span role="status">Google connected. Open your saved account choices to publish. Browser-only choices are not included.</span><button type="button" onClick={onRecover}>Recuperar acceso</button></>}{ownerAccess==="opening"&&<span role="status">Opening saved account choices…</span>}{ownerAccess==="ready"&&<span>Publishes all saved seasons.</span>}</div>}
+ {(ownerAccess||onPublish)&&<div className="seasonal-controls">{(onPublish||ownerAccess)&&<button type="button" disabled={!onPublish||syncBusy||!accountChoices||accountBlocked||hasPending} onClick={()=>{if(!accountChoices||syncing.current||!onPublish||hasPending)return;syncing.current=true;setSyncBusy(true);setNotice("");void onPublish(publicChoices(accountChoices)).then(()=>setNotice("Public planner updated.")).catch(()=>setNotice("Publication not confirmed. Private choices preserved. Reload before retrying.")).finally(()=>{syncing.current=false;setSyncBusy(false)});}}>Publish choices</button>}{ownerAccess==="locked"&&<><span role="status">Google connected. Open your saved account choices to publish. Browser-only choices are not included.</span><button type="button" onClick={onRecover}>Recuperar acceso</button></>}{ownerAccess==="opening"&&<span role="status">Opening saved account choices…</span>}{ownerAccess==="ready"&&<span>Publishes all saved seasons.</span>}</div>}
  <div className="seasonal-controls">
   <label>Season<select aria-label="Season" value={season} onChange={e=>selectSeason(year,e.target.value as Season)}>{SEASONS.map(s=><option key={s} value={s}>{label(s)}</option>)}</select></label>
   <label>Year<input aria-label="Year" type="number" min="1960" max="2100" value={year} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1960&&n<=2100)selectSeason(n,season)}}/></label>
@@ -215,10 +240,10 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  <select aria-label="Filter selection" value={filter} onChange={e=>{setFilter(e.target.value as "all"|Choice);setFormat("All")}}><option value="all">All statuses</option>{Object.entries(choices).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
  <input aria-label="Search visible anime" placeholder="Search seasonal titles" value={query} onChange={e=>{setQuery(e.target.value);setFormat("All")}}/></div>
  <p className="seasonal-note">{accountMode?"Your selections are saved to your account. Publish choices to update the public planner. MyAnimeList is never modified.":publicMode?"VonPeco’s published selections · read-only.":privateMode?(ready?"Private selections sync in an independent encrypted record using your existing workspace code. Never published or sent to MAL.":"Private selections stored locally. Configure your workspace sync code in Settings to enable encrypted sync."):"Visitor selections are local to this browser only. To sync your own selections, open the private planner."} Catalog via <a href="https://jikan.lucashdo.com/" target="_blank" rel="noopener noreferrer">Jikan-Edge</a>. TV, ONA, movies and specials are shown; OVA and unknown formats are excluded because the compact catalog has no age rating. Public details load as cards come into view. Missing data is left unspecified.</p>
- {accountMode&&<div className="seasonal-controls"><button type="button" disabled={syncBusy} onClick={()=>void refreshAccount()}>Sync choices</button>{!accountChoices&&<span role="alert">Account choices could not be read. No changes saved.</span>}</div>}{publicMode&&!publicSaved&&<p role="alert">Published choices could not be read.</p>}
+ {accountMode&&<div className="seasonal-controls"><button type="button" disabled={syncBusy} onClick={()=>void refreshAccount()}>Sync choices</button>{!accountChoices&&<span role="alert">Account choices could not be read. No changes saved.</span>}{hasPending&&<span role={accountBlocked?"alert":"status"}>{pendingCount} {pendingCount===1?"choice":"choices"} {accountBlocked?"not confirmed · Sync choices to retry":"pending save"}</span>}</div>}{publicMode&&!publicSaved&&<p role="alert">Published choices could not be read.</p>}
  {privateMode&&!accountMode&&<div className="seasonal-controls"><button type="button" disabled={!ready||syncBusy} onClick={()=>void sync()}>Sync choices</button>{syncStatus&&<span role="status" className="seasonal-note">{syncStatus}</span>}{conflict&&<><button type="button" disabled={syncBusy} onClick={()=>void sync("local")}>Prefer this device for conflicts</button><button type="button" disabled={syncBusy} onClick={()=>void sync("remote")}>Prefer cloud for conflicts</button></>}</div>}
- {accountMode&&accountStorage?.importChoices&&(missingBrowser>0||conflictingBrowser>0)&&<div className="seasonal-controls">{missingBrowser>0&&<button type="button" disabled={syncBusy||!accountChoices||accountBlocked} onClick={()=>void importAccountChoices(browserChoices)}>Recover browser choices ({missingBrowser})</button>}{conflictingBrowser>0&&<span className="seasonal-note">{conflictingBrowser} browser choices differ from your account; existing account choices will not be overwritten.</span>}</div>}
- {!publicMode&&<div className="seasonal-controls"><button type="button" disabled={accountMode&&!accountChoices} onClick={backup}><Download size={15}/> Export choices</button>{(!accountMode||accountStorage?.importChoices)&&<label className="seasonal-import"><Upload size={15}/> Import choices<input aria-label="Import planner backup" type="file" disabled={syncBusy||accountMode&&(!accountChoices||accountBlocked)} accept="application/json,.json" onChange={e=>{void restore(e.target.files?.[0]);e.target.value=""}}/></label>}</div>}
+ {accountMode&&accountStorage?.importChoices&&(missingBrowser>0||conflictingBrowser>0)&&<div className="seasonal-controls">{missingBrowser>0&&<button type="button" disabled={syncBusy||!accountChoices||accountBlocked||hasPending} onClick={()=>void importAccountChoices(browserChoices)}>Recover browser choices ({missingBrowser})</button>}{conflictingBrowser>0&&<span className="seasonal-note">{conflictingBrowser} browser choices differ from your account; existing account choices will not be overwritten.</span>}</div>}
+ {!publicMode&&<div className="seasonal-controls"><button type="button" disabled={accountMode&&(!accountChoices||hasPending)} onClick={backup}><Download size={15}/> Export choices</button>{(!accountMode||accountStorage?.importChoices)&&<label className="seasonal-import"><Upload size={15}/> Import choices<input aria-label="Import planner backup" type="file" disabled={syncBusy||accountMode&&(!accountChoices||accountBlocked||hasPending)} accept="application/json,.json" onChange={e=>{void restore(e.target.files?.[0]);e.target.value=""}}/></label>}</div>}
  {stale&&view==="all"&&<p className="seasonal-note">Showing cached catalog data; the provider could not refresh it.</p>}
  {notice&&<p role="status" className="seasonal-note">{notice}</p>}
  {view==="all"&&loading?<p role="status">Loading season…</p>:view==="all"&&error?<div role="alert">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>:<>
