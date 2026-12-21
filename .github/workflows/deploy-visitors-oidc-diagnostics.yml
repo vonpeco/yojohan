@@ -1,4 +1,4 @@
-name: Deploy disabled Visitors OIDC diagnostics and key retrieval
+name: Deploy disabled Visitors with pinned request signatures
 on:
   workflow_dispatch:
   push:
@@ -59,7 +59,7 @@ jobs:
           if(!Array.isArray(prior?.bindings)||prior.bindings.length!==2||!prior.bindings.some(b=>b.name==="VISITORS_DB"&&b.type==="d1"&&b.id===id)||!prior.bindings.some(b=>b.name==="VISITORS_ENABLED"&&b.type==="plain_text"&&b.text==="false"))throw Error("Refusing to update non-disabled or differently configured Worker.");
           const form=new FormData();
           form.append("metadata",new Blob([JSON.stringify({main_module:"worker.mjs",compatibility_date:"2026-12-01",compatibility_flags:["nodejs_compat"],bindings:[{name:"VISITORS_DB",type:"d1",id},{name:"VISITORS_ENABLED",type:"plain_text",text:"false"}]})],{type:"application/json"}));
-          for(const file of ["worker.mjs","visit.mjs","oidc.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
+          for(const file of ["worker.mjs","visit.mjs","signing.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
           await api(script,"PUT",form);
           const settings=(await api(script+"/settings")).result;
           if(!Array.isArray(settings?.bindings)||settings.bindings.length!==2||!settings.bindings.some(b=>b.name==="VISITORS_DB"&&b.type==="d1"&&b.id===id)||!settings.bindings.some(b=>b.name==="VISITORS_ENABLED"&&b.type==="plain_text"&&b.text==="false"))throw Error("Disabled binding verification failed.");
@@ -98,5 +98,5 @@ jobs:
           if(!confirmed)throw Error("Updated disabled diagnostic probe not confirmed.");
           const final=await api("/d1/database/"+encodeURIComponent(id)+"/query","POST",{sql:"SELECT COUNT(*) AS count FROM visitor_requests"});
           if(final.result?.[0]?.success!==true||Number(final.result[0]?.results?.[0]?.count)!==0)throw Error("Expected empty storage.");
-          console.log("OIDC Worker updated; disabled endpoints and unauthorized probe verified; zero records.");
+          console.log("Signed-request Worker updated; disabled endpoints and unauthorized probe verified; zero records.");
           JS

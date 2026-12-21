@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {generateKeyPairSync} from "node:crypto";
+import {signVisitorRequest,checkVisitorSignature,parseVisitorSignature} from "../analytics/visitors/signing.mjs";
+import {handleVisitors} from "../analytics/visitors/worker.mjs";
+const pair=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+const privateKey=pair.privateKey.export({type:"pkcs8",format:"der"}).toString("base64");
+const publicKey=pair.publicKey.export({type:"spki",format:"der"}).toString("base64");
+const now=new Date("2026-12-16T03:00:00Z"),probe="/internal/connection-check",visit="/internal/visit";
+const body=JSON.stringify({page:"feed",ip:"192.0.2.1",country:"AR",source:null,device:"desktop"});
+const check=(header,method,path,text="",time=now)=>checkVisitorSignature(header,method,path,text,{now:time,publicKey});
+test("signed short-lived requests are scoped to method, path, timestamp and exact body",async()=>{
+ const signed=await signVisitorRequest(privateKey,"POST",visit,body,now);
+ assert.equal(await check(signed,"POST",visit,body),"verified");
+ assert.equal(await check(signed,"POST",visit,body.replace("feed","stacks")),"signature");
+ assert.equal(await check(signed,"GET",probe),"signature");
+ assert.equal(await check(signed,"POST",visit,body,new Date(now.getTime()+46000)),"time-window");
+ assert.equal(await check(signed,"POST",visit,body,new Date(now.getTime()-11000)),"time-window");
+ assert.equal(await check("Bearer invalid","POST",visit,body),"malformed");
+ const other=generateKeyPairSync("ec",{namedCurve:"prime256v1"}).privateKey.export({type:"pkcs8",format:"der"}).toString("base64");
+ assert.equal(await check(await signVisitorRequest(other,"POST",visit,body,now),"POST",visit,body),"signature");
+ assert.notEqual(parseVisitorSignature(signed).nonce,parseVisitorSignature(await signVisitorRequest(privateKey,"POST",visit,body,now)).nonce);
+ await assert.rejects(signVisitorRequest(privateKey,"POST","/api/visitors",body,now));
+});
+test("signed production probe works disabled without storage or outbound network; wrong signature rejected",async()=>{
+ const auth=await signVisitorRequest(privateKey,"GET",probe,"",now);
+ const request=header=>new Request("https://example.workers.dev"+probe,{headers:{Authorization:header}});
+ const noStorage={prepare(){throw Error("must not touch storage");}};
+ const options={now,verificationKey:publicKey,fetcher:async()=>{throw Error("must not fetch keys");}};
+ assert.equal((await handleVisitors(request(auth),{VISITORS_ENABLED:"false",VISITORS_DB:noStorage},options)).status,204);
+ assert.equal((await handleVisitors(request("Bearer a.b.c"),{},options)).status,403);
+});
+test("collection stays disabled; signed body passes verification before writes",async()=>{
+ let writes=0;
+ const db={prepare(sql){assert.match(sql,/INSERT INTO visitor_requests/);return {bind(){return this;},async run(){writes++;return {success:true};}};}};
+ const auth=await signVisitorRequest(privateKey,"POST",visit,body,now);
+ const req=(text=body)=>new Request("https://example.workers.dev"+visit,{method:"POST",headers:{"Content-Type":"application/json",Authorization:auth},body:text});
+ const options={now,verificationKey:publicKey};
+ assert.equal((await handleVisitors(req(),{VISITORS_ENABLED:"false",VISITORS_DB:db},options)).status,503);
+ assert.equal((await handleVisitors(req(body.replace("feed","stacks")),{VISITORS_ENABLED:"true",VISITORS_DB:db},options)).status,403);
+ assert.equal(writes,0);
+ assert.equal((await handleVisitors(req(),{VISITORS_ENABLED:"true",VISITORS_DB:db},options)).status,204);
+ assert.equal(writes,1);
+});

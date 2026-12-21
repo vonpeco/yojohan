@@ -1,4 +1,4 @@
-import {verifyVercel,checkVercel} from "./oidc.mjs";
+import {checkVisitorSignature,parseVisitorSignature,VISITORS_PUBLIC_KEY} from "./signing.mjs";
 import {isIP} from "node:net";
 import {maskIp,retentionDays} from "./visit.mjs";
 const pages=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
@@ -17,10 +17,10 @@ async function ownerAllowed(request,env,fetcher){
   return data?.userId===env.VISITORS_OWNER_ID;
  }catch{return false;}
 }
-async function readSmallJson(request){
+async function readSmallText(request){
  if(request.headers.get("Content-Type")?.split(";")[0]!=="application/json"||!request.body)throw Error("invalid");
  const reader=request.body.getReader();let size=0;const decoder=new TextDecoder("utf-8",{fatal:true});let value="";
- try{while(true){const {done,value:part}=await reader.read();if(done)break;size+=part.byteLength;if(size>2048){await reader.cancel();throw Error("too large");}value+=decoder.decode(part,{stream:true});}return JSON.parse(value+decoder.decode());}finally{reader.releaseLock();}
+ try{while(true){const {done,value:part}=await reader.read();if(done)break;size+=part.byteLength;if(size>2048){await reader.cancel();throw Error("too large");}value+=decoder.decode(part,{stream:true});}return value+decoder.decode();}finally{reader.releaseLock();}
 }
 function normalize(event,now){
  if(!event||typeof event!=="object"||Array.isArray(event)||!pages.has(event.page)||!["bot","mobile","desktop","unknown"].includes(event.device))return null;
@@ -34,11 +34,11 @@ export async function purgeExpired(env,now=new Date()){
  if(!env.VISITORS_DB)throw Error("Visitor storage unavailable");
  await env.VISITORS_DB.prepare("DELETE FROM visitor_requests WHERE expires_at <= ?").bind(now.toISOString()).run();
 }
-export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(url,options),now=new Date()}={}){
+export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(url,options),now=new Date(),verificationKey=VISITORS_PUBLIC_KEY}={}){
  const url=new URL(request.url);
  // Readiness probe is intentionally storage-free and works with collection OFF.
  if(url.pathname==="/internal/connection-check"&&request.method==="GET"&&!url.search){
-  const stage=await checkVercel(bearer(request),{fetcher,now,allowRelay:true});
+  const stage=await checkVisitorSignature(bearer(request),"GET","/internal/connection-check","",{now,publicKey:verificationKey});
   if(stage!=="verified"){
    const denied=json({error:"Forbidden"},403);
    denied.headers.set("X-Visitors-Worker-Check",stage);
@@ -49,8 +49,11 @@ export async function handleVisitors(request,env,{fetcher=(url,options)=>fetch(u
  if(env.VISITORS_ENABLED!=="true"||!env.VISITORS_DB)return json({error:"Disabled"},503);
  if(url.pathname==="/internal/visit"){
   if(request.method!=="POST"||url.search)return json({error:"Not found"},404);
-  if(!await verifyVercel(bearer(request),{fetcher,now,allowRelay:true}))return json({error:"Forbidden"},403);
-  let fields;try{fields=normalize(await readSmallJson(request),now);}catch{return json({error:"Invalid request"},400);}
+  const authorization=bearer(request);
+  if(!parseVisitorSignature(authorization))return json({error:"Forbidden"},403);
+  let body;try{body=await readSmallText(request);}catch{return json({error:"Invalid request"},400);}
+  if(await checkVisitorSignature(authorization,"POST","/internal/visit",body,{now,publicKey:verificationKey})!=="verified")return json({error:"Forbidden"},403);
+  let fields;try{fields=normalize(JSON.parse(body),now);}catch{return json({error:"Invalid request"},400);}
   if(!fields)return json({error:"Invalid request"},400);
   try{await env.VISITORS_DB.prepare("INSERT INTO visitor_requests(at,expires_at,page,ip,country,source,device) VALUES(?,?,?,?,?,?,?)").bind(...fields).run();return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});}
   catch{return json({error:"Storage unavailable"},503);}
