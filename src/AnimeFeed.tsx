@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, ChevronLeft, ChevronRight } from "lucide-react";
 import {FeedComments} from "./FeedComments";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmbeddedTweet, useTweet, enrichTweet, TweetContainer, TweetHeader, TweetInReplyTo, TweetBody, TweetMedia, TweetInfo, TweetActions, TweetReplies, QuotedTweet } from "react-tweet";
@@ -17,8 +17,40 @@ function YouTubePreview({video}:{video:YouTubeVideo}) {
  const fallback=()=>{if(thumbnail==="maxresdefault")setThumbnail("mqdefault");else if(thumbnail==="mqdefault")setThumbnail("hqdefault");else setImageFailed(true);};
  return <div className="feed-youtube">{playing?<iframe title="Video de YouTube" src={youtubeEmbed(video,window.location.origin)} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen/>:<button type="button" className="feed-youtube-preview" aria-label="Reproducir video de YouTube" onClick={()=>setPlaying(true)}>{!imageFailed&&<img src={"https://i.ytimg.com/vi/"+id+"/"+thumbnail+".jpg"} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={e=>{if(thumbnail!=="hqdefault"&&e.currentTarget.naturalWidth<320)fallback();}} onError={fallback}/>}<span className="feed-youtube-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button>}<div className="feed-youtube-actions"><a className="feed-youtube-source" href={video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">Ver en YouTube ↗</a>{playing&&<button type="button" className="feed-chip" onClick={()=>setPlaying(false)}>Cerrar reproductor</button>}</div>{playing&&<small className="feed-youtube-help">Si el video no se reproduce aquí, podés abrirlo directamente en YouTube.</small>}</div>;
 }
-function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMedia}:{
- image:CloudImage;api:string;syncCode?:string;slug?:string;postId?:string;preview?:boolean;accountMedia?:AccountMedia
+function PhotoCarousel({slides,own=false}:{slides:ReactNode[];own?:boolean}) {
+ const rail=useRef<HTMLDivElement>(null);
+ const [edges,setEdges]=useState({start:true,end:false});
+ function updateEdges(){
+  const el=rail.current;if(!el)return;
+  const start=el.scrollLeft<=2,end=el.scrollLeft+el.clientWidth>=el.scrollWidth-2;
+  setEdges(previous=>previous.start===start&&previous.end===end?previous:{start,end});
+ }
+ useEffect(()=>{
+  const el=rail.current;if(!el)return;
+  updateEdges();
+  const observer=new ResizeObserver(updateEdges);
+  observer.observe(el);
+  return()=>observer.disconnect();
+ },[slides.length]);
+ function move(direction:number){
+  const el=rail.current;if(!el)return;
+  const first=el.children[0] as HTMLElement|undefined,second=el.children[1] as HTMLElement|undefined;
+  const step=first&&second?second.offsetLeft-first.offsetLeft:el.clientWidth;
+  el.scrollBy({left:direction*step,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+ }
+ return <div className={"feed-photo-carousel"+(own?" feed-gallery":"")} role="group" aria-label="Galería de imágenes">
+  <div className="feed-photo-rail" ref={rail} onScroll={updateEdges} tabIndex={0} aria-label="Desplazar imágenes" onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==="ArrowLeft"||event.key==="ArrowRight"){event.preventDefault();move(event.key==="ArrowLeft"?-1:1)}}}>
+   {slides.map((slide,index)=><div className="feed-photo-slide" key={index}>{slide}</div>)}
+  </div>
+  <button type="button" className="feed-photo-arrow previous" aria-label="Imagen anterior" disabled={edges.start} onClick={()=>move(-1)}><ChevronLeft size={21} aria-hidden="true"/></button>
+  <button type="button" className="feed-photo-arrow next" aria-label="Imagen siguiente" disabled={edges.end} onClick={()=>move(1)}><ChevronRight size={21} aria-hidden="true"/></button>
+ </div>;
+}
+function ImageSlide({url,alt,index,onError}:{url:string;alt:string;index:number;onError?:()=>void}){
+ return <a className="feed-photo-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={"Abrir imagen "+(index+1)}><img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={onError}/></a>;
+}
+function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMedia,carouselIndex}:{
+ image:CloudImage;api:string;syncCode?:string;slug?:string;postId?:string;preview?:boolean;accountMedia?:AccountMedia;carouselIndex?:number
 }) {
  const [src,setSrc]=useState("");
  const [error,setError]=useState(false);
@@ -39,18 +71,20 @@ function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMe
  const source=syncCode||accountMedia?src:publicSrc;
  if(error)return <small role="status">Imagen no disponible.</small>;
  if(!source)return syncCode||accountMedia?<small role="status">Cargando imagen…</small>:null;
+ if(carouselIndex!==undefined)return <ImageSlide url={source} index={carouselIndex} alt="Imagen adjunta" onError={()=>setError(true)}/>;
  return <img className={"feed-media"+(preview?" feed-preview":"")} src={source}
   alt={preview?"Vista previa del adjunto":"Imagen adjunta"} loading="lazy" referrerPolicy="no-referrer"
   onError={()=>setError(true)}/>;
 }
 function Media({post,api,syncCode,slug}:{post:FeedPost;api?:string;syncCode?:string;slug?:string}) {
+ if(post.gallery&&post.gallery.length>1)return <PhotoCarousel own slides={post.gallery.map((url,i)=><ImageSlide key={i} url={url} alt={"Imagen adjunta "+(i+1)} index={i}/>)} />;
  if(post.gallery?.length)return <div className={"feed-gallery gallery-"+post.gallery.length}>{post.gallery.map((url,i)=><a key={i} href={url} target="_blank" rel="noopener noreferrer" aria-label={"Abrir imagen "+(i+1)}><img src={url} alt={"Imagen adjunta "+(i+1)} loading="lazy" referrerPolicy="no-referrer"/></a>)}</div>;
  const m=post.media;
  if(!m)return null;
  if(m.kind==="cloudinary"&&api){
   const images=[m,...(post.cloudGallery??[])];
-  const attachments=images.map(image=><CloudAttachment key={image.mediaId} image={image} api={api} syncCode={syncCode} slug={slug} postId={post.id}/>);
-  return images.length===1?attachments[0]:<div className={"feed-gallery gallery-"+images.length}>{attachments}</div>;
+  const attachments=images.map((image,index)=><CloudAttachment key={image.mediaId} image={image} api={api} syncCode={syncCode} slug={slug} postId={post.id} carouselIndex={images.length>1?index:undefined}/>);
+  return images.length===1?attachments[0]:<PhotoCarousel own slides={attachments}/>;
  }
  if(m.kind==="cloudinary")return null;
  if(!/^https:\/\//i.test(m.url))return null;
@@ -150,7 +184,7 @@ function AlternateXPreview({id,cached}:{id:string;cached:XPreviewSnapshot|null})
 }
 function FxXCard({id,post}:{id:string;post:FxPost}){
  const avatar=trustedXMedia(post.author.avatar_url,"pbs.twimg.com");
- const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4);
+ const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4).map(photo=>trustedXMedia(photo?.url,"pbs.twimg.com")).filter(Boolean);
  const videos=(Array.isArray(post.media?.videos)?post.media.videos:[]).slice(0,4);
  return <div className="feed-native-x" data-theme="dark"><TweetContainer>
   <div style={{display:"flex",alignItems:"center",gap:12}}>
@@ -158,7 +192,7 @@ function FxXCard({id,post}:{id:string;post:FxPost}){
    <div><strong>{post.author.name}</strong><div style={{opacity:.7}}>@{post.author.screen_name}</div></div>
   </div>
   <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.text}</p>
-  {photos.map((photo,index)=>{const url=trustedXMedia(photo?.url,"pbs.twimg.com");return url?<img key={index} src={url} alt="Imagen de X" loading="lazy" referrerPolicy="no-referrer" style={{width:"100%",display:"block",borderRadius:12,marginTop:8}}/>:null;})}
+  {photos.length>1?<PhotoCarousel slides={photos.map((url,index)=><ImageSlide key={index} url={url} alt={"Imagen de X "+(index+1)} index={index}/>)}/>:photos[0]?<img src={photos[0]} alt="Imagen de X" loading="lazy" referrerPolicy="no-referrer" style={{width:"100%",display:"block",borderRadius:12,marginTop:8}}/>:null}
   {videos.map((item,index)=>{const formats=Array.isArray(item?.formats)?item.formats:[];const sources=[...new Set([item?.url,...formats.filter(v=>v?.container==="mp4").map(v=>v.url)].map(url=>trustedXMedia(url,"video.twimg.com")).filter(url=>url&&new URL(url).pathname.endsWith(".mp4")))].map(url=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(url));const poster=trustedXMedia(item?.thumbnail_url,"pbs.twimg.com");return poster?<div key={index} style={{marginTop:8}}>{sources.length?<YojohanVideo urls={sources} poster={poster} id={id} gif={item?.type==="gif"}/>:<img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",borderRadius:12}}/>}</div>:null;})}
   <XPreviewFallback id={id}/>
  </TweetContainer></div>;
@@ -176,10 +210,13 @@ function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
 }
 function NativeXCard({id,data}:{id:string;data:NativeTweet}){
   const tweet=enrichTweet(data);
+  const photoUrls=(entry:typeof tweet|NonNullable<typeof tweet.quoted_tweet>)=>(entry.mediaDetails??[]).filter(item=>item.type==="photo").map(item=>trustedXMedia(item.media_url_https,"pbs.twimg.com")).filter(Boolean);
+  const renderPhotos=(urls:string[])=><PhotoCarousel slides={urls.map((url,index)=><ImageSlide key={index} url={url} alt={"Imagen de X "+(index+1)} index={index}/>)}/>;
   const renderMedia=(entry:typeof tweet|NonNullable<typeof tweet.quoted_tweet>)=>{
    const photos=entry.mediaDetails?.filter(item=>item.type==="photo");
    const videos=entry.mediaDetails?.filter(item=>item.type==="video"||item.type==="animated_gif")??[];
-   return <>{!!photos?.length&&<TweetMedia tweet={{...entry,mediaDetails:photos}}/>}{videos.map((item,index)=>{
+   const urls=photoUrls(entry);
+   return <>{urls.length>1?renderPhotos(urls):!!photos?.length&&<TweetMedia tweet={{...entry,mediaDetails:photos}}/>}{videos.map((item,index)=>{
     const variants=("video_info" in item?item.video_info?.variants.filter(v=>v.content_type==="video/mp4"&&v.url.startsWith("https://video.twimg.com/")).sort((a,b)=>(b.bitrate??0)-(a.bitrate??0)):[])??[];
     const urls=[...new Set(variants.map(v=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(v.url)))];
     return <div key={index} style={{marginTop:"0.75rem",overflow:"hidden",border:"var(--tweet-border)",borderRadius:12}}>{urls.length?<YojohanVideo urls={urls} poster={item.media_url_https} id={id} gif={item.type==="animated_gif"}/>:<XPreviewFallback id={id}/>}</div>;
@@ -187,8 +224,9 @@ function NativeXCard({id,data}:{id:string;data:NativeTweet}){
   };
   const quote=tweet.quoted_tweet;
   const hasVideo=(entry:typeof tweet|NonNullable<typeof quote>)=>entry.mediaDetails?.some(item=>item.type==="video"||item.type==="animated_gif");
-  if(!hasVideo(tweet)&&!(quote&&hasVideo(quote)))return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={data}/></div>;
-  return <div className="feed-native-x" data-theme="dark"><TweetContainer><TweetHeader tweet={tweet}/>{tweet.in_reply_to_status_id_str&&<TweetInReplyTo tweet={tweet}/>}<TweetBody tweet={tweet}/>{renderMedia(tweet)}{quote&&<><QuotedTweet tweet={{...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type==="photo")}}/>{hasVideo(quote)&&renderMedia({...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type!=="photo")})}</>}<TweetInfo tweet={tweet}/><TweetActions tweet={tweet}/><TweetReplies tweet={tweet}/></TweetContainer></div>;
+  const quotedPhotos=quote?photoUrls(quote):[];
+  if(photoUrls(tweet).length<=1&&quotedPhotos.length<=1&&!hasVideo(tweet)&&!(quote&&hasVideo(quote)))return <div className="feed-native-x" data-theme="dark"><EmbeddedTweet tweet={data}/></div>;
+  return <div className="feed-native-x" data-theme="dark"><TweetContainer><TweetHeader tweet={tweet}/>{tweet.in_reply_to_status_id_str&&<TweetInReplyTo tweet={tweet}/>}<TweetBody tweet={tweet}/>{renderMedia(tweet)}{quote&&<><QuotedTweet tweet={{...quote,mediaDetails:quotedPhotos.length>1?[]:quote.mediaDetails?.filter(item=>item.type==="photo")}}/>{quotedPhotos.length>1&&renderPhotos(quotedPhotos)}{hasVideo(quote)&&renderMedia({...quote,mediaDetails:quote.mediaDetails?.filter(item=>item.type!=="photo")})}</>}<TweetInfo tweet={tweet}/><TweetActions tweet={tweet}/><TweetReplies tweet={tweet}/></TweetContainer></div>;
 }
 function XPostEmbed({id,allowAlternate}: {id:string;allowAlternate:boolean}) {
  return <div className="feed-x-card"><XPreviewBoundary key={id} id={id}><NativeXPost id={id} allowAlternate={allowAlternate}/></XPreviewBoundary></div>;
