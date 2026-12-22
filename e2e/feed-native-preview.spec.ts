@@ -195,3 +195,53 @@ test("public X previews survive reload and refresh automatically without a blank
   await expect(page.locator(".feed-native-loading")).toHaveCount(0);
  }finally{releasePrimary();releaseAlternate()}
 });
+
+test("Feed photo galleries scroll horizontally for native X, alternate X and original posts",async({page})=>{
+ const nativeId="1234567890123456789",alternateId="1234567890123456790";
+ const base={createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false};
+ const photos=[1,2,3].map(i=>"https://pbs.twimg.com/media/carousel-"+i+".jpg");
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[
+  {...base,id:"native-photos",text:"https://x.com/example/status/"+nativeId},
+  {...base,id:"alternate-photos",text:"https://x.com/example/status/"+alternateId},
+  {...base,id:"original-photos",text:"Original gallery",gallery:photos},
+  {...base,id:"single-photo",text:"Single image",media:{kind:"image",url:photos[0]}}
+ ]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
+ await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
+ const user={id_str:"42",name:"Example author",screen_name:"example",profile_image_url_https:"https://pbs.twimg.com/profile_images/42/avatar_normal.jpg",verified:false,is_blue_verified:false};
+ const tweet={__typename:"Tweet",id_str:nativeId,text:"Native photos",display_text_range:[0,13],created_at:"2026-12-15T00:00:00Z",lang:"en",user,entities:{hashtags:[],urls:[],user_mentions:[],symbols:[],media:[]},favorite_count:1,conversation_count:0,reply_count:0,retweet_count:0,mediaDetails:photos.map(url=>({type:"photo",media_url_https:url,original_info:{width:640,height:360,focus_rects:[]}}))};
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.request().url().endsWith(nativeId)?r.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:tweet}}):r.fulfill({status:503,headers:{"access-control-allow-origin":"*"},json:{error:"unavailable"}}));
+ await page.route("https://api.fxtwitter.com/status/**",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id:alternateId,text:"Alternate photos",author:{name:"Example author",screen_name:"example"},media:{photos:photos.map(url=>({url}))}}}}));
+ await page.route("https://pbs.twimg.com/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="purple"/></svg>'}));
+ await page.emulateMedia({reducedMotion:"reduce"});
+ await page.setViewportSize({width:390,height:850});
+ await page.goto("/feed/");
+ await expect(page.locator(".feed-photo-carousel")).toHaveCount(3,{timeout:15000});
+ await expect(page.locator(".feed-post").filter({hasText:"Single image"}).locator(".feed-media")).toBeVisible();
+ for(const width of [390,1280]){
+  await page.setViewportSize({width,height:850});
+  for(const carousel of await page.locator(".feed-photo-carousel").all()){
+   const rail=carousel.locator(".feed-photo-rail");
+   await expect(rail.locator("img")).toHaveCount(3);
+   await expect(rail.locator("a").first()).toHaveAttribute("href",photos[0]);
+   await rail.evaluate(el=>el.scrollLeft=0);
+   await expect.poll(()=>rail.evaluate(el=>el.scrollWidth>el.clientWidth&&el.scrollLeft<=2)).toBe(true);
+   const first=rail.locator(".feed-photo-slide").first(),second=rail.locator(".feed-photo-slide").nth(1);
+   const a=(await first.boundingBox())!,b=(await second.boundingBox())!,outer=(await rail.boundingBox())!;
+   expect(Math.abs(a.y-b.y)).toBeLessThan(2);
+   expect(b.x).toBeGreaterThan(a.x);
+   expect(b.x).toBeLessThan(outer.x+outer.width);
+   const next=carousel.getByRole("button",{name:"Imagen siguiente"});
+   const prev=carousel.getByRole("button",{name:"Imagen anterior"});
+   await next.click();
+   await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeGreaterThan(10);
+   await prev.click();
+   await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeLessThanOrEqual(2);
+   await rail.focus();
+   await rail.press("ArrowRight");
+   await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeGreaterThan(10);
+  }
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ }
+});
