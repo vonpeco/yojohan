@@ -11,12 +11,21 @@ function readToken(){
   return location.hash.match(/^#share-x=([a-z0-9-]+)$/)?.[1]??null;
 }
 
+const shareBase=()=>new URL(import.meta.env.BASE_URL,location.origin);
+const shareKey=(token:string)=>new URL("receive-x/"+token,shareBase()).href;
+type Receipt={token:string;state:"pending"|"success"|"error"};
 async function readShare(token:string){
   if(token==="invalid")return null;
-  if(/^native-[1-9]\d{0,19}$/.test(token))return {id:token.slice(7),desktop:true,remove:async()=>true};
+  if(/^native-[1-9]\d{0,19}$/.test(token))return {id:token.slice(7),time:Date.now(),desktop:true,remove:async()=>true};
   const cache=await caches.open("yojohan-share-v1");
-  const key=new URL("receive-x/"+token,location.href).href;
-  const response=await cache.match(key);
+  // Stable app-root keys work even when the owner is browsing another section.
+  // Accept older extension entries stored relative to the page during rollout.
+  let key=shareKey(token);
+  let response=await cache.match(key);
+  if(!response){
+    key=new URL("receive-x/"+token,location.href).href;
+    response=await cache.match(key);
+  }
   if(!response)return null;
   const {id,time}=await response.json();
   const age=Date.now()-time;
@@ -24,13 +33,13 @@ async function readShare(token:string){
     await cache.delete(key);
     return null;
   }
-  return {id,desktop:token.startsWith("desktop-"),remove:()=>cache.delete(key)};
+  return {id,time,desktop:token.startsWith("desktop-"),remove:()=>cache.delete(key)};
 }
 
 async function findPendingShare(){
   if(!("caches" in window))return null;
   const cache=await caches.open("yojohan-share-v1");
-  const prefix=new URL("receive-x/",location.href).href;
+  const prefix=new URL("receive-x/",shareBase()).href;
   let latest:{token:string;time:number}|null=null;
   for(const request of await cache.keys()){
     if(!request.url.startsWith(prefix))continue;
@@ -60,6 +69,7 @@ export default function SharedTweet({publication,onPublished}:{
   const attempted=useRef<string|null>(null);
   const active=useRef(false);
   const [message,setMessage]=useState(token?"Comprobando el enlace compartido…":"");
+  const [receipt,setReceipt]=useState<Receipt|null>(null);
   useEffect(()=>{
     const update=()=>setToken(readToken());
     window.addEventListener("hashchange",update);
@@ -89,6 +99,7 @@ export default function SharedTweet({publication,onPublished}:{
   },[token,account.verified]);
   useEffect(()=>{
     if(!token || active.current || running || attempted.current===token)return;
+    setReceipt({token,state:"pending"});
     if(token.startsWith("native-")&&approved!==token){setMessage("Confirmá que querés publicar este enlace de X en tu Feed público.");return;}
     if(!account.verified && account.busy){
       setCanRetry(false);
@@ -98,14 +109,16 @@ export default function SharedTweet({publication,onPublished}:{
     if(!account.verified){
       setCanRetry(false);
       setMessage("Iniciá sesión con Google y volvé a compartir el post desde X.");
+      setReceipt({token,state:"error"});
       return;
     }
     attempted.current=token;
     active.current=true;
     setRunning(true);
     setCanRetry(false);
-    function finish(text:string){
+    function finish(text:string,success=false){
       setMessage(text);
+      setReceipt({token:token!,state:success?"success":"error"});
       if(readToken()===token){
         const url=new URL(location.href);
         url.searchParams.delete("share-x");
@@ -124,10 +137,10 @@ export default function SharedTweet({publication,onPublished}:{
         finish("Compartí el enlace desde Android a la app instalada de yojohan.");
         return;
       }
-      const {id,remove}=share;
+      const {id,time,remove}=share;
       if(publication.feedPosts?.some(post=>post.text.match(/\/status\/(\d+)/)?.[1]===id)){
         await remove().catch(()=>false);
-        finish("Este post de X ya está en el Feed.");
+        finish("Este post de X ya está en el Feed.",true);
         return;
       }
       setMessage("Publicando en el Feed con #X…");
@@ -141,20 +154,21 @@ export default function SharedTweet({publication,onPublished}:{
       const postId=[hex.slice(0,8),hex.slice(8,12),"4"+hex.slice(13,16),"8"+hex.slice(17,20),hex.slice(20,32)].join("-");
       const post=publicFeedPost({
         id:postId,text:"https://x.com/i/web/status/"+id,
-        createdAt:new Date().toISOString(),visibility:"public",spoiler:false,tags:["X"]
+        createdAt:new Date(time).toISOString(),visibility:"public",spoiler:false,tags:["X"]
       });
       const result=await bridge.publish(post,signal);
       onPublished(result);
       await remove().catch(()=>false);
-      finish("Publicado en el Feed con #X.");
+      finish("Publicado en el Feed con #X.",true);
     }
     void send().catch(()=>{
       setMessage("No se pudo confirmar la publicación. El enlace queda disponible para reintentar durante cinco minutos.");
       setCanRetry(true);
+      setReceipt({token:token!,state:"error"});
     }).finally(()=>{
       active.current=false;
       setRunning(false);
     });
   },[token,account.busy,account.verified,publication,onPublished,running,retry,approved]);
-  return message?<div className="feed-notice"><p role="status">{message}</p>{token?.startsWith("native-")&&approved!==token&&<><a href={"https://x.com/i/web/status/"+token.slice(7)} target="_blank" rel="noopener noreferrer">Ver post de X</a><button type="button" disabled={!account.verified||account.busy} onClick={()=>setApproved(token)}>Publicar en el Feed</button>{!account.verified&&<small>Iniciá sesión con Google y volvé a compartir el enlace.</small>}</>}{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null;
+  return <><span hidden data-yojohan-share-bridge="2" data-share-ready={account.verified?"true":"false"} data-share-token={receipt?.token??token??""} data-share-state={receipt?.state??"idle"} data-share-pending={token||running?"true":"false"}/>{message?<div className="feed-notice"><p role="status">{message}</p>{token?.startsWith("native-")&&approved!==token&&<><a href={"https://x.com/i/web/status/"+token.slice(7)} target="_blank" rel="noopener noreferrer">Ver post de X</a><button type="button" disabled={!account.verified||account.busy} onClick={()=>setApproved(token)}>Publicar en el Feed</button>{!account.verified&&<small>Iniciá sesión con Google y volvé a compartir el enlace.</small>}</>}{canRetry&&token&&<button type="button" disabled={running||!account.verified} onClick={()=>{attempted.current=null;setRetry(n=>n+1);}}>Reintentar publicación</button>}</div>:null}</>;
 }

@@ -12,6 +12,10 @@ test("detect a shared X link when the Feed is already open without publishing as
   await expect(page.getByText("Iniciá sesión con Google y volvé a compartir el post desde X.")).toBeVisible();
   await expect(page.getByRole("button",{name:"Reintentar publicación"})).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe("#share-x=12345678-1234-4123-8123-123456789abc");
+  const bridge=page.locator('[data-yojohan-share-bridge="2"]');
+  await expect(bridge).toHaveAttribute("data-share-token","12345678-1234-4123-8123-123456789abc");
+  await expect(bridge).toHaveAttribute("data-share-state","error");
+  await expect(bridge).toHaveAttribute("data-share-ready","false");
 });
 
 test("recognize a query-based share at startup without authorizing a visitor",async({page})=>{

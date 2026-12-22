@@ -1,3 +1,7 @@
-# yojohan. para Chrome
+# yojohan. para Chrome (0.1.1)
 
-Prototipo MV3. Cargar esta carpeta desde chrome://extensions con modo desarrollador. Requiere sesión de Google verificada en https://yojohan.net y la versión del sitio compatible con desktop-share. El botón 四 aparece junto a las acciones de cada tweet. Abre una pestaña de yojohan en segundo plano y la cierra únicamente tras confirmación. Si falla, deja la pestaña visible. No almacena credenciales. Pendiente de prueba real en Chrome y producción.
+1. Descomprimir el ZIP.
+2. Abrir chrome://extensions, activar Modo de desarrollador y cargar la carpeta descomprimida. Si ya está instalada, se puede reemplazar el contenido de su carpeta y pulsar Recargar.
+3. Recargar X y abrir yojohan.net con Google en el mismo perfil de Chrome.
+
+El botón 四 aparece junto a las acciones de cada post. Reutiliza una pestaña de yojohan con sesión verificada, sin recargarla ni cerrarla. Si necesita abrir otra pestaña, solo la cierra tras confirmar la publicación del enlace exacto. No guarda credenciales ni solicita permisos adicionales. Si hay un error, deja yojohan visible para revisar o reintentar.
