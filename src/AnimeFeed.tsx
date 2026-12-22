@@ -46,8 +46,8 @@ function PhotoCarousel({slides,own=false}:{slides:ReactNode[];own?:boolean}) {
   <button type="button" className="feed-photo-arrow next" aria-label="Imagen siguiente" disabled={edges.end} onClick={()=>move(1)}><ChevronRight size={21} aria-hidden="true"/></button>
  </div>;
 }
-function ImageSlide({url,alt,index}:{url:string;alt:string;index:number}){
- return <a className="feed-photo-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={"Abrir imagen "+(index+1)}><img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"/></a>;
+function ImageSlide({url,alt,index,onError}:{url:string;alt:string;index:number;onError?:()=>void}){
+ return <a className="feed-photo-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={"Abrir imagen "+(index+1)}><img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={onError}/></a>;
 }
 function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMedia,carouselIndex}:{
  image:CloudImage;api:string;syncCode?:string;slug?:string;postId?:string;preview?:boolean;accountMedia?:AccountMedia;carouselIndex?:number
@@ -71,7 +71,7 @@ function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMe
  const source=syncCode||accountMedia?src:publicSrc;
  if(error)return <small role="status">Imagen no disponible.</small>;
  if(!source)return syncCode||accountMedia?<small role="status">Cargando imagen…</small>:null;
- if(carouselIndex!==undefined)return <ImageSlide url={source} index={carouselIndex} alt={"Imagen adjunta "+(carouselIndex+1)}/>;
+ if(carouselIndex!==undefined)return <ImageSlide url={source} index={carouselIndex} alt="Imagen adjunta" onError={()=>setError(true)}/>;
  return <img className={"feed-media"+(preview?" feed-preview":"")} src={source}
   alt={preview?"Vista previa del adjunto":"Imagen adjunta"} loading="lazy" referrerPolicy="no-referrer"
   onError={()=>setError(true)}/>;
