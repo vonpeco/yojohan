@@ -6,7 +6,7 @@ const source=readFileSync(new URL('../extensions/yojohan-x/background.js',import
 const site='https://yojohan.net';
 function harness({existing=true,ready=true,pending=false,ack='success',stale=false}={}){
  const events=[],tabs=existing?[{id:1,url:site+'/stacks',status:'complete',active:true}]:[];
- let token,attempts=0,listener;
+ let token,attempts=0,listener,actionListener;
  const chrome={
   tabs:{
    query:async()=>tabs,
@@ -27,10 +27,11 @@ function harness({existing=true,ready=true,pending=false,ack='success',stale=fal
     }
     return [{result:''}];
   }},
-  runtime:{onMessage:{addListener:f=>listener=f}}
+  runtime:{onMessage:{addListener:f=>listener=f}},
+  action:{onClicked:{addListener:f=>actionListener=f},setBadgeText:async options=>events.push(['badge',options.text]),setTitle:async()=>{}}
  };
- const api=runInNewContext(source+'\n;({share,appTab})',{chrome,URL,crypto,Promise,setTimeout:f=>{f();}});
- return {...api,events,listener,get attempts(){return attempts;}};
+ const api=runInNewContext(source+'\n;({share,appTab,currentPostId})',{chrome,URL,crypto,Promise,setTimeout:f=>{f();}});
+ return {...api,events,listener,actionListener,get attempts(){return attempts;}};
 }
 test('reuses verified open tab, confirms exact token and never closes owner tab',async()=>{
  const h=harness({stale:true});assert.equal((await h.share('123')).ok,true);
@@ -50,4 +51,19 @@ test('accept only exact app origin and supported sections without another share'
  const h=harness();assert.equal(h.appTab({url:site+'/feed/'}),true);
  for(const url of [site+'/account/',site+'/feed?share-x=desktop-pending',site+'/#android-share-x=12','https://www.yojohan.net/','https://evil.test/','https://yojohan.net.evil.test/'])assert.equal(h.appTab({url}),false);
  let called=false;assert.equal(h.listener({type:'share',id:'123'},{url:'https://evil.test/'},()=>called=true),undefined);assert.equal(called,false);
+});
+
+test('toolbar accepts only exact X post routes, not timeline or other websites',()=>{
+ const h=harness();
+ for(const url of ['https://x.com/a/status/123','https://www.x.com/i/web/status/123','https://mobile.twitter.com/a/status/123/photo/1'])assert.equal(h.currentPostId(url),'123');
+ for(const url of ['https://x.com/home','https://x.com/a/status/123/analytics','https://evil.test/a/status/123','http://x.com/a/status/123','https://x.com.evil.test/a/status/123'])assert.equal(h.currentPostId(url),null);
+});
+
+test('toolbar shares the active exact post and does not send timeline URLs',async()=>{
+ const h=harness();
+ await h.actionListener({id:8,url:'https://x.com/a/status/987'});
+ assert.deepEqual(h.events,[['badge','…'],['send',1,'987',true],['badge','✓']]);
+ const rejected=harness();
+ await rejected.actionListener({id:8,url:'https://x.com/home'});
+ assert.deepEqual(rejected.events,[['badge','!']]);
 });
