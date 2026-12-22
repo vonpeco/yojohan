@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "yojohan. — Compartir en X",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "permissions": [
-    "scripting"
+    "scripting",
+    "activeTab"
   ],
   "host_permissions": [
     "https://yojohan.net/*"
@@ -15,11 +16,18 @@
     {
       "matches": [
         "https://x.com/*",
-        "https://twitter.com/*"
+        "https://www.x.com/*",
+        "https://mobile.x.com/*",
+        "https://twitter.com/*",
+        "https://www.twitter.com/*",
+        "https://mobile.twitter.com/*"
       ],
       "js": [
         "content.js"
       ]
     }
-  ]
+  ],
+  "action": {
+    "default_title": "yojohan. — Compartir el post abierto en X"
+  }
 }

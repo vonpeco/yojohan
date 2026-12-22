@@ -71,8 +71,33 @@ async function share(id){
 }
 // Serialize clicks: don't replace a pending token with a different post.
 let queue=Promise.resolve();
+function enqueue(id){
+ const job=queue.then(()=>share(id));queue=job.catch(()=>{});return job;
+}
+function xUrl(value){
+ try{const url=new URL(value);return url.protocol==='https:'&&/^(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)$/i.test(url.hostname)?url:null;}catch{return null;}
+}
+function currentPostId(value){
+ return xUrl(value)?.pathname.match(/^\/(?:[\w]+|i\/web)\/status\/([1-9]\d{0,19})(?:\/(?:photo|video)\/\d+)?\/?$/)?.[1]??null;
+}
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
- if(!sender.url||!/^https:\/\/(x\.com|twitter\.com)\//.test(sender.url)||msg?.type!=='share'||typeof msg.id!=='string'||!/^[1-9]\d{0,19}$/.test(msg.id))return;
- const job=queue.then(()=>share(msg.id));queue=job.catch(()=>{});
+ if(!sender.url||!xUrl(sender.url)||msg?.type!=='share'||typeof msg.id!=='string'||!/^[1-9]\d{0,19}$/.test(msg.id))return;
+ const job=enqueue(msg.id);
  job.then(respond,()=>respond({ok:false,error:'No confirmado'}));return true;
+});
+
+// Backup entry point: one click on the toolbar while the exact post is open.
+chrome.action.onClicked.addListener(async tab=>{
+ if(!Number.isInteger(tab.id))return;
+ const id=currentPostId(tab.url);
+ const update=async(text,title)=>{
+  await chrome.action.setBadgeText({tabId:tab.id,text}).catch(()=>{});
+  await chrome.action.setTitle({tabId:tab.id,title}).catch(()=>{});
+ };
+ if(!id){await update('!', 'Abrí un post individual de X y volvé a hacer clic');return;}
+ await update('…','Compartiendo en yojohan');
+ try{
+  const result=await enqueue(id);
+  await update(result.ok?'✓':'!',result.ok?'Publicado en yojohan':result.error||'No confirmado; revisá yojohan');
+ }catch{await update('!','No se pudo confirmar; revisá yojohan');}
 });
