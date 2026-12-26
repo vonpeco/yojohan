@@ -219,9 +219,10 @@ async function handleWorkspace(request, env, url, origin) {
   const current = await selectCurrent();
 
   if (!current) {
+    // Preserve the missing-remote conflict contract for devices that already synced.
+    if (body.baseVersion !== 0) return json({ conflict: true, version: 0, record: null }, 409, origin);
     // Initial provisioning must be performed by an administrator, never by a public request.
     return json({error:"La creación de espacios requiere autorización administrativa."},403,origin);
-
   }
 
   if (body.baseVersion !== current.version) {
