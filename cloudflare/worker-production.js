@@ -26,8 +26,13 @@ function json(data, status, origin) {
 }
 
 
+function allowedLegacyWorkspace(env, id) {
+  return /^[a-f0-9]{32}$/.test(id) && [env.ACCOUNT_PUBLIC_WORKSPACE, env.ACCOUNT_PUBLIC_STACKS_WORKSPACE].includes(id);
+}
+
 async function handlePublicFeedWrite(request, env, url, origin) {
   const id = url.searchParams.get("id") || "";
+  if (!allowedLegacyWorkspace(env, id)) return json({error:"No autorizado"},403,origin);
   let body;
   try { body = await request.json(); } catch { return json({error:"El cuerpo no es JSON válido."}, 400, origin); }
   const {slug, updatedAt, payload, auth} = body || {};
@@ -104,6 +109,7 @@ async function handlePublication(request, env, url, origin) {
   }
   const serialized = JSON.stringify(payload);
   if (serialized.length > 500000) return json({ error: "La publicación supera el tamaño permitido." }, 413, origin);
+  if (!allowedLegacyWorkspace(env, id)) return json({error:"No autorizado"},403,origin);
   const workspace = await env.AWC_DB.prepare(
     "SELECT auth_key FROM awc_workspaces WHERE id = ?"
   ).bind(id).first();
@@ -213,18 +219,10 @@ async function handleWorkspace(request, env, url, origin) {
   const current = await selectCurrent();
 
   if (!current) {
+    // Preserve the missing-remote conflict contract for devices that already synced.
     if (body.baseVersion !== 0) return json({ conflict: true, version: 0, record: null }, 409, origin);
-    if (!body.authKey) return json({ error: "Falta la prueba inicial de la clave de sincronización." }, 403, origin);
-
-    const inserted = await env.AWC_DB.prepare(
-      "INSERT INTO awc_workspaces (id, version, updated_at, iv, ciphertext, auth_key) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING version"
-    ).bind(id, body.updatedAt, body.iv, body.ciphertext, body.authKey).first();
-
-    if (!inserted) {
-      const latest = await selectCurrent();
-      return json({ conflict: true, version: latest?.version ?? 0, record: toRecord(latest) }, 409, origin);
-    }
-    return json({ version: inserted.version, updatedAt: body.updatedAt }, 200, origin);
+    // Initial provisioning must be performed by an administrator, never by a public request.
+    return json({error:"La creación de espacios requiere autorización administrativa."},403,origin);
   }
 
   if (body.baseVersion !== current.version) {
@@ -423,6 +421,7 @@ async function handleMedia(request, env, url, origin) {
   const id = url.searchParams.get("id") || "";
   if(!/^[a-f0-9]{32}$/.test(id)) return json({error:"No autorizado"},403,origin);
 
+  if (!allowedLegacyWorkspace(env, id)) return json({error:"No autorizado"},403,origin);
   const body = await readMediaRequest(request,origin);
   if(body instanceof Response) return body;
   const {action,updatedAt,auth,data,nonce} = body || {};

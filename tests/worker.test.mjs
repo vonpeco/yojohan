@@ -276,7 +276,7 @@ for (const [name, publicationWorker] of [["production", productionWorker], ["sta
       return publicationWorker.fetch(new Request("https://worker.test/api/publication?id=" + id, {
         method:"POST", headers:{Origin:origin, "Content-Type":"application/json"},
         body:JSON.stringify({slug:target, updatedAt, payload, auth}),
-      }), {AWC_DB:db});
+      }), {AWC_DB:db,ACCOUNT_PUBLIC_WORKSPACE:id});
     }
     const verify = {action:"verify"};
     assert.equal((await send(verify, {key:"c".repeat(64)})).status, 403);
@@ -296,3 +296,53 @@ for (const [name, publicationWorker] of [["production", productionWorker], ["sta
     assert.equal(publication.feedPosts.length, 3);
   });
 }
+
+test("production denies new workspaces, including a configured ID, while preserving existing signed updates",async()=>{
+  const db=makeDB();
+  const env={AWC_DB:db,ACCOUNT_PUBLIC_WORKSPACE:id};
+  const create=()=>request("PUT",{baseVersion:0,...encrypted,authKey});
+  assert.equal((await productionWorker.fetch(create(),env)).status,403);
+  assert.deepEqual(await (await productionWorker.fetch(request("GET"),env)).json(),{version:0,record:null});
+  const missing=await productionWorker.fetch(request("PUT",{baseVersion:1,...encrypted,auth:"0".repeat(64)}),env);
+  assert.equal(missing.status,409);
+  assert.deepEqual(await missing.json(),{conflict:true,version:0,record:null});
+  // Seed through the database fixture (administrative provisioning), not the public route.
+  await db.prepare("INSERT INTO awc_workspaces").bind(id,encrypted.updatedAt,encrypted.iv,encrypted.ciphertext,authKey).first();
+  const next={...encrypted,ciphertext:"bmV3LWNpcGhlcnRleHQ="};
+  assert.equal((await productionWorker.fetch(request("PUT",{baseVersion:1,...next,auth:"0".repeat(64)}),env)).status,403);
+  const auth=await signature(authKey,1,next);
+  assert.equal((await productionWorker.fetch(request("PUT",{baseVersion:1,...next,auth}),env)).status,200);
+  const stale=await productionWorker.fetch(request("PUT",{baseVersion:1,...next,auth}),env);
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).version,2);
+  assert.equal((await (await productionWorker.fetch(request("GET"),env)).json()).record.auth_key,undefined);
+});
+
+test("production rejects valid signatures for an unlisted publication workspace",async()=>{
+  const db={prepare(){throw new Error("Unlisted requests must not access D1");}};
+  const env={AWC_DB:db,ACCOUNT_PUBLIC_WORKSPACE:"b".repeat(32),ACCOUNT_PUBLIC_STACKS_WORKSPACE:"c".repeat(32)};
+  const payload={action:"verify"}, slug="sample-feed", updatedAt=new Date().toISOString();
+  const auth=await signature(authKey,0,{updatedAt,iv:"feed:"+slug,ciphertext:JSON.stringify(payload)});
+  const response=await productionWorker.fetch(new Request("https://worker.test/api/publication?id="+id,{method:"POST",headers:{Origin:origin},body:JSON.stringify({slug,updatedAt,payload,auth})}),env);
+  assert.equal(response.status,403);
+  const publication={challenges:[]};
+  const snapshotAuth=await signature(authKey,0,{updatedAt,iv:slug,ciphertext:JSON.stringify(publication)});
+  const put=await productionWorker.fetch(new Request("https://worker.test/api/publication?id="+id,{method:"PUT",headers:{Origin:origin},body:JSON.stringify({slug,updatedAt,publication,auth:snapshotAuth})}),env);
+  assert.equal(put.status,403);
+});
+
+test("production permits a configured stacks workspace only with its existing valid signature",async()=>{
+  const slug="test-stacks", publication={challenges:[],stacks:[]};
+  const updatedAt=new Date().toISOString();
+  const db={prepare(sql){return {bind(...args){return {async first(){
+    if(sql.startsWith("SELECT auth_key"))return args[0]===id?{auth_key:authKey}:null;
+    assert.match(sql,/^INSERT INTO awc_publications/);
+    assert.equal(args[1],id);
+    return {slug};
+  }}}}}};
+  const env={AWC_DB:db,ACCOUNT_PUBLIC_WORKSPACE:"c".repeat(32),ACCOUNT_PUBLIC_STACKS_WORKSPACE:id};
+  const auth=await signature(authKey,0,{updatedAt,iv:slug,ciphertext:JSON.stringify(publication)});
+  const send=auth=>productionWorker.fetch(new Request("https://worker.test/api/publication?id="+id,{method:"PUT",headers:{Origin:origin},body:JSON.stringify({slug,updatedAt,publication,auth})}),env);
+  assert.equal((await send("0".repeat(64))).status,403);
+  assert.equal((await send(auth)).status,200);
+});

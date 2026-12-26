@@ -19,6 +19,7 @@ function fixture() {
   const seen = new Set();
   const publication = {workspace_id:workspace,payload:JSON.stringify({feedPosts:[post]})};
   const env = {
+    ACCOUNT_PUBLIC_WORKSPACE:workspace,
     CLOUDINARY_CLOUD_NAME:"test-cloud",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-only-secret",
     AWC_DB:{prepare(sql){
       return {bind(...args){
@@ -162,3 +163,24 @@ for(const [name,worker] of [["production",production],["staging",staging]]) {
     assert.equal(upstream,3);
   });
 }
+
+test("production rejects signed media from an existing non-owner workspace before reaching Cloudinary",async t=>{
+  const {env}=fixture();
+  let databaseCalls=0,upstream=0;
+  const prepare=env.AWC_DB.prepare;
+  env.AWC_DB.prepare=sql=>{
+    databaseCalls++;
+    if(sql.includes("FROM awc_workspaces"))return {bind:()=>({first:async()=>({auth_key:key})})};
+    return prepare(sql);
+  };
+  t.mock.method(globalThis,"fetch",async()=>{upstream++;throw new Error("Unexpected upstream");});
+  const payload={action:"upload",data:png,nonce:"d".repeat(32)};
+  assert.equal((await production.fetch(signedRequest(payload,{id:other}),env)).status,403);
+  assert.equal((await production.fetch(signedRequest({action:"read",data:post.media},{id:other}),env)).status,403);
+  assert.equal(databaseCalls,0);
+  assert.equal(upstream,0);
+  // A missing allowlist fails closed, even for a valid signature.
+  delete env.ACCOUNT_PUBLIC_WORKSPACE;
+  assert.equal((await production.fetch(signedRequest(payload),env)).status,403);
+  assert.equal(upstream,0);
+});
