@@ -4,7 +4,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmbeddedTweet, useTweet, enrichTweet, TweetContainer, TweetHeader, TweetInReplyTo, TweetBody, TweetMedia, TweetInfo, TweetActions, TweetReplies, QuotedTweet } from "react-tweet";
 import avatar from "../avatar.png";
 import "./anime-feed.css";
-import {readPublicXPreview,rememberPublicXPreview,forgetPublicXPreview} from "./publicXPreviewCache";
+import {readPublicXPreview,rememberPublicXPreview} from "./publicXPreviewCache";
 import {readFeedImage, uploadFeedImage, type CloudImage} from "./feedMedia";
 import type {AccountMedia} from "./accountFeedBridge";
 import {youtubeVideo,youtubeTextParts,youtubeEmbed,type YouTubeVideo} from "./feedYouTube.mjs";
@@ -175,10 +175,11 @@ function AlternateXPreview({id,cached}:{id:string;cached:XPreviewSnapshot|null})
   fetch("https://api.fxtwitter.com/status/"+id,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"})
    .then(async response=>{if(!response.ok)throw Error();return response.json();})
    .then(result=>{const t=result?.tweet;if(result?.code!==200||!validFxPost(t,id))throw Error();if(active){setPost(t);rememberPublicXPreview(id,{kind:"alternate",data:t});}})
-   .catch(()=>{if(active)forgetPublicXPreview(id);}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
+   .catch(()=>{/* Preserve the last successful preview on transient failures. */}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
  },[id,attempt]);
- if(loading)return cached&&attempt===0?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
+ if(loading)return cached?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
+ if(!post&&cached)return <XPreviewSnapshotCard id={id} snapshot={cached}/>;
  if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
  return <XPreviewSnapshotCard id={id} snapshot={{kind:"alternate",data:post}}/>;
 }
