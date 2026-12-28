@@ -47,7 +47,15 @@ test("Native dark Feed is the default and handles X API failure without losing p
   await expect(page.locator(".feed-post-shared-x").getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  }
- unavailable=true;await page.reload();
+ unavailable=true;
+ const failedAlternate=page.waitForResponse(r=>r.url().startsWith("https://api.fxtwitter.com/status/")&&r.status()===503);
+ await page.reload();
+ await failedAlternate;
+ await expect(page.locator(".feed-native-x")).toContainText("Native X post");
+ await expect.poll(()=>page.evaluate(id=>JSON.parse(localStorage.getItem("yojohan:public-x-preview:v1")||"{}")[id]?.kind,id)).toBe("native");
+ // A cold visitor must still receive the retry fallback when both providers fail.
+ await page.evaluate(()=>localStorage.removeItem("yojohan:public-x-preview:v1"));
+ await page.reload();
  await expect(page.locator(".feed-native-fallback")).toBeVisible({timeout:12000});
  await expect(page.locator(".feed-native-fallback a")).toHaveAttribute("href","https://x.com/i/web/status/"+id);
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
