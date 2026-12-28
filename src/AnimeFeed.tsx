@@ -202,11 +202,13 @@ function NativeXPost({id,allowAlternate}:{id:string;allowAlternate:boolean}){
  const {data,error,isLoading}=useTweet(id);
  const [timedOut,setTimedOut]=useState(false);
  const [snapshot]=useState(()=>allowAlternate?readXPreviewSnapshot(id):null);
+ const [hedge,setHedge]=useState(false);
+ useEffect(()=>{if(!allowAlternate||snapshot)return;const timer=window.setTimeout(()=>setHedge(true),1200);return()=>window.clearTimeout(timer);},[id,allowAlternate,snapshot]);
  const cached=allowAlternate?snapshot:null;
  useEffect(()=>{const timer=window.setTimeout(()=>setTimedOut(true),8000);return()=>clearTimeout(timer)},[id]);
  useEffect(()=>{if(allowAlternate&&data&&!error&&data.id_str===id)rememberPublicXPreview(id,{kind:"native",data});},[allowAlternate,data,error,id]);
  if(data&&!error)return <XPreviewSnapshotCard id={id} snapshot={{kind:"native",data}}/>;
- if(error||timedOut||!isLoading)return allowAlternate?<AlternateXPreview id={id} cached={cached}/>:<XPreviewFallback id={id}/>;
+ if(error||timedOut||!isLoading||hedge)return allowAlternate?<AlternateXPreview id={id} cached={cached}/>:<XPreviewFallback id={id}/>;
  return cached?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
 }
 function NativeXCard({id,data}:{id:string;data:NativeTweet}){
