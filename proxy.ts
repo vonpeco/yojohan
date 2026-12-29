@@ -1,8 +1,10 @@
+import {musicPlaylistResponse} from "./music/playlist-api.mjs";
 import {signVisitorRequest,checkVisitorSignature} from "./analytics/visitors/signing.mjs";
 import {geolocation,ipAddress,next,waitUntil} from "@vercel/functions";
 import {forwardVisit} from "./analytics/visitors/forward.mjs";
 export default async function proxy(request:Request){
  const url=new URL(request.url);
+ if(url.pathname==="/api/music/playlist")return musicPlaylistResponse(request,{key:process.env.YOUTUBE_DATA_API_KEY});
  // The temporary OIDC key relay has been retired.
  if(url.pathname.startsWith("/api/visitors/oidc-keys/"))return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}});
  // Probe only: no visitor metadata is read or transmitted.

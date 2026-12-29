@@ -1,4 +1,4 @@
-export const sectionPaths=Object.freeze({feed:"feed",challenges:"challenges",schedule:"schedule",seasonal:"seasonal-planner",stacks:"stacks",ask:"ask-peco",statistics:"statistics",history:"history",favorites:"favorites-by-year"});
+export const sectionPaths=Object.freeze({feed:"feed",challenges:"challenges",schedule:"schedule",seasonal:"seasonal-planner",stacks:"stacks",ask:"ask-peco",statistics:"statistics",history:"history",favorites:"favorites-by-year",music:"music"});
 const byPath=new Map(Object.entries(sectionPaths).map(([key,path])=>[path,key]));
 export function routeInfo(pathname,base){
  const relative=pathname.startsWith(base)?pathname.slice(base.length):pathname.replace(/^\//,"");

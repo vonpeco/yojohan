@@ -58,7 +58,7 @@ export function consumeAppReturn(storage){
 
 // Only the official application and its section entrypoints can restore owner editing.
 // Recovery, other publications and arbitrary paths remain outside this boundary.
-const appSectionPaths=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
+const appSectionPaths=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year","music"]);
 export function isAccountAppLocation(origin,pathname,search=""){
  if(![legacySite,customSite].includes(origin)||new URLSearchParams(search).has("backup-inventory"))return false;
  const base=origin===customSite?"/":"/yojohan/";
