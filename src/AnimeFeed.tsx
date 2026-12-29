@@ -135,7 +135,7 @@ function YojohanVideo({urls,poster,id,gif}:{urls:string[];poster:string;id:strin
  </div>;
 }
 type FxMedia={url?:string;thumbnail_url?:string;type?:string;formats?:{url?:string;container?:string;bitrate?:number}[]};
-type FxPost={id:string;text:string;author:{name:string;screen_name:string;avatar_url?:string};media?:{photos?:FxMedia[];videos?:FxMedia[]}};
+type FxPost={id:string;text:string;author:{name:string;screen_name:string;avatar_url?:string};media?:{photos?:FxMedia[];videos?:FxMedia[]};quote?:unknown};
 function trustedXMedia(value:unknown,host:string){
  if(typeof value!=="string")return "";
  try{const url=new URL(value);return url.protocol==="https:"&&url.hostname===host&&!url.username&&!url.password&&!url.port?url.href:"";}catch{return "";}
@@ -183,18 +183,36 @@ function AlternateXPreview({id,cached}:{id:string;cached:XPreviewSnapshot|null})
  if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
  return <XPreviewSnapshotCard id={id} snapshot={{kind:"alternate",data:post}}/>;
 }
-function FxXCard({id,post}:{id:string;post:FxPost}){
+function FxPostContents({post,quoted=false}:{post:FxPost;quoted?:boolean}){
  const avatar=trustedXMedia(post.author.avatar_url,"pbs.twimg.com");
  const photos=(Array.isArray(post.media?.photos)?post.media.photos:[]).slice(0,4).map(photo=>trustedXMedia(photo?.url,"pbs.twimg.com")).filter(Boolean);
  const videos=(Array.isArray(post.media?.videos)?post.media.videos:[]).slice(0,4);
- return <div className="feed-native-x" data-theme="dark"><TweetContainer>
-  <div style={{display:"flex",alignItems:"center",gap:12}}>
-   {avatar&&<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer" style={{width:44,height:44,borderRadius:"50%"}}/>}
-   <div><strong>{post.author.name}</strong><div style={{opacity:.7}}>@{post.author.screen_name}</div></div>
+ const author=<><strong>{post.author.name}</strong><span>@{post.author.screen_name}</span></>;
+ return <>
+  <div className={"feed-fx-author"+(quoted?" feed-fx-quoted-author":"")}>
+   {avatar&&<img src={avatar} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
+   {quoted?<a className="feed-fx-author-details" href={"https://x.com/i/web/status/"+post.id} target="_blank" rel="noopener noreferrer" aria-label={"Ver publicación citada de "+post.author.name+" en X"}>{author}</a>:<div className="feed-fx-author-details">{author}</div>}
   </div>
-  <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.text}</p>
+  <p className="feed-fx-text">{post.text}</p>
   {photos.length>1?<PhotoCarousel slides={photos.map((url,index)=><ImageSlide key={index} url={url} alt={"Imagen de X "+(index+1)} index={index}/>)}/>:photos[0]?<img src={photos[0]} alt="Imagen de X" loading="lazy" referrerPolicy="no-referrer" style={{width:"100%",display:"block",borderRadius:12,marginTop:8}}/>:null}
-  {videos.map((item,index)=>{const formats=Array.isArray(item?.formats)?item.formats:[];const sources=[...new Set([item?.url,...formats.filter(v=>v?.container==="mp4").map(v=>v.url)].map(url=>trustedXMedia(url,"video.twimg.com")).filter(url=>url&&new URL(url).pathname.endsWith(".mp4")))].map(url=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(url));const poster=trustedXMedia(item?.thumbnail_url,"pbs.twimg.com");return poster?<div key={index} style={{marginTop:8}}>{sources.length?<YojohanVideo urls={sources} poster={poster} id={id} gif={item?.type==="gif"}/>:<img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",borderRadius:12}}/>}</div>:null;})}
+  {videos.map((item,index)=>{const formats=Array.isArray(item?.formats)?item.formats:[];const sources=[...new Set([item?.url,...formats.filter(v=>v?.container==="mp4").map(v=>v.url)].map(url=>trustedXMedia(url,"video.twimg.com")).filter(url=>url&&new URL(url).pathname.endsWith(".mp4")))].map(url=>"https://yojohan-video.madcapsoru.workers.dev/api/video?url="+encodeURIComponent(url));const poster=trustedXMedia(item?.thumbnail_url,"pbs.twimg.com");return poster?<div key={index} style={{marginTop:8}}>{sources.length?<YojohanVideo urls={sources} poster={poster} id={post.id} gif={item?.type==="gif"}/>:<img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",borderRadius:12}}/>}</div>:null;})}
+ </>;
+}
+function FxQuotedPost({quote,parentId}:{quote:unknown;parentId:string}){
+ if(!quote||typeof quote!=="object")return null;
+ const candidate=quote as {id?:unknown;type?:unknown};
+ const id=typeof candidate.id==="string"&&/^[1-9]\d{0,19}$/.test(candidate.id)&&candidate.id!==parentId?candidate.id:null;
+ // FxTwitter can return an unavailable/tombstone quote. Keep the parent
+ // visible even if the quoted author, media or identifier is missing.
+ const post=id&&candidate.type!=="tombstone"&&validFxPost(quote,id)?quote:null;
+ return <section className="feed-native-quote" aria-label="Publicación citada">
+  {post?<FxPostContents key={post.id} post={post} quoted/>:<small>{id?<a href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Publicación citada no disponible · Ver en X</a>:"Publicación citada no disponible"}</small>}
+ </section>;
+}
+function FxXCard({id,post}:{id:string;post:FxPost}){
+ return <div className="feed-native-x" data-theme="dark"><TweetContainer>
+  <FxPostContents post={post}/>
+  <FxQuotedPost quote={post.quote} parentId={id}/>
   <XPreviewFallback id={id}/>
  </TweetContainer></div>;
 }

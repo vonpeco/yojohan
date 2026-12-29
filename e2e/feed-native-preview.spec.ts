@@ -253,3 +253,44 @@ test("Feed photo galleries scroll horizontally for native X, alternate X and ori
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  }
 });
+
+test("FxTwitter fallback preserves quoted posts, their own media and unavailable quotes",async({page})=>{
+ const id="2137754765828460931",quoteId="2114567697677619408",second="2137754765828460932";
+ const author={name:"Example parent",screen_name:"example"};
+ const quoted={id:quoteId,text:"Quoted calendar example",author:{name:"Quoted author",screen_name:"quoted",avatar_url:"https://pbs.twimg.com/profile_images/42/avatar.jpg"},media:{photos:[{url:"https://pbs.twimg.com/media/quote1.jpg"},{url:"https://pbs.twimg.com/media/quote2.jpg"},{url:"https://pbs.twimg.com/media/quote3.jpg"},{url:"https://evil.example/image.jpg"}],videos:[{thumbnail_url:"https://pbs.twimg.com/media/quotevideo.jpg",url:"https://video.twimg.com/quotevideo.mp4",type:"video"}]}};
+ const root={id,text:"Parent post",author,media:{photos:[{url:"https://pbs.twimg.com/media/parent.jpg"}]},quote:quoted};
+ const base={createdAt:"2026-12-29T00:00:00Z",visibility:"public",spoiler:false};
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{...base,id:"quoted",text:"https://x.com/i/web/status/"+id},{...base,id:"unavailable",text:"https://x.com/i/web/status/"+second}]}}}));
+ await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
+ await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
+ await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",r=>r.fulfill({status:400,headers:{"access-control-allow-origin":"*"},json:{error:"Not available"}}));
+ await page.route("https://api.fxtwitter.com/status/**",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:r.request().url().endsWith(id)?root:{id:second,text:"Parent with unavailable quote",author,quote:{type:"tombstone",id:quoteId,reason:"deleted"}}}}));
+ await page.route("https://pbs.twimg.com/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="purple"/></svg>'}));
+ await page.goto("/feed/");
+ const card=page.locator(".feed-post-shared-x").filter({hasText:"Parent post"});
+ const quote=card.getByRole("region",{name:"Publicación citada"});
+ await expect(quote).toContainText("Quoted calendar example");
+ await expect(quote).toContainText("Quoted author");
+ await expect(quote.getByRole("link",{name:"Ver publicación citada de Quoted author en X"})).toHaveAttribute("href","https://x.com/i/web/status/"+quoteId);
+ await expect(card.locator("img[src*='parent.jpg']")).toHaveCount(1);
+ await expect(quote.locator("img[src*='parent.jpg']")).toHaveCount(0);
+ await expect(quote.locator(".feed-photo-slide")).toHaveCount(3);
+ await expect(quote.locator("img[src*='evil.example']")).toHaveCount(0);
+ await expect(quote.getByRole("button",{name:"Reproducir video"})).toBeVisible();
+ await expect(quote.locator("img[src*='quotevideo.jpg']")).toBeVisible();
+ const rail=quote.locator(".feed-photo-rail");
+ for(const width of [390,1280]){
+  await page.setViewportSize({width,height:900});
+  await expect(quote).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await expect.poll(()=>rail.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+ }
+ await quote.getByRole("button",{name:"Imagen siguiente"}).click();
+ await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
+ const unavailable=page.locator(".feed-post-shared-x").filter({hasText:"Parent with unavailable quote"});
+ await expect(unavailable).toContainText("Publicación citada no disponible");
+ await expect(unavailable).toContainText("Parent with unavailable quote");
+ await page.reload();
+ await expect(page.locator(".feed-native-quote").filter({hasText:"Quoted calendar example"}).locator(".feed-photo-slide")).toHaveCount(3);
+});
