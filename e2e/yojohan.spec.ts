@@ -110,9 +110,10 @@ test("public outline icons remain distinct, accessible and aligned",async({page}
  await page.goto("./share/vonpeco-challenges");
  const nav=page.getByRole("navigation",{name:"Secciones"});
  const buttons=nav.getByRole("button");
- await expect(buttons).toHaveCount(9);
+ await expect(buttons).toHaveCount(10);
+ await expect(nav.getByRole("button",{name:"Music",exact:true})).toBeVisible();
  const icons=await buttons.locator("svg").evaluateAll(els=>els.map(el=>({markup:el.innerHTML,hidden:el.getAttribute("aria-hidden"),width:el.getBoundingClientRect().width})));
- expect(new Set(icons.map(x=>x.markup)).size).toBe(9);
+ expect(new Set(icons.map(x=>x.markup)).size).toBe(10);
  expect(icons.every(x=>x.hidden==="true"&&x.width===28)).toBe(true);
  const seasonal=nav.getByRole("button",{name:"Seasonal Planner",exact:true});
  await seasonal.click();await expect(seasonal).toHaveAttribute("aria-pressed","true");
