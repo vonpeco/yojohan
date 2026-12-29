@@ -178,7 +178,9 @@ function AlternateXPreview({id,cached}:{id:string;cached:XPreviewSnapshot|null})
    .catch(()=>{/* Preserve the last successful preview on transient failures. */}).finally(()=>{if(active)setLoading(false);window.clearTimeout(timer);});
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
  },[id,attempt]);
- if(loading)return cached?<XPreviewSnapshotCard id={id} snapshot={cached}/>:null;
+ // Keep the existing error fallback visible during an explicit retry, so the
+ // ordered timeline does not collapse again after the first load has settled.
+ if(loading)return cached?<XPreviewSnapshotCard id={id} snapshot={cached}/>:attempt>0?<><XPreviewFallback id={id}/><button type="button" className="feed-chip" disabled>Reintentando vista previa…</button></>:null;
  if(!post&&cached)return <XPreviewSnapshotCard id={id} snapshot={cached}/>;
  if(!post)return <><XPreviewFallback id={id}/><button type="button" className="feed-chip" onClick={()=>setAttempt(n=>n+1)}>Reintentar vista previa</button></>;
  return <XPreviewSnapshotCard id={id} snapshot={{kind:"alternate",data:post}}/>;
