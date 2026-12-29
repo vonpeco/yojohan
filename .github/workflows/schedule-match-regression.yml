@@ -19,10 +19,22 @@ jobs:
           const filterEntries=[];let offset=0;
           for(let p=0;p<100;p++){const b=await get('https://mal-awc2027.madcapsoru.workers.dev/api/animelist?user=VonPeco&offset='+offset);filterEntries.push(...b.data);if(!b.paging?.next)break;if(!b.data.length)throw Error('empty page');offset+=b.data.length;}
           const statusFor=x=>scheduleStatusFor(x,filterEntries);
-          for(const pattern of [/ao.no.hako.*(?:2|second)|blue.box.*(?:2|second)/i]){
-            const rows=items.filter(x=>[x.title,x.romaji,x.english,x.route].some(t=>pattern.test(t||'')));
-            const entries=filterEntries.filter(e=>pattern.test(JSON.stringify(e.node)));
-            console.log(JSON.stringify({rows:rows.map(x=>({title:x.title,malId:x.malId,route:x.route,status:statusFor(x)})),entries:entries.map(e=>({node:e.node,status:e.list_status?.status}))}));
-            if(!rows.length||!rows.some(x=>statusFor(x)==='watching'))process.exitCode=1;
+          const target=filterEntries.find(e=>e.node?.id===61323);
+          if(!target?.list_status?.status)throw Error('Blue Box Season 2 missing from MAL');
+          const expected=target.list_status.status;
+          // Always test exact ID and title fallback, even after the season leaves the live schedule.
+          const sample={title:'Blue Box Season 2',route:'ao-no-hako-season-2',episodeNumber:12,episodeDate:'2026-12-27T15:30:00Z'};
+          for(const row of [sample,{...sample,malId:61323}]){
+            if(statusFor(row)!==expected)throw Error('Blue Box Season 2 matching regression');
+          }
+          const pattern=/ao.no.hako.*(?:2|second)|blue.box.*(?:2|second)/i;
+          const rows=items.filter(x=>Number(x.malId)===61323||[x.title,x.romaji,x.english,x.route].some(t=>pattern.test(t||'')));
+          console.log(JSON.stringify({expected,airingStatus:target.node.status,rows:rows.map(x=>({title:x.title,malId:x.malId,route:x.route,status:statusFor(x)}))}));
+          if(rows.length){
+            if(!rows.some(x=>statusFor(x)===expected))throw Error('Live schedule matching regression');
+          }else if(target.node.status!=='finished_airing'){
+            throw Error('Expected active Blue Box Season 2 in schedule');
+          }else{
+            console.log('Season has finished airing; live schedule omission is expected.');
           }
           JS
