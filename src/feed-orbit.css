@@ -8,6 +8,9 @@
 .orbit-watching img{width:38px;height:55px;object-fit:cover;border-radius:4px}
 .orbit-track img{width:56px;aspect-ratio:16/9;object-fit:cover;border-radius:4px}
 .orbit-watching div{min-width:0;flex:1}
+.orbit-last-watched{align-items:flex-start}
+.orbit-last-watched img{flex:0 0 38px}
+.orbit-last-watched strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .orbit-card progress{display:block;width:100%;height:6px;appearance:none;border:0;border-radius:6px;background:#332c40;margin:5px 0 3px;overflow:hidden}
 .orbit-card progress::-webkit-progress-bar{background:#332c40;border-radius:6px}
 .orbit-card progress::-webkit-progress-value{background:#9b72d0;border-radius:6px}

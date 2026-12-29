@@ -49,3 +49,44 @@ test("Next Episode uses the same MAL matching as Schedule and distinguishes erro
  malFailure=false;empty=true;await page.reload();
  await expect(widget).toContainText("Sin próximos episodios de Watching esta semana.");
 });
+
+test("Last Watched includes completed anime across all pages and refreshes without reloading",async({page})=>{
+ await page.clock.install({time:new Date("2026-12-29T10:00:00Z")});
+ const entry=(id:number,title:string,status:string,watched:number,updated_at:string)=>({node:{id,title,num_episodes:12},list_status:{status,num_episodes_watched:watched,updated_at}});
+ const entries=[
+  entry(101,"Older Watching","watching",8,"2026-12-27T10:00:00Z"),
+  entry(102,"Newer Plan to Watch","plan_to_watch",0,"2026-12-29T09:50:00Z"),
+  entry(103,"Zero Episodes","watching",0,"2026-12-29T09:45:00Z")
+ ];
+ let latest=entry(104,"Recently Completed","completed",12,"2026-12-29T09:30:00Z"),failure=false;
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("**/api/animelist?*",r=>{
+  if(failure)return r.fulfill({status:503,body:"unavailable"});
+  const offset=Number(new URL(r.request().url()).searchParams.get("offset"));
+  return r.fulfill({json:offset===0?{data:entries,paging:{next:"next"}}:{data:[latest],paging:{}}});
+ });
+ await page.route("**/api/schedule",r=>r.fulfill({json:[]}));
+ await page.route("**/api/ask?*",r=>r.fulfill({json:{accepting:false}}));
+ await page.route("https://api.listenbrainz.org/**",r=>r.fulfill({json:{payload:{listens:[],playing_now:false}}}));
+ await page.goto("/feed/");
+ const widget=page.locator(".orbit-card").filter({has:page.getByRole("heading",{name:"In Orbit",exact:true})});
+ const last=widget.locator(".orbit-last-watched");
+ await expect(last).toContainText("Recently Completed");
+ await expect(last).toContainText("Ep. 12/12");
+ await expect(last).toHaveAttribute("href","https://myanimelist.net/anime/104");
+ latest=entry(105,"Next Watched","watching",5,"2026-12-29T09:55:00Z");
+ // The already-open feed refreshes when returning to the window.
+ await page.clock.fastForward(31_000);
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await expect(last).toContainText("Next Watched");
+ await expect(last).toContainText("Ep. 5/12");
+ // An interrupted refresh should keep the last successful card.
+ failure=true;
+ await page.clock.fastForward(301_000);
+ await expect(widget).toContainText("No se pudo actualizar MAL.");
+ await expect(last).toContainText("Next Watched");
+ failure=false;latest=entry(105,"Next Watched","completed",12,"2026-12-29T10:05:00Z");
+ await page.clock.fastForward(301_000);
+ await expect(last).toContainText("Ep. 12/12");
+ await expect(widget).not.toContainText("No se pudo actualizar MAL.");
+});
