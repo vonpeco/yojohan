@@ -17,3 +17,6 @@ export function sectionAddress(base,slug,section){
  if(!Object.hasOwn(sectionPaths,section))throw Error("Unknown section");
  return slug==="vonpeco-challenges"?base+sectionPaths[section]+"/":base+"share/"+encodeURIComponent(slug)+"/";
 }
+
+// Separate owner entry, never a public navigation section.
+export function isLoginPath(pathname,base){return pathname===base+"login"||pathname===base+"login/";}
