@@ -112,7 +112,7 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  },[hasPending]);
  const [catalog,setCatalog]=useState<Anime[]>([]),[stale,setStale]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
- const [retry,setRetry]=useState(0),[view,setView]=useState<"all"|"selected">(publicMode?"selected":"all"),[filter,setFilter]=useState<"all"|Choice>("all");
+ const [retry,setRetry]=useState(0),[view,setView]=useState<"all"|"selected">("selected"),[filter,setFilter]=useState<"all"|Choice>("all");
  const [query,setQuery]=useState("");
  const [layout,setLayout]=useState<"list"|"grid">(initialLayout);
  const [format,setFormat]=useState("All");
