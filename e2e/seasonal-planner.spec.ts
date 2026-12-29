@@ -92,7 +92,7 @@ test("rich cards keep fixed height with long text and expose full detail",async(
 
 test("published seasonal choices are visible without login and cannot be changed by visitors",async({page})=>{
  const d=new Date(),n=Math.floor(d.getMonth()/3)+1,year=d.getFullYear()+Math.floor(n/4),season=["winter","spring","summer","fall"][n%4];
- const selections={[`${year}-${season}-11`]:{year,season,choice:"planning",anime:{id:11,title:"Owner anime",cover:"",type:"TV",episodes:12,date:""}}};
+ const selections={[`${year}-${season}-11`]:{year,season,choice:"planning",anime:{id:11,title:"Owner anime",cover:"",type:"TV",episodes:12,date:""}},[`${year}-${season}-12`]:{year,season,choice:"skipping",anime:{id:12,title:"Other anime",cover:"",type:"TV",episodes:12,date:""}}};
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[],seasonalPlanner:selections}}}));
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Owner anime",type:"TV",episodes:12},{malId:12,title:"Other anime",type:"TV",episodes:12}],meta:{}}}));
  await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-planner:v1",JSON.stringify({})));
@@ -106,6 +106,9 @@ test("published seasonal choices are visible without login and cannot be changed
  await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.locator(".seasonal-card")).toHaveCount(2);
  await expect(page.getByRole("combobox",{name:"Selection for Other anime"})).toBeDisabled();
+ await page.getByRole("combobox",{name:"Filter selection"}).selectOption("skipping");
+ await expect(page.getByRole("combobox",{name:"Selection for Other anime"})).toHaveValue("skipping");
+ await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveCount(0);
  await page.reload();
  await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Seasonal Planner",exact:true}).click();
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
@@ -204,4 +207,28 @@ test("seasonal trailer is accessible without hover on touch screens",async({brow
   await dialog.getByRole("button",{name:"Close",exact:true}).tap();
   await expect(page.locator(".seasonal-trailer-player")).toHaveCount(0);
  }finally{await context.close()}
+});
+
+
+test("My selection only includes interested anime and retains skipped choices in Browse",async({page})=>{
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:21,title:"Plan anime",type:"TV"},{malId:22,title:"Maybe anime",type:"ONA"},{malId:23,title:"Skipped anime",type:"TV"},{malId:24,title:"Unselected anime",type:"TV"}],meta:{}}}));
+ await page.goto("/seasonal-planner/");
+ const plan=page.getByRole("combobox",{name:"Selection for Plan anime"}),maybe=page.getByRole("combobox",{name:"Selection for Maybe anime"}),skipped=page.getByRole("combobox",{name:"Selection for Skipped anime"});
+ const filter=page.getByRole("combobox",{name:"Filter selection"});
+ await plan.selectOption("planning");await maybe.selectOption("considering");await skipped.selectOption("skipping");
+ await page.getByRole("button",{name:"My selection (2)"}).click();
+ await expect(page.locator(".seasonal-card")).toHaveCount(2);
+ await expect(plan).toHaveValue("planning");await expect(maybe).toHaveValue("considering");await expect(skipped).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"All (2)",exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"TV (1)",exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"ONA (1)",exact:true})).toBeVisible();
+ await expect(filter.locator('option[value="skipping"]')).toHaveCount(0);
+ await expect(page.locator(".seasonal-summary").getByText("Not Interested").locator("..").locator("strong")).toHaveText("1");
+ await filter.selectOption("considering");await expect(page.locator(".seasonal-card")).toHaveCount(1);await expect(maybe).toBeVisible();
+ await filter.selectOption("all");await plan.selectOption("skipping");
+ await expect(plan).toHaveCount(0);await expect(page.getByRole("button",{name:"My selection (1)"})).toBeVisible();
+ await page.getByRole("button",{name:"Browse",exact:true}).click();await filter.selectOption("skipping");
+ await expect(page.locator(".seasonal-card")).toHaveCount(2);await expect(plan).toHaveValue("skipping");await expect(skipped).toHaveValue("skipping");
+ await page.getByRole("button",{name:"My selection (1)"}).click();await expect(filter).toHaveValue("all");await expect(maybe).toHaveValue("considering");
 });
