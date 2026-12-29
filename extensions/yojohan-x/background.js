@@ -82,6 +82,7 @@ function currentPostId(value){
 }
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
  if(!sender.url||!xUrl(sender.url)||msg?.type!=='share'||typeof msg.id!=='string'||!/^[1-9]\d{0,19}$/.test(msg.id))return;
+ if(msg.route===true&&currentPostId(sender.url)!==msg.id)return;
  const job=enqueue(msg.id);
  job.then(respond,()=>respond({ok:false,error:'No confirmado'}));return true;
 });
