@@ -10,7 +10,9 @@
 .music-playlist-title p,.music-count{margin:5px 0 0;font-size:12px;color:var(--music-muted)}
 .music-playlist-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .music-playlist-actions :is(button,a){min-height:39px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:1px solid var(--music-border);border-radius:7px;font:inherit;font-size:13px;font-weight:600;line-height:1.2;text-decoration:none;color:inherit;background:#201c29;cursor:pointer}
-.music-playlist-actions .music-play-all{background:var(--music-accent);color:#10212a;border-color:transparent}
+.music-playlist-actions .music-play-all{background:#282135;color:var(--yo-violet-light,#c8a6f5);border-color:#70568e}
+.music-playlist-actions .music-play-all:hover{background:#30263e;border-color:var(--yo-violet,#a575d9)}
+.music-playlist-actions .music-play-all:focus-visible{outline:2px solid var(--yo-violet-light,#c8a6f5);outline-offset:2px}
 .music-playlist-actions .music-external:hover{border-color:var(--music-accent)}
 .music-picker{display:flex;align-items:center;gap:8px;margin:0 0 12px;color:var(--music-muted);font-size:12px}
 .music-picker select{min-width:0;max-width:100%;padding:8px;color:inherit;background:#201c29;border:1px solid var(--music-border);border-radius:6px;font:inherit}

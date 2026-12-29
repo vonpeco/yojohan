@@ -23,6 +23,9 @@ test("Music opens from the menu and selects playlist tracks on desktop and phone
  await expect(page.locator(".music-track")).toHaveCount(2);
  await expect(page.getByText("Channel One",{exact:true})).toBeVisible();
  await expect(page.getByRole("link",{name:"YouTube",exact:true})).toHaveAttribute("href",playlist.url);
+ const playAll=page.getByRole("button",{name:"Play all",exact:true});
+ await expect(playAll).toHaveCSS("background-color","rgb(40, 33, 53)");
+ await expect(playAll).toHaveCSS("color","rgb(200, 166, 245)");
  let src=new URL((await page.locator(".music-video-frame iframe").getAttribute("src"))!);
  expect(src.searchParams.get("list")).toBe(playlist.id);expect(src.searchParams.get("autoplay")).toBeNull();
  const [player,queue]=await Promise.all([page.locator(".music-player-card").boundingBox(),page.locator(".music-queue").boundingBox()]);
