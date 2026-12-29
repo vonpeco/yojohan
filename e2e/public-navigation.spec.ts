@@ -7,6 +7,8 @@ test("Public menu remains expanded and content aligned across sections",async({p
  const nav=page.getByRole("navigation",{name:"Secciones"});
  const content=page.locator(".public-section-content");
  await expect(nav).toBeVisible();
+ await expect(page.locator(".public-footer > span").first()).toHaveText("yojohan.");
+ await expect(page.locator(".public-footer > span").last()).toContainText("Actualizado");
  await expect(page.locator(".public-profile-card")).toBeVisible();
  await expect(page.locator(".public-profile-card")).toHaveAttribute("href","https://myanimelist.net/profile/VonPeco");
  await expect(nav.locator('a[aria-label="MyAnimeList"]')).toHaveCount(0);
