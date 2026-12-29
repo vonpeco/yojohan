@@ -290,7 +290,6 @@
 
 /* yojohan responsive navigation */
 .brand .brand-mark{background:transparent;flex-shrink:0;object-fit:contain}
-.brand-copy small[lang="ja"]{color:var(--accent);letter-spacing:.08em}
 .sidebar{overflow-y:auto}
 .sidebar .nav .nav-label{width:auto;font-size:inherit;color:inherit}
 .sidebar .nav svg{flex:none;width:20px;height:20px}
