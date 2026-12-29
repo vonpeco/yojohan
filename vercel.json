@@ -28,6 +28,8 @@
       "/statistics/:path*",
       "/history/:path*",
       "/favorites-by-year/:path*",
+      "/music/:path*",
+      "/api/music/playlist",
       "/api/visitors/connection-check",
       "/api/visitors/oidc-keys/team",
       "/api/visitors/oidc-keys/global"
