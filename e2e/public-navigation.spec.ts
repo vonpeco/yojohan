@@ -143,6 +143,8 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
  await expect(page.locator(".feed-native-fallback iframe")).toHaveCount(0);
  await expect(page.locator(".feed-native-fallback a")).toHaveCount(12);
  await expect(rail).toHaveCSS("position","sticky");
+ await expect(rail).toHaveCSS("scrollbar-width","none");
+ await expect(rail).toHaveCSS("overflow-y","auto");
  await page.evaluate(()=>window.scrollTo(0,400));
  await expect.poll(async()=>Math.round((await rail.boundingBox())!.y)).toBe(16);
  const before=(await rail.boundingBox())!;
@@ -157,6 +159,7 @@ test("Desktop sidebar stays anchored while a long mixed-media feed scrolls",asyn
  await expect.poll(()=>rail.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
  expect(await page.evaluate(()=>window.scrollY)).toBe(900);
  await expect(rail.getByRole("button",{name:"Favorites by Year",exact:true})).toBeInViewport();
+ await expect(rail.getByRole("button",{name:"Music",exact:true})).toBeInViewport();
  await page.setViewportSize({width:390,height:844});
  await expect(rail.locator("nav")).toHaveCSS("position","fixed");
  await expect(rail.locator(".public-profile-card")).toBeHidden();
