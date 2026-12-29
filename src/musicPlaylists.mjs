@@ -12,9 +12,9 @@ export function youtubePlaylist(value){
  }catch{return null;}
 }
 
-const spring=youtubePlaylist("https://youtube.com/playlist?list=PLIWbgJrMqNac");
+const featured=youtubePlaylist("https://youtube.com/playlist?list=PLWR6u1CLH8ZI");
 export const featuredPlaylists=Object.freeze([
- Object.freeze({...spring,title:"Anime Opening 2026 Spring"}),
+ Object.freeze({...featured,title:"Anime Openings"}),
 ]);
 
 export function playlistEmbed(id,videoId="",autoplay=false){

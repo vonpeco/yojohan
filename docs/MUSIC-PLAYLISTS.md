@@ -8,7 +8,7 @@ The official privacy-enhanced YouTube iframe loads the playlist without autoplay
 
 The list of titles, thumbnails, channels and durations uses the official YouTube Data API v3. On Vercel, set the server-only environment variable YOUTUBE_DATA_API_KEY in Preview/Production after enabling YouTube Data API v3 for a Google Cloud project. Do not use a VITE_ variable or commit the key.
 
-The metadata endpoint is GET /api/music/playlist?list=ID. It only permits configured featured playlists, rejects unrelated IDs, does not expose the key to the client, and caches responses for ten minutes at the CDN. It fetches no video or audio streams. Public and unlisted playlists are supported subject to YouTube visibility and embedding restrictions. Publishing an unlisted playlist URL on a public profile makes that link available to visitors.
+The metadata endpoint is GET /api/music/playlist?list=ID. It only permits configured featured playlists, rejects unrelated IDs, does not expose the key or the playlist owner's name to the client (individual video channel names remain visible), and caches responses for ten minutes at the CDN. It fetches no video or audio streams. Public and unlisted playlists are supported subject to YouTube visibility and embedding restrictions. Publishing an unlisted playlist URL on a public profile makes that link available to visitors.
 
 Without a key, or when API access fails, the official YouTube player and its native playlist controls remain usable. GitHub Pages has the same official player fallback. The custom queue shows up to 200 videos; for the complete playlist, use the native player or YouTube. It highlights the track the visitor selected, not the embedded player's automatic next video.
 

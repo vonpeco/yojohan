@@ -62,7 +62,7 @@ export async function musicPlaylistResponse(request,{key,fetcher=fetch}={}){
     cover:thumbnail(meta)||thumbnail(snippet),duration:formatMusicDuration(video?.contentDetails?.duration),
     playable:!!video&&video.status?.embeddable===true}];
   }).sort((a,b)=>a.position-b.position);
-  return Response.json({id,title:clean(playlist.snippet?.title),channel:clean(playlist.snippet?.channelTitle),cover:thumbnail(playlist.snippet),
+  return Response.json({id,title:clean(playlist.snippet?.title),cover:thumbnail(playlist.snippet),
    total:Number.isSafeInteger(playlist.contentDetails?.itemCount)?playlist.contentDetails.itemCount:items.length,
    items,partial:!!token},{headers:{"Cache-Control":"public, max-age=60, s-maxage=600, stale-while-revalidate=1800","X-Content-Type-Options":"nosniff"}});
  }catch{return fail(503,"Playlist details unavailable");}

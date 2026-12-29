@@ -5,6 +5,7 @@ import {musicPlaylistResponse} from "../music/playlist-api.mjs";
 const playlist=featuredPlaylists[0],id=playlist.id;
 const request=(list=id,method="GET")=>new Request("https://yojohan.net/api/music/playlist?list="+list,{method});
 test("user supplied playlist is canonicalized; fake hosts and query injections are rejected",()=>{
+ assert.equal(id,"PLWR6u1CLH8ZI");
  assert.deepEqual(youtubePlaylist("https://youtube.com/playlist?list="+id+"&si=test"),{id,url:"https://www.youtube.com/playlist?list="+id});
  for(const url of ["http://youtube.com/playlist?list="+id,"https://youtube.com.evil/playlist?list="+id,"https://user@youtube.com/playlist?list="+id,"https://youtube.com:88/playlist?list="+id,"https://youtube.com/playlist?list=x%26test","https://youtube.com/shorts/xyz?list="+id])assert.equal(youtubePlaylist(url),null);
  const embed=new URL(playlistEmbed(id));
@@ -23,11 +24,12 @@ test("formats YouTube ISO 8601 durations",()=>{
 test("proxy rejects unknown IDs and unconfigured access without upstream calls",async()=>{
  const fetcher=()=>{throw Error("Unexpected upstream call")};
  assert.equal((await musicPlaylistResponse(request("PLforged1234"),{key:"private",fetcher})).status,404);
+ assert.equal((await musicPlaylistResponse(request("PLIWbgJrMqNac"),{key:"private",fetcher})).status,404);
  assert.equal((await musicPlaylistResponse(request(id,"POST"),{key:"private",fetcher})).status,405);
  assert.equal((await musicPlaylistResponse(request(),{fetcher})).status,503);
  assert.equal((await musicPlaylistResponse(request(id+"&list="+id),{key:"private",fetcher})).status,404);
 });
-test("proxy combines playlist and video metadata in order without exposing key",async()=>{
+test("proxy combines playlist and video metadata in order without exposing key or playlist owner",async()=>{
  const seen=[],a="a1b2c3d4e5F",b="b1b2c3d4e5F",c="c1b2c3d4e5F";
  const response=await musicPlaylistResponse(request(),{key:"server-secret-for-test",fetcher:async(url,options)=>{
   const u=new URL(url);seen.push(u.pathname);
@@ -41,6 +43,9 @@ test("proxy combines playlist and video metadata in order without exposing key",
  const data=await response.json();
  assert.deepEqual(data.items.map(t=>[t.title,t.position,t.duration,t.playable]),[["A",0,"1:31",true],["B",1,"2:00",false],["Unavailable",2,"",false]]);
  assert.equal(data.items[1].cover,"");assert.equal(data.total,3);
+ assert.equal(data.items[0].channel,"Channel");
+ assert.equal(Object.hasOwn(data,"channel"),false);
+ assert.ok(!JSON.stringify(data).includes("Owner"));
  assert.ok(!JSON.stringify(data).includes("server-secret-for-test"));
 });
 test("upstream errors fail closed",async()=>{
