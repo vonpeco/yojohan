@@ -4,7 +4,7 @@ import {featuredPlaylists,playlistEmbed,type MusicPlaylist} from "./musicPlaylis
 import "./music-playlists.css";
 
 type Track={id:string;position:number;title:string;channel:string;cover:string;duration:string;playable:boolean};
-type PlaylistDetails={id:string;title:string;channel:string;cover:string;total:number;items:Track[];partial:boolean};
+type PlaylistDetails={id:string;title:string;cover:string;total:number;items:Track[];partial:boolean};
 type DetailsState={kind:"loading"|"unavailable"}|{kind:"ready";details:PlaylistDetails};
 const videoId=/^[A-Za-z0-9_-]{11}$/;
 function safeImage(src:unknown):src is string{
@@ -14,7 +14,7 @@ function safeImage(src:unknown):src is string{
 function isDetails(value:unknown,id:string):value is PlaylistDetails{
  if(!value||typeof value!=="object")return false;
  const d=value as PlaylistDetails;
- return d.id===id&&typeof d.title==="string"&&typeof d.channel==="string"&&typeof d.cover==="string"&&Number.isSafeInteger(d.total)&&typeof d.partial==="boolean"&&Array.isArray(d.items)&&d.items.every(t=>!!t&&videoId.test(t.id)&&Number.isInteger(t.position)&&typeof t.title==="string"&&typeof t.channel==="string"&&typeof t.cover==="string"&&typeof t.duration==="string"&&typeof t.playable==="boolean");
+ return d.id===id&&typeof d.title==="string"&&typeof d.cover==="string"&&Number.isSafeInteger(d.total)&&typeof d.partial==="boolean"&&Array.isArray(d.items)&&d.items.every(t=>!!t&&videoId.test(t.id)&&Number.isInteger(t.position)&&typeof t.title==="string"&&typeof t.channel==="string"&&typeof t.cover==="string"&&typeof t.duration==="string"&&typeof t.playable==="boolean");
 }
 function Thumbnail({src}:{src:string}){
  const [failed,setFailed]=useState(false);
@@ -51,7 +51,7 @@ function PlaylistView({playlist}:{playlist:MusicPlaylist}){
      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" loading="lazy"/>
    </div>
    <div className="music-playlist-info">
-    <div className="music-playlist-title"><h3>{title}</h3>{details?.channel&&<p>{details.channel}</p>}</div>
+    <div className="music-playlist-title"><h3>{title}</h3></div>
     {details&&<span className="music-count">{details.total} {details.total===1?"video":"videos"}</span>}
     <div className="music-playlist-actions">
      <button className="music-play-all" type="button" onClick={()=>play()}><Play size={16} fill="currentColor" aria-hidden="true"/> Play all</button>
