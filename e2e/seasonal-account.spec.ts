@@ -23,6 +23,9 @@ test("account planner accepts rapid selections, batches pending edits and retrie
   });
   await page.route(origin+"/__test_seasonal_refresh",r=>r.fulfill({json:confirmed}));
   await page.goto(origin+"/e2e/seasonal-account-fixture.html");
+  await expect(page.getByRole("button",{name:"My selection (0)",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".seasonal-card")).toHaveCount(0);
+  await page.getByRole("button",{name:"Browse",exact:true}).click();
   const first=page.getByRole("combobox",{name:"Selection for First anime"}),second=page.getByRole("combobox",{name:"Selection for Second anime"}),third=page.getByRole("combobox",{name:"Selection for Third anime"});
   await expect(first).toHaveValue("");
   await first.selectOption("planning");

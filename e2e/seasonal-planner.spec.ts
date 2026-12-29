@@ -10,23 +10,31 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();
  const choice=page.getByRole("combobox",{name:"Selection for Next anime"});
  await expect(page.getByRole("button",{name:"Grid",exact:true})).toHaveAttribute("aria-pressed","true");
+ await expect(page.getByRole("button",{name:"My selection (0)",exact:true})).toHaveAttribute("aria-pressed","true");
+ await expect(choice).toHaveCount(0);
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.getByText("January 2027",{exact:true})).toBeVisible();
  await choice.selectOption("considering");
  await page.getByRole("button",{name:"My selection (1)"}).click();
  await expect(choice).toHaveValue("considering");
  await page.reload();await nav.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await expect(page.getByRole("button",{name:"My selection (1)",exact:true})).toHaveAttribute("aria-pressed","true");
  await expect(choice).toHaveValue("considering");
  expect(listRequests).toEqual([]);
  await page.setViewportSize({width:390,height:844});
  await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Seasonal Planner",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect(choice).toBeVisible();
  await choice.selectOption("skipping");
- await expect(choice).toHaveValue("skipping");
+ await expect(choice).toHaveCount(0);
  await page.getByRole("button",{name:"Browse",exact:true}).click();
+ await expect(choice).toHaveValue("skipping");
  await choice.selectOption("");
  await expect(choice).toHaveValue("");
  await expect(page.getByRole("button",{name:"My selection (0)"})).toBeVisible();
  await page.reload();
+ await expect(page.getByRole("button",{name:"My selection (0)",exact:true})).toHaveAttribute("aria-pressed","true");
+ await expect(choice).toHaveCount(0);
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(choice).toHaveValue("");
 });
 
@@ -36,6 +44,7 @@ test("compact season catalog is grouped and searched without extra requests",asy
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>{requests++;expect(new URL(r.request().url()).search).toBe("");return r.fulfill({json:{data:Array.from({length:30},(_,i)=>({malId:i+1,title:"Season title "+(i+1),type:"TV",episodes:null,startDate:"20270100"})),meta:{stale:true}}})});
  await page.goto("/share/vonpeco-challenges");
  await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.locator(".seasonal-card")).toHaveCount(30);
  await page.getByRole("textbox",{name:"Search visible anime"}).fill("Season title 30");
  await expect(page.locator(".seasonal-card")).toHaveCount(1);
@@ -49,6 +58,7 @@ test("groups TV, ONA, movies and confirmed leftovers in both layouts",async({pag
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:1,title:"TV premiere",type:"TV",continuing:false},{malId:2,title:"Online premiere",type:"ONA"},{malId:3,title:"Movie premiere",type:"Movie"},{malId:4,title:"Continuing TV",type:"TV",continuing:true}],meta:{}}}));
  await page.goto("/share/vonpeco-challenges");
  await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.getByRole("region",{name:"Leftovers",exact:true})).toContainText("Continuing TV");
  await expect(page.getByRole("region",{name:"TV",exact:true})).not.toContainText("Continuing TV");
  await page.getByRole("combobox",{name:"Selection for TV premiere"}).selectOption("considering");
@@ -57,6 +67,7 @@ test("groups TV, ONA, movies and confirmed leftovers in both layouts",async({pag
  await expect(page.getByRole("button",{name:"List",exact:true})).toHaveAttribute("aria-pressed","true");
  await page.reload();await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
  await expect(page.getByRole("button",{name:"List",exact:true})).toHaveAttribute("aria-pressed","true");
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await page.getByRole("button",{name:"Grid",exact:true}).click();
  await expect(page.locator(".seasonal-grid .seasonal-card")).toHaveCount(4);
  await expect(page.getByRole("combobox",{name:"Selection for TV premiere"})).toHaveValue("considering");
@@ -66,6 +77,7 @@ test("groups TV, ONA, movies and confirmed leftovers in both layouts",async({pag
  await page.setViewportSize({width:390,height:844});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await page.reload();await page.getByRole("button",{name:"More",exact:true}).click();await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await expect(page.locator(".seasonal-grid .seasonal-card")).toHaveCount(4);
  await expect(page.getByRole("combobox",{name:"Selection for TV premiere"})).toHaveValue("considering");
 });
@@ -75,6 +87,7 @@ test("rich cards keep fixed height with long text and expose full detail",async(
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Short",type:"TV",startDate:"20270108",members:100},{malId:12,title:"A very long title ".repeat(12),type:"TV",members:50}],meta:{}}}));
  await page.route("https://jikan.lucashdo.com/v1/anime/**",r=>{const id=Number(new URL(r.request().url()).pathname.split("/").pop());return r.fulfill({json:{data:{malId:id,studios:[{name:"Studio Example"}],genres:[{name:"Music"},{name:"Romance"}],source:"Manga",synopsis:"Full synopsis example. ".repeat(id===11?70:1),episodes:12},meta:{}}})});
  await page.goto("/share/vonpeco-challenges");await page.getByRole("button",{name:"Seasonal Planner",exact:true}).click();
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  await page.getByRole("button",{name:"Grid",exact:true}).click();
  const cards=page.locator(".seasonal-card");await expect(cards).toHaveCount(2);
  await cards.first().scrollIntoViewIfNeeded();
@@ -98,7 +111,7 @@ test("published seasonal choices are visible without login and cannot be changed
  await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-planner:v1",JSON.stringify({})));
  await page.goto("/share/vonpeco-challenges");
  await page.getByRole("navigation",{name:"Secciones"}).getByRole("button",{name:"Seasonal Planner",exact:true}).click();
- await expect(page.getByRole("button",{name:"VonPeco’s selection (1)"})).toBeVisible();
+ await expect(page.getByRole("button",{name:"VonPeco’s selection (1)"})).toHaveAttribute("aria-pressed","true");
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toHaveValue("planning");
  await expect(page.getByRole("combobox",{name:"Selection for Owner anime"})).toBeDisabled();
  await expect(page.getByRole("button",{name:"Publish choices",exact:true})).toHaveCount(0);
@@ -130,6 +143,7 @@ test("seasonal trailers are hover previews, load only after play, and close with
  // Upgrade an old cache entry without a trailer field instead of hiding trailers for six hours.
  await page.addInitScript(()=>localStorage.setItem("yojohan:seasonal-public-detail:v1",JSON.stringify({"11":{at:Date.now(),data:{studios:[],genres:[],synopsis:"Old details",source:"",date:"",rating:"",episodes:null,stale:false}}})));
  await page.goto("/seasonal-planner/");
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  const card=page.locator(".seasonal-card").filter({hasText:"With trailer"});
  await card.scrollIntoViewIfNeeded();
  const button=card.getByRole("button",{name:"Play trailer for With trailer"});
@@ -192,6 +206,7 @@ test("seasonal trailer is accessible without hover on touch screens",async({brow
   await page.route("https://i.ytimg.com/**",r=>r.fulfill({status:404,body:""}));
   await page.route("https://www.youtube-nocookie.com/**",r=>r.fulfill({contentType:"text/html",body:"<p>Mock player</p>"}));
   await page.goto("http://127.0.0.1:4173/seasonal-planner/");
+  await page.getByRole("button",{name:"Browse",exact:true}).click();
   await page.locator(".seasonal-card").filter({hasText:"Mobile anime"}).scrollIntoViewIfNeeded();
   const button=page.getByRole("button",{name:"Play trailer for Mobile anime"});
   await button.scrollIntoViewIfNeeded();
@@ -214,6 +229,7 @@ test("My selection only includes interested anime and retains skipped choices in
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:21,title:"Plan anime",type:"TV"},{malId:22,title:"Maybe anime",type:"ONA"},{malId:23,title:"Skipped anime",type:"TV"},{malId:24,title:"Unselected anime",type:"TV"}],meta:{}}}));
  await page.goto("/seasonal-planner/");
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
  const plan=page.getByRole("combobox",{name:"Selection for Plan anime"}),maybe=page.getByRole("combobox",{name:"Selection for Maybe anime"}),skipped=page.getByRole("combobox",{name:"Selection for Skipped anime"});
  const filter=page.getByRole("combobox",{name:"Filter selection"});
  await plan.selectOption("planning");await maybe.selectOption("considering");await skipped.selectOption("skipping");
