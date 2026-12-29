@@ -115,41 +115,69 @@ test("Native X video uses violet controls and preserves the poster after media f
 });
 
 
-test("X-only cards occupy no space during cold primary and alternate requests",async({page})=>{
- const id="2133616700713050133";
- await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[{id:"quiet-x",text:"https://x.com/i/web/status/"+id,createdAt:"2026-12-16T00:00:00Z",visibility:"public",spoiler:false},{id:"unrelated",text:"Independent post stays visible",createdAt:"2026-12-15T00:00:00Z",visibility:"public",spoiler:false}]}}}));
+test("Feed reveals posts in order while X-only previews load, including cached older posts",async({page})=>{
+ const id="2133616700713050133",oldId="2133616700713050132";
+ const cachedTweet={id:oldId,text:"Cached older X post",author:{name:"Older author",screen_name:"example"}};
+ await page.addInitScript(({id,tweet})=>localStorage.setItem("yojohan:public-x-preview:v1",JSON.stringify({[id]:{kind:"alternate",data:tweet,at:Date.now()}})),{id:oldId,tweet:cachedTweet});
+ const base={visibility:"public",spoiler:false};
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[
+  {...base,id:"older-x",text:"https://x.com/i/web/status/"+oldId,createdAt:"2026-12-15T00:00:00Z"},
+  {...base,id:"quiet-x",text:"https://x.com/i/web/status/"+id,createdAt:"2026-12-16T00:00:00Z"},
+  {...base,id:"newer",text:"Newer independent post",createdAt:"2026-12-17T00:00:00Z"},
+  {...base,id:"older",text:"Older independent post",createdAt:"2026-12-14T00:00:00Z"}
+ ]}}}));
  await page.route("**/api/animelist?*",r=>r.fulfill({json:{data:[],paging:{}}}));
  await page.route("**/api/likes?*",r=>r.fulfill({json:{count:0,liked:false}}));
  await page.route("**/api/comments?*",r=>r.fulfill({json:{count:0,comments:[],accepting:false}}));
- let releasePrimary!:()=>void,releaseAlternate!:()=>void;
+ let releasePrimary!:()=>void,releaseAlternate!:()=>void,releaseRetry!:()=>void;
  const primaryGate=new Promise<void>(resolve=>{releasePrimary=resolve});
  const alternateGate=new Promise<void>(resolve=>{releaseAlternate=resolve});
+ const retryGate=new Promise<void>(resolve=>{releaseRetry=resolve});
  let primaryRequests=0,alternateRequests=0;
- await page.route("https://react-tweet.vercel.app/api/tweet/**",async r=>{primaryRequests++;await primaryGate;return r.fulfill({status:503,headers:{"access-control-allow-origin":"*"},json:{error:"unavailable"}})});
- await page.route("https://api.fxtwitter.com/status/**",async r=>{alternateRequests++;await alternateGate;return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{code:200,tweet:{id,text:"Eventually loaded X post",author:{name:"Example author",screen_name:"example"}}}})});
+ const headers={"access-control-allow-origin":"*"};
+ await page.route("https://react-tweet.vercel.app/api/tweet/**",async r=>{
+  if(r.request().url().endsWith(id)){primaryRequests++;await primaryGate;}
+  return r.fulfill({status:503,headers,json:{error:"unavailable"}});
+ });
+ await page.route("https://api.fxtwitter.com/status/**",async r=>{
+  if(r.request().url().endsWith(oldId))return r.fulfill({headers,json:{code:200,tweet:cachedTweet}});
+  alternateRequests++;
+  if(alternateRequests===1){await alternateGate;return r.fulfill({status:503,headers,json:{code:503}});}
+  await retryGate;
+  return r.fulfill({headers,json:{code:200,tweet:{id,text:"Eventually loaded X post",author:{name:"Example author",screen_name:"example"}}}});
+ });
  try{
   await page.goto("/feed/",{waitUntil:"domcontentloaded"});
-  const card=page.locator(".feed-post-shared-x");
+  const card=page.locator(".feed-post-shared-x").first(),older=page.locator(".feed-post-shared-x").last();
   await expect(card).toBeAttached();
   await expect.poll(()=>primaryRequests).toBeGreaterThan(0);
-  await expect(card).toBeHidden();
+  await expect(older).toContainText("Cached older X post");
   await expect(card).toHaveCSS("display","none");
-  await expect(page.getByText("Independent post stays visible")).toBeVisible();
+  await expect(older).toBeHidden();
+  await expect(page.getByText("Older independent post")).toBeHidden();
+  await expect(page.getByText("Newer independent post")).toBeVisible();
   await expect(card.locator(".feed-native-loading")).toHaveCount(0);
-  await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
   await expect(card.locator(".feed-native-x")).toHaveCount(0);
   releasePrimary();
   await expect.poll(()=>alternateRequests,{timeout:12000}).toBe(1);
-  await expect(card).toBeHidden();
   await expect(card).toHaveCSS("display","none");
-  await expect(card.locator(".feed-native-loading")).toHaveCount(0);
-  await expect(card.getByText(/Cargando publicación de X|Recuperando publicación de X/)).toHaveCount(0);
-  await expect(card.locator(".feed-native-x")).toHaveCount(0);
+  await expect(older).toBeHidden();
+  await expect(page.getByText("Older independent post")).toBeHidden();
   releaseAlternate();
+  await expect(card.locator(".feed-native-fallback")).toBeVisible();
+  await expect(older).toBeVisible();
+  await expect(page.getByText("Older independent post")).toBeVisible();
+  await card.getByRole("button",{name:"Reintentar vista previa"}).click();
+  await expect.poll(()=>alternateRequests).toBe(2);
+  await expect(card.locator(".feed-native-fallback")).toBeVisible();
+  await expect(older).toBeVisible();
+  await expect(page.getByText("Older independent post")).toBeVisible();
+  releaseRetry();
   await expect(card.locator(".feed-native-x")).toContainText("Eventually loaded X post");
-  await expect(card).toBeVisible();
   await expect(card.getByRole("button",{name:"Me gusta",exact:true})).toBeVisible();
- }finally{releasePrimary();releaseAlternate()}
+  const rects=await page.locator(".feed-timeline > .feed-post").evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().top));
+  expect(rects).toEqual([...rects].sort((a,b)=>a-b));
+ }finally{releasePrimary();releaseAlternate();releaseRetry()}
 });
 
 

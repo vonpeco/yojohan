@@ -342,9 +342,11 @@ fieldset.feed-composer-content{border:0;padding:0;margin:0}
 .feed-composer-compact .feed-composer-actions .feed-chip.feed-more:focus-visible{outline:2px solid #a575d9;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.feed-composer-compact .feed-composer-actions .feed-chip.feed-more{transition:none}}
 
-/* A share with no independent content occupies no space until its preview or fallback renders.
-   The subtree remains mounted so native and alternate requests still run normally. */
-.feed-post.feed-post-x-only:has(> .feed-post-content > .feed-x-card:empty){display:none}
+/* Reveal the sorted timeline in order: an unloaded X-only share must not let
+   older posts jump ahead of it. Hidden subtrees stay mounted and fetch in parallel.
+   Once the preview or its error fallback renders, the ready prefix can expand. */
+.feed-timeline > .feed-post.feed-post-x-only:has(> .feed-post-content > .feed-x-card:empty),
+.feed-timeline > .feed-post.feed-post-x-only:has(> .feed-post-content > .feed-x-card:empty) ~ .feed-post{display:none}
 
 
 /* Shared photo rail for original posts and both X preview providers. */
