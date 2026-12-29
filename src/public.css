@@ -522,7 +522,8 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
 /* Keep the profile/navigation rail independent of the feed and other sections. */
 @media(min-width:901px){
  .public-shell .public-layout{align-items:start;min-width:0}
- .public-shell .public-sidebar{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-gutter:stable;z-index:2}
+ .public-shell .public-sidebar{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;scrollbar-gutter:auto;z-index:2}
+ .public-shell .public-sidebar::-webkit-scrollbar{display:none}
  .public-shell .public-sidebar>.public-profile-block,.public-shell .public-sidebar>.public-section-nav{flex-shrink:0}
  .public-shell .public-section-content{min-width:0;isolation:isolate}
 }
