@@ -1402,7 +1402,7 @@ export default function App({publicView = false}: {publicView?: boolean}) {
         <div className="quick-favorites">{favoriteCommands.slice(0,4).map(command=><button key={command.id} onClick={()=>executeCommand(command)}>{command.name}</button>)}</div>
         <button className="quick-trigger" onClick={()=>setQuickMenuOpen(v=>!v)} aria-label="Abrir acceso rápido">⚡</button>
       </div>
-      <footer className="page-footer"><span>yojohan. · 四畳半</span><span>{lastSync?"MAL · "+lastSync:"ESPERANDO DATOS"}</span></footer>
+      <footer className="page-footer"><span>yojohan.</span><span>{lastSync?"MAL · "+lastSync:"ESPERANDO DATOS"}</span></footer>
     </main>
   </div>;
 }

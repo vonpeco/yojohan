@@ -7,7 +7,11 @@ test("Public menu remains expanded and content aligned across sections",async({p
  const nav=page.getByRole("navigation",{name:"Secciones"});
  const content=page.locator(".public-section-content");
  await expect(nav).toBeVisible();
+ await expect(page.locator(".public-footer > span").first()).toHaveText("yojohan.");
+ await expect(page.locator(".public-footer > span").last()).toContainText("Actualizado");
  await expect(page.locator(".public-profile-card")).toBeVisible();
+ await expect(page.locator(".public-profile-card")).toHaveAttribute("href","https://myanimelist.net/profile/VonPeco");
+ await expect(nav.locator('a[aria-label="MyAnimeList"]')).toHaveCount(0);
  await expect(page.locator(".mal-banner")).toHaveCount(0);
  await expect(nav.locator(".public-nav-toggle")).toHaveCount(0);
  for(const name of ["Feed","Challenges","Schedule","Ask Peco","Statistics"]){
@@ -25,7 +29,7 @@ test("Public menu remains expanded and content aligned across sections",async({p
  await page.setViewportSize({width:390,height:844});
  await expect(nav.getByRole("button",{name:"More",exact:true})).toHaveClass(/active/);
  await expect(nav.getByRole("button")).toHaveCount(5);
- await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Statistics",exact:true})).toBeVisible();await nav.getByRole("button",{name:"Close More",exact:true}).click();
+ await nav.getByRole("button",{name:"More",exact:true}).click();await expect(nav.getByRole("button",{name:"Statistics",exact:true})).toBeVisible();await expect(nav.getByRole("link",{name:"MyAnimeList",exact:true})).toHaveCount(0);await nav.getByRole("button",{name:"Close More",exact:true}).click();
  await expect(nav.getByRole("button",{name:"Feed",exact:true}).locator("span")).toBeVisible();
  await expect(page.locator(".public-profile-card")).toBeHidden();
 });
