@@ -62,3 +62,44 @@ test("injects with a header-only permalink, handles quoted posts, alternative ho
   await expect(first).toHaveAttribute("data-yojohan","321");
  }finally{await context.close();await rm(profile,{recursive:true,force:true});}
 });
+
+test("exact detail URL supplies a standalone fallback without mislabeling replies or quotes",async()=>{
+ const profile=await mkdtemp(join(tmpdir(),"yojohan-chrome-detail-"));
+ const extension=resolve("extensions/yojohan-x");
+ const context=await chromium.launchPersistentContext(profile,{
+  channel:"chromium",headless:true,ignoreDefaultArgs:["--disable-extensions"],
+  args:["--disable-extensions-except="+extension,"--load-extension="+extension]
+ });
+ try{
+  await context.route("https://x.com/**",r=>r.fulfill({contentType:"text/html",body:`<!doctype html>
+   <main role="main"><article data-testid="tweet" id="parent"><a href="/a/status/111"><time>parent</time></a><div role="group"><button data-testid="reply">Reply</button></div></article>
+   <article data-testid="tweet" id="detail"><div data-testid="User-Name"><a href="/saga_ce">Saga</a></div><time>now</time>
+    <div data-testid="quoteTweet"><a href="/a/status/999"><time>quoted</time></a></div>
+    <div role="group"><button data-testid="reply">Reply</button></div></article>
+   <article data-testid="tweet" id="reply"><a href="/r/status/222"><time>reply</time></a><div role="group"><button data-testid="reply">Reply</button></div></article></main>`}));
+  await context.route("https://yojohan.net/**",r=>r.fulfill({contentType:"text/html",body:`<!doctype html><span hidden data-yojohan-share-bridge="2" data-share-ready="true" data-share-token="old-receipt" data-share-state="success" data-share-pending="false"></span><script>
+   const marker=document.querySelector('[data-yojohan-share-bridge]');
+   async function receive(){const u=new URL(location.href),token=u.searchParams.get('share-x');if(!token)return;const cache=await caches.open('yojohan-share-v1'),key=location.origin+'/receive-x/'+token,res=await cache.match(key);if(!res)return;
+    const value=await res.json();document.body.dataset.received=value.id;marker.dataset.shareToken=token;marker.dataset.shareState='success';await cache.delete(key);u.searchParams.delete('share-x');history.replaceState(null,'',u.href);
+   }window.addEventListener('popstate',receive);receive();</script>`}));
+  const owner=await context.newPage();await owner.goto("https://yojohan.net/feed/");
+  const x=await context.newPage();await x.goto("https://x.com/saga_ce/status/2137684860772704559");
+  const fallback=x.getByRole("button",{name:"Compartir post abierto en yojohan"});
+  await expect(fallback).toHaveAttribute("data-yojohan-route","2137684860772704559",{timeout:15000});
+  await expect(x.locator("#detail [data-yojohan]")).toHaveCount(0);
+  await expect(x.locator("#parent [data-yojohan]")).toHaveAttribute("data-yojohan","111");
+  await expect(x.locator("#reply [data-yojohan]")).toHaveAttribute("data-yojohan","222");
+  await fallback.click();
+  await expect(owner.locator("body")).toHaveAttribute("data-received","2137684860772704559",{timeout:20000});
+  await expect(x.locator("[data-yojohan-route]")).toHaveText("✓",{timeout:20000});
+  // The real inline button replaces the fallback when the permalink appears.
+  await x.locator("#detail [data-testid=User-Name] a").evaluate(a=>a.setAttribute("href","/saga_ce/status/2137684860772704559"));
+  await expect(x.locator("[data-yojohan-route]")).toHaveCount(0);
+  await expect(x.locator("#detail [data-yojohan]")).toHaveAttribute("data-yojohan","2137684860772704559");
+  // Moving in the SPA does not retain the previous URL's fallback.
+  await x.evaluate(()=>history.pushState(null,"","/saga_ce/status/333"));
+  await expect(x.locator("[data-yojohan-route]")).toHaveAttribute("data-yojohan-route","333");
+  await x.evaluate(()=>history.pushState(null,"","/home"));
+  await expect(x.locator("[data-yojohan-route]")).toHaveCount(0);
+ }finally{await context.close();await rm(profile,{recursive:true,force:true});}
+});

@@ -67,3 +67,9 @@ test('toolbar shares the active exact post and does not send timeline URLs',asyn
  await rejected.actionListener({id:8,url:'https://x.com/home'});
  assert.deepEqual(rejected.events,[['badge','!']]);
 });
+
+test('URL fallback rejects a stale route ID even from X',async()=>{
+ const h=harness();let responded=false;
+ const result=h.listener({type:'share',id:'123',route:true},{url:'https://x.com/a/status/456'},()=>responded=true);
+ assert.equal(result,undefined);assert.equal(responded,false);assert.deepEqual(h.events,[]);
+});
