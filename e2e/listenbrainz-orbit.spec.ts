@@ -6,9 +6,9 @@ test("Orbit reads current and last ListenBrainz tracks without credentials",asyn
  await page.route("**/api/ask?*",r=>r.fulfill({json:{accepting:false}}));
  const base="https://api.listenbrainz.org/1/user/vonpeco/";
  let active=true,empty=false,fail=false,failCurrent=false,nonAnime=false;
- const track={track_metadata:{track_name:"Example song (Official Music Video)",artist_name:"Example artist",additional_info:{tags:["anime"],music_service:"music.youtube.com",origin_url:"https://music.youtube.com/watch?v=M7lc1UVf-VE"}}};
+ const track={track_metadata:{track_name:"Example anime opening (Official Music Video)",artist_name:"Example artist",additional_info:{music_service:"music.youtube.com",origin_url:"https://music.youtube.com/watch?v=M7lc1UVf-VE"}}};
  const unrelated={track_metadata:{track_name:"Other song",artist_name:"Other artist"}};
- await page.route("https://api.animethemes.moe/**",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{songs:[],anime:[]}}));
+ await page.route("https://api.animethemes.moe/**",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},status:503,body:"unavailable"}));
  await page.route(base+"**",r=>{
   expect(r.request().headers().authorization).toBeUndefined();
   const playing=r.request().url().endsWith("playing-now");
@@ -18,9 +18,9 @@ test("Orbit reads current and last ListenBrainz tracks without credentials",asyn
  await page.goto("/feed/");
  const widget=page.getByLabel("Listening activity");
  await expect(widget).toContainText("Now Listening");
- await expect(widget).toContainText("Example song");
+ await expect(widget).toContainText("Example anime opening");
  await expect(widget).not.toContainText("Example artist");
- await expect(widget.locator("strong")).toHaveText("Example song");
+ await expect(widget.locator("strong")).toHaveText("Example anime opening");
  await expect(widget.locator("a[href*=\"listenbrainz.org\"]")).toHaveCount(0);
  const artwork=widget.locator(".orbit-live-track > :is(img,.orbit-music-placeholder)");
  await expect(artwork).toBeVisible();
@@ -28,17 +28,17 @@ test("Orbit reads current and last ListenBrainz tracks without credentials",asyn
  const textBox=(await widget.locator(".orbit-live-track > div").boundingBox())!;
  expect(Math.abs(imageBox.y-textBox.y)).toBeLessThanOrEqual(1);
  await expect(widget).toContainText("YouTube Music");
- await expect(widget.getByRole("link",{name:/Example song/})).toHaveAttribute("href","https://music.youtube.com/watch?v=M7lc1UVf-VE");
+ await expect(widget.getByRole("link",{name:/Example anime opening/})).toHaveAttribute("href","https://music.youtube.com/watch?v=M7lc1UVf-VE");
  nonAnime=true;await page.reload();
  await expect(widget).toContainText("Last Listened");
- await expect(widget.locator("strong")).toHaveText("Example song");
+ await expect(widget.locator("strong")).toHaveText("Example anime opening");
  await expect(widget).not.toContainText("Other song");
  nonAnime=false;active=false;await page.reload();
  await expect(widget).toContainText("Last Listened");
- await expect(widget).toContainText("Example song");
+ await expect(widget).toContainText("Example anime opening");
  failCurrent=true;await page.reload();
  await expect(widget).toContainText("Last Listened");
- await expect(widget.locator("strong")).toHaveText("Example song");
+ await expect(widget.locator("strong")).toHaveText("Example anime opening");
  await expect(widget).not.toContainText("ListenBrainz no disponible");
  empty=true;await page.reload();
  await expect(widget).toContainText("No hay música de anime reciente.");

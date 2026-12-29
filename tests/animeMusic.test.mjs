@@ -68,8 +68,11 @@ test("cache survives refresh, expires without being extended by reads, and retri
  time=2*3600000;await cached.find([other],signal());
  time=4*3600000;await cached.find([other],signal());
  assert.ok(cached.calls.length>0);
- const recovering=filter({songs:()=>{throw new Error("503");}});
+ let retryTime=0;
+ const recovering=filter({songs:()=>{throw new Error("503");}},{now:()=>retryTime});
  await recovering.find([other],signal());await recovering.find([other],signal());
+ assert.equal(recovering.calls.length,1);
+ retryTime=91000;await recovering.find([other],signal());
  assert.equal(recovering.calls.length,2);
 });
 test("unknown results fail closed, bounded history and abort prevent accidental exposure",async()=>{
@@ -81,4 +84,27 @@ test("unknown results fail closed, bounded history and abort prevent accidental 
  const c=new AbortController();c.abort();
  assert.equal(await f.find([anime],c.signal),null);
  assert.notEqual(normalizeMusic("が"),normalizeMusic("か"));
+});
+
+test("realistic YouTube title/channel scrobbles work even when AnimeThemes is unavailable",async()=>{
+ const regular=row("Performer - Pop Song","PerformerVEVO");
+ const japanese=row("TVアニメ『Example』ノンクレジットオープニング映像｜Artist「Theme」","DMM pictures");
+ const english=row('Example Opening "Song" by Artist',"Crunchyroll");
+ const spanish=row("Canción de apertura de Example | Song, de Artist | Netflix Anime","Netflix Anime");
+ const creditless=row("『Example Season 2』ノンクレジットOPムービー｜Artist「Theme」","アニプレックス チャンネル");
+ const notMusic=row("TVアニメ『Example』Official Trailer","DMM pictures");
+ const reaction=row("Anime opening reaction","Some channel");
+ const f=filter({songs:()=>{throw new Error("503");}});
+ for(const anime of [japanese,english,spanish,creditless]){
+  assert.equal(await f.find([regular,notMusic,reaction,anime],signal()),anime);
+ }
+ assert.equal(await f.find([regular,notMusic,reaction],signal()),null);
+});
+test("matches YouTube Artist - Song and official channel variants without accepting arbitrary uploaders",async()=>{
+ const title="Artist - Shared Title (Official Music Video)";
+ const song={title:"Shared Title",artists:[{name:"Artist"}],animethemes:[{id:1,type:"OP"}]};
+ const f=filter({songs:[song]});
+ assert.ok(await f.find([row(title,"ArtistVEVO")],signal()));
+ assert.ok(await f.find([row(title,"Artist - Topic")],signal()));
+ assert.equal(await f.find([row(title,"Unrelated uploader")],signal()),null);
 });
