@@ -33,7 +33,7 @@ test("account planner accepts rapid selections, batches pending edits and retrie
   await expect(first).toBeEnabled();await expect(second).toBeEnabled();await expect(third).toBeEnabled();
   await second.selectOption("skipping");await third.selectOption("considering");await first.selectOption("");
   await expect(second).toHaveValue("skipping");await expect(third).toHaveValue("considering");await expect(first).toHaveValue("");
-  await expect(page.getByRole("button",{name:"My selection (2)"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"My selection (1)"})).toBeVisible();
   const card=page.locator(".seasonal-card").filter({hasText:"Second anime"});
   await card.hover();await card.getByRole("button",{name:"Play trailer for Second anime"}).click();
   const dialog=page.getByRole("dialog",{name:"Trailer for Second anime"});await expect(dialog).toBeVisible();
@@ -49,8 +49,16 @@ test("account planner accepts rapid selections, batches pending edits and retrie
   expect(Object.entries(batch2).find(([id])=>id.endsWith("-13"))?.[1]?.choice).toBe("considering");
   received[1].release(200);
   await expect(page.getByText("Saving choice…")).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"My selection (2)"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"My selection (1)"})).toBeVisible();
   expect(Object.keys(confirmed)).toHaveLength(2);
+  await page.getByRole("button",{name:"My selection (1)"}).click();
+  await expect(second).toHaveCount(0);await expect(third).toHaveValue("considering");
+  await expect(page.getByRole("button",{name:"All (1)",exact:true})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"Filter selection"}).locator('option[value="skipping"]')).toHaveCount(0);
+  await page.getByRole("button",{name:"Browse",exact:true}).click();
+  await page.getByRole("combobox",{name:"Filter selection"}).selectOption("skipping");
+  await expect(second).toHaveValue("skipping");await expect(third).toHaveCount(0);
+  await page.getByRole("button",{name:"Browse",exact:true}).click();
   await second.selectOption("planning");
   await expect.poll(()=>received.length).toBe(3);
   received[2].release(409);
@@ -66,5 +74,7 @@ test("account planner accepts rapid selections, batches pending edits and retrie
   await expect(card.getByRole("alert")).toHaveCount(0);
   await expect(first).toHaveValue("");await expect(second).toHaveValue("planning");await expect(third).toHaveValue("skipping");
   expect(Object.keys(confirmed)).toHaveLength(2);
+  await page.getByRole("button",{name:"My selection (1)"}).click();
+  await expect(second).toHaveValue("planning");await expect(third).toHaveCount(0);
  }finally{await server.close()}
 });
