@@ -449,7 +449,7 @@ export default function PublicPage({ composer }: { composer?: (onPublished: (pub
     {mobilePanel==="activity"&&publication&&<div className="mobile-header-panel"><MobileFeedActivity api={API} slug={slug} posts={publication.feedPosts??[]} onPost={id=>{navigateSection("feed");setOrbitFilter("");const u=new URL(window.location.href);u.searchParams.set("post",id);window.history.pushState(null,"",u);setPostId(id);window.scrollTo({top:0,behavior:"auto"});}}/></div>}
     <div className={"public-header-account"+(mobilePanel==="profile"||account.verified&&!account.snapshot&&!account.busy?" mobile-account-open":"")}>
       <div className="mobile-profile-info"><img src={avatar} alt=""/><div><strong>vonpeco</strong><a href="https://myanimelist.net/profile/VonPeco" target="_blank" rel="noopener noreferrer">MyAnimeList ↗</a></div></div>
-      <GoogleAccountButton />
+      {account.verified&&<GoogleAccountButton />}
       {slug==="vonpeco-challenges"&&<Visitors/>}
     </div>
     {publication&&<SharedTweet publication={publication} onPublished={setPublication}/>}

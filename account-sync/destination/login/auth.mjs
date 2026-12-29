@@ -56,7 +56,7 @@ export function consumeAppReturn(storage){
  try{const requested=storage.getItem(appReturnKey)==="1";storage.removeItem(appReturnKey);return requested;}catch{return false;}
 }
 
-// Only the official application and its section entrypoints can restore owner editing.
+// Only the official application, its sections and explicit login can restore owner editing.
 // Recovery, other publications and arbitrary paths remain outside this boundary.
 const appSectionPaths=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year","music"]);
 export function isAccountAppLocation(origin,pathname,search=""){
@@ -65,7 +65,7 @@ export function isAccountAppLocation(origin,pathname,search=""){
  if(pathname===base)return true;
  if(!pathname.startsWith(base))return false;
  const match=/^([a-z-]+)\/?$/.exec(pathname.slice(base.length));
- return !!match&&appSectionPaths.has(match[1]);
+ return !!match&&(match[1]==="login"||appSectionPaths.has(match[1]));
 }
 // Keep the existing OAuth callback registered with Google/Supabase. Return only
 // to a recognized same-origin section, never to arbitrary stored redirect URLs.

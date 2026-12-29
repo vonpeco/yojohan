@@ -579,3 +579,17 @@ html:has(.public-layout){scrollbar-gutter:stable both-edges}
   white-space:nowrap;pointer-events:none;
  }
 }
+
+/* Explicit, unlisted owner sign-in screen; the public header is left untouched. */
+.public-shell.owner-login-shell{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;}
+.owner-login-card{width:min(100%,360px);display:grid;gap:16px;padding:24px;border:1px solid var(--yo-border);border-radius:12px;background:var(--yo-panel,#191720)}
+.owner-login-card .brand{padding:0;gap:8px}
+.owner-login-card .brand-mark{background:transparent;width:44px;height:44px}
+.owner-login-card .brand b{font-size:24px}
+.owner-login-card .brand-tagline{display:block;letter-spacing:0;color:var(--yo-muted);font-size:12px}
+.owner-login-card h1{margin:0;font:600 21px var(--yo-body)}
+.owner-login-card p{margin:0;font-size:13px;color:var(--yo-muted)}
+.owner-login-card .account-inline-access{align-items:stretch;gap:9px}
+.owner-login-card .account-entry-link,.owner-login-return{min-height:36px;padding:8px 12px;border:1px solid var(--yo-border);border-radius:6px;background:transparent;color:var(--yo-violet-light);font:500 13px var(--yo-body);cursor:pointer}
+.owner-login-card .account-recovery-form{max-width:none}
+.owner-login-return{color:var(--yo-muted)}

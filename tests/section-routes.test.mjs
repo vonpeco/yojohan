@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {sectionPaths,routeInfo,sectionFromLocation,sectionAddress} from "../src/sectionRoutes.mjs";
+import {sectionPaths,routeInfo,sectionFromLocation,sectionAddress,isLoginPath} from "../src/sectionRoutes.mjs";
 test("all public sections round trip with GitHub Pages base and root base",()=>{
  for(const base of ["/yojohan/","/"])for(const [section,path] of Object.entries(sectionPaths)){
   const address=sectionAddress(base,"vonpeco-challenges",section);
@@ -52,4 +52,23 @@ test("custom domain uses root routes and only exact same-origin return paths",()
  for(const [marker,expected] of [["1","/"],["/seasonal-planner/","/seasonal-planner/"],["/yojohan/seasonal-planner/",null],["https://evil.test/",null],["//evil.test/",null]]){
   items.set(appReturnKey,marker);assert.equal(consumeAppReturnPath(storage,origin),expected);assert.equal(consumeAppReturnPath(storage,origin),null);
  }
+});
+
+test("unlisted owner login is recognized only at the exact route and allowed as a verified OAuth return",()=>{
+ for(const [origin,base] of [["https://yojohan.net","/"],["https://vonpeco.github.io","/yojohan/"]]){
+  for(const path of [base+"login",base+"login/"]){
+   assert.equal(isLoginPath(path,base),true);
+   assert.equal(routeInfo(path,base).publicRoute,false);
+   assert.equal(isAccountAppLocation(origin,path),true);
+   assert.equal(isAccountAppLocation(origin,path,"?backup-inventory=1"),false);
+   assert.equal(isAccountAppLocation("https://example.org",path),false);
+   const storage={getItem:()=>path,removeItem:()=>{}};
+   assert.equal(consumeAppReturnPath(storage,origin),path);
+  }
+  for(const path of [base+"login/extra",base+"//login",base+"LOGIN",base+"share/login/"]){
+   assert.equal(isLoginPath(path,base),false);
+   assert.equal(isAccountAppLocation(origin,path),false);
+  }
+ }
+ assert.equal(Object.values(sectionPaths).includes("login"),false);
 });
