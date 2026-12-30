@@ -253,8 +253,8 @@ test("sort selected anime across formats without modifying choices, keep filters
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[
   {malId:31,title:"Zulu TV",type:"TV",startDate:"20270112",members:20,episodes:12},
-  {malId:32,title:"Alpha ONA",type:"ONA",startDate:"20270103",members:90,episodes:6},
-  {malId:33,title:"Beta Movie",type:"Movie",startDate:"20270100",members:40,episodes:1},
+  {malId:32,title:"Alpha ONA",type:"ONA",startDate:"2027-01-03",members:90,episodes:6},
+  {malId:33,title:"Beta Movie",type:"Movie",startDate:"2027-01",members:40,episodes:1},
   {malId:34,title:"Delta TBA",type:"TV",episodes:null},
   {malId:35,title:"Gamma February",type:"TV",startDate:"20270201",members:60,episodes:24},
   {malId:36,title:"Skipped",type:"TV",startDate:"20270101",members:300}
@@ -269,6 +269,8 @@ test("sort selected anime across formats without modifying choices, keep filters
  const titles=page.locator(".seasonal-card .seasonal-title");
  const saved=await page.evaluate(()=>localStorage.getItem("yojohan:seasonal-planner:v1"));
  await expect(sort).toHaveValue("format");
+ await expect(page.locator(".seasonal-card").filter({has:page.getByRole("link",{name:"Alpha ONA",exact:true})}).locator(".seasonal-date")).toHaveText("January 3, 2027");
+ await expect(page.locator(".seasonal-card").filter({has:page.getByRole("link",{name:"Beta Movie",exact:true})}).locator(".seasonal-date")).toHaveText("January 2027");
  await sort.selectOption("release");
  await expect(titles).toHaveText(["Alpha ONA","Zulu TV","Beta Movie","Gamma February","Delta TBA"]);
  await sort.selectOption("title");
@@ -294,4 +296,34 @@ test("sort selected anime across formats without modifying choices, keep filters
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await sort.selectOption("format");
  await expect(page.getByRole("region",{name:"TV",exact:true})).toContainText("Zulu TV");
+});
+
+test("confirmed detail dates replace saved month estimates and sort My selection without browsing",async({page})=>{
+ const d=new Date(),n=Math.floor(d.getMonth()/3)+1,year=d.getFullYear()+Math.floor(n/4),season=["winter","spring","summer","fall"][n%4];
+ const selections=Object.fromEntries([
+  {id:62100,title:"Hirayasumi",date:"2027-01"},
+  {id:65066,title:"Sekiro: No Defeat (TV)",date:"2027-01"},
+  {id:71,title:"Later TV",date:"2027-01-12"}
+ ].map(anime=>[`${year}-${season}-${anime.id}`,{year,season,choice:"considering",anime:{...anime,type:"TV",cover:"",episodes:null}}]));
+ await page.addInitScript(selections=>{
+  localStorage.setItem("yojohan:seasonal-planner:v1",JSON.stringify(selections));
+  localStorage.setItem("yojohan:seasonal-planner:v1:sort","release");
+ },selections);
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ let catalogRequests=0;
+ await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>{catalogRequests++;return r.fulfill({json:{data:[],meta:{}}})});
+ await page.route("https://jikan.lucashdo.com/v1/anime/**",r=>{
+  const id=Number(new URL(r.request().url()).pathname.split("/").pop()),date=id===62100?"2027-01-09":id===65066?"2027-01-06":null;
+  return r.fulfill({json:{data:{malId:id,studios:[],genres:[],aired:{from:date}},meta:{}}});
+ });
+ await page.goto("/seasonal-planner/");
+ const titles=page.locator(".seasonal-card .seasonal-title"),dates=page.locator(".seasonal-card .seasonal-date");
+ await expect(page.getByRole("button",{name:"My selection (3)",exact:true})).toBeVisible();
+ const saved=await page.evaluate(()=>localStorage.getItem("yojohan:seasonal-planner:v1"));
+ await expect(titles).toHaveText(["Sekiro: No Defeat (TV)","Hirayasumi","Later TV"],{timeout:20000});
+ await expect(dates).toHaveText(["January 6, 2027","January 9, 2027","January 12, 2027"]);
+ await page.getByRole("button",{name:"List",exact:true}).click();
+ await expect(dates).toHaveText(["2027-01-06","2027-01-09","2027-01-12"]);
+ expect(await page.evaluate(()=>localStorage.getItem("yojohan:seasonal-planner:v1"))).toBe(saved);
+ expect(catalogRequests).toBe(0);
 });
