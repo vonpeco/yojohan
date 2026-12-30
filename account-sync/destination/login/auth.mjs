@@ -24,16 +24,34 @@ export function createAuthStorage(temporary,persistent){
   }
  };
 }
+// Coalesce only concurrent checks for the exact same session and transport.
+const inFlightChecks=new WeakMap();
 export async function checkDestination(auth,fetcher=fetch,{capabilities=false,expectedOwner}={}){
- const {data,error}=await auth.getUser();
- if(error||!data?.user||data.user.is_anonymous===true||expectedOwner!==undefined&&data.user.id!==expectedOwner)throw Error("No se pudo verificar Google.");
  const {data:session,error:sessionError}=await auth.getSession();
- if(sessionError||!session?.session?.access_token||session.session.user.id!==data.user.id)throw Error("La sesión no coincide.");
- const response=await fetcher(worker+"/api/session",{headers:{Authorization:"Bearer "+session.session.access_token},cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)});
- if(!response.ok)throw Error("El Worker rechazó el acceso ("+response.status+").");
- const result=await response.json();
- if(result.userId!==data.user.id||result.destination!==destination)throw Error("El destino no coincide.");
- return capabilities?{draftEditsEnabled:result.draftEditsEnabled===true}:true;
+ const owner=session?.session?.user?.id,token=session?.session?.access_token;
+ if(sessionError||!token||!owner)throw Error("La sesión no coincide.");
+ if(expectedOwner!==undefined&&owner!==expectedOwner)throw Error("No se pudo verificar Google.");
+ let pending=inFlightChecks.get(auth);
+ if(!pending||pending.owner!==owner||pending.token!==token||pending.fetcher!==fetcher){
+  // Both independent remote checks use the same token. Neither grants access alone.
+  const promise=(async()=>{
+   const [userResponse,response]=await Promise.all([
+    auth.getUser(token),
+    fetcher(worker+"/api/session",{headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)})
+   ]);
+   const {data,error}=userResponse;
+   if(error||!data?.user||data.user.is_anonymous===true||data.user.id!==owner)throw Error("No se pudo verificar Google.");
+   if(!response.ok)throw Error("El Worker rechazó el acceso ("+response.status+").");
+   const result=await response.json();
+   if(result.userId!==owner||result.destination!==destination)throw Error("El destino no coincide.");
+   return {draftEditsEnabled:result.draftEditsEnabled===true};
+  })();
+  pending={owner,token,fetcher,promise};inFlightChecks.set(auth,pending);
+  const remove=()=>{if(inFlightChecks.get(auth)?.promise===promise)inFlightChecks.delete(auth);};
+  void promise.then(remove,remove);
+ }
+ const result=await pending.promise;
+ return capabilities?result:true;
 }
 
 // One verified connection can be used immediately to open a remembered device.
