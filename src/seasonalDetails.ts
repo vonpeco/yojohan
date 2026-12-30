@@ -35,10 +35,10 @@ function load(id:number,stillVisible:()=>boolean):Promise<PublicDetails>{
  });
  tail=work.catch(()=>{});pending.set(id,work);void work.finally(()=>pending.delete(id)).catch(()=>{});return work;
 }
-export function useSeasonalDetails(id:number){
+export function useSeasonalDetails(id:number,eager=false){
  const ref=useRef<HTMLElement|null>(null),[visible,setVisible]=useState(false),[data,setData]=useState(()=>get(id)),[failed,setFailed]=useState(false),[retry,setRetry]=useState(0);
  const active=useRef(false);
  useEffect(()=>{const el=ref.current;if(!el)return;const observer=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting),{rootMargin:"160px"});observer.observe(el);return()=>observer.disconnect()},[]);
- useEffect(()=>{active.current=visible;if(!visible||data)return;let current=true;setFailed(false);load(id,()=>active.current).then(result=>{if(current)setData(result)}).catch(error=>{if(current&&error?.message!=="not-visible")setFailed(true)});return()=>{current=false;active.current=false}},[id,visible,retry,data]);
+ useEffect(()=>{active.current=visible||eager;if(!active.current||data)return;let current=true;setFailed(false);load(id,()=>active.current).then(result=>{if(current)setData(result)}).catch(error=>{if(current&&error?.message!=="not-visible")setFailed(true)});return()=>{current=false;active.current=false}},[id,visible,eager,retry,data]);
  return {ref,data,failed,retry:()=>setRetry(n=>n+1)};
 }
