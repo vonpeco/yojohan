@@ -248,3 +248,50 @@ test("My selection only includes interested anime and retains skipped choices in
  await expect(page.locator(".seasonal-card")).toHaveCount(2);await expect(plan).toHaveValue("skipping");await expect(skipped).toHaveValue("skipping");
  await page.getByRole("button",{name:"My selection (1)"}).click();await expect(filter).toHaveValue("all");await expect(maybe).toHaveValue("considering");
 });
+
+test("sort selected anime across formats without modifying choices, keep filters and layout",async({page})=>{
+ await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+ await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[
+  {malId:31,title:"Zulu TV",type:"TV",startDate:"20270112",members:20,episodes:12},
+  {malId:32,title:"Alpha ONA",type:"ONA",startDate:"20270103",members:90,episodes:6},
+  {malId:33,title:"Beta Movie",type:"Movie",startDate:"20270100",members:40,episodes:1},
+  {malId:34,title:"Delta TBA",type:"TV",episodes:null},
+  {malId:35,title:"Gamma February",type:"TV",startDate:"20270201",members:60,episodes:24},
+  {malId:36,title:"Skipped",type:"TV",startDate:"20270101",members:300}
+ ],meta:{}}}));
+ await page.goto("/seasonal-planner/");
+ await page.getByRole("button",{name:"Browse",exact:true}).click();
+ for(const [title,status] of [["Zulu TV","planning"],["Alpha ONA","considering"],["Beta Movie","considering"],["Delta TBA","planning"],["Gamma February","considering"],["Skipped","skipping"]]){
+  await page.getByRole("combobox",{name:"Selection for "+title}).selectOption(status);
+ }
+ await page.getByRole("button",{name:"My selection (5)",exact:true}).click();
+ const sort=page.getByRole("combobox",{name:"Sort by"});
+ const titles=page.locator(".seasonal-card .seasonal-title");
+ const saved=await page.evaluate(()=>localStorage.getItem("yojohan:seasonal-planner:v1"));
+ await expect(sort).toHaveValue("format");
+ await sort.selectOption("release");
+ await expect(titles).toHaveText(["Alpha ONA","Zulu TV","Beta Movie","Gamma February","Delta TBA"]);
+ await sort.selectOption("title");
+ await expect(titles).toHaveText(["Alpha ONA","Beta Movie","Delta TBA","Gamma February","Zulu TV"]);
+ await sort.selectOption("popularity");
+ await expect(titles).toHaveText(["Alpha ONA","Gamma February","Beta Movie","Zulu TV","Delta TBA"]);
+ await sort.selectOption("episodes");
+ await expect(titles).toHaveText(["Gamma February","Zulu TV","Alpha ONA","Beta Movie","Delta TBA"]);
+ await sort.selectOption("status");
+ await expect(titles).toHaveText(["Delta TBA","Zulu TV","Alpha ONA","Beta Movie","Gamma February"]);
+ await sort.selectOption("release");
+ await page.getByRole("button",{name:"TV (3)",exact:true}).click();
+ await expect(titles).toHaveText(["Zulu TV","Gamma February","Delta TBA"]);
+ await page.getByRole("button",{name:"All (5)",exact:true}).click();
+ await page.getByRole("button",{name:"List",exact:true}).click();
+ await expect(titles).toHaveText(["Alpha ONA","Zulu TV","Beta Movie","Gamma February","Delta TBA"]);
+ expect(await page.evaluate(()=>localStorage.getItem("yojohan:seasonal-planner:v1"))).toBe(saved);
+ await page.reload();
+ await expect(sort).toHaveValue("release");
+ await expect(titles).toHaveText(["Alpha ONA","Zulu TV","Beta Movie","Gamma February","Delta TBA"]);
+ await page.setViewportSize({width:390,height:844});
+ await expect(sort).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ await sort.selectOption("format");
+ await expect(page.getByRole("region",{name:"TV",exact:true})).toContainText("Zulu TV");
+});
