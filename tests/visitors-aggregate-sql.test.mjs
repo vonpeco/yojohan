@@ -7,7 +7,7 @@ import {handleVisitors,purgeExpired} from "../analytics/visitors/worker.mjs";
 import {signVisitorRequest} from "../analytics/visitors/signing.mjs";
 test("aggregate SQL is atomic, rejects replay, separates sketch and facets, and purges",async()=>{
  const sql=new DatabaseSync(":memory:");
- for(const name of ["schema.sql","aggregate-schema.sql","local-schema.sql","local-migration-trigger.sql"])sql.exec(readFileSync(new URL("../analytics/visitors/"+name,import.meta.url),"utf8"));
+ for(const name of ["schema.sql","aggregate-schema.sql","local-schema.sql","local-migration-trigger.sql","detail-schema.sql"])sql.exec(readFileSync(new URL("../analytics/visitors/"+name,import.meta.url),"utf8"));
  const db={prepare(query){return {query,args:[],bind(...args){this.args=args;return this;},async first(){return sql.prepare(query).get(...this.args);},async all(){return {results:sql.prepare(query).all(...this.args)};}};},async batch(stmts){sql.exec("BEGIN");try{for(const {query,args} of stmts)sql.prepare(query).run(...args);sql.exec("COMMIT");}catch(e){sql.exec("ROLLBACK");throw e;}}};
  const key=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
  const privateKey=key.privateKey.export({type:"pkcs8",format:"der"}).toString("base64"),verificationKey=key.publicKey.export({type:"spki",format:"der"}).toString("base64");
@@ -25,12 +25,30 @@ test("aggregate SQL is atomic, rejects replay, separates sketch and facets, and 
  assert.equal(result.days[0].requests,2);assert.equal(result.uniqueConnections,1);assert.equal(result.repeatRequests,1);
  assert.equal(result.breakdowns.length,5);assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_requests").get().n,0);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_slots").get().n,1);
+ const detailPath="/internal/aggregate-detail";
+ const detailRequest=async extra=>{
+  const text=JSON.stringify({...JSON.parse(body),referrer:"Facebook (l.facebook.com)",browser:"Chrome",...extra});
+  const signed=await signVisitorRequest(privateKey,"POST",detailPath,text,now);
+  return new Request("https://example.workers.dev"+detailPath,{method:"POST",headers:{Authorization:signed,"Content-Type":"application/json"},body:text});
+ };
+ assert.equal((await handleVisitors(await detailRequest({referrer:"https://private.example/secret"}),env,{now,verificationKey})).status,400);
+ assert.equal((await handleVisitors(await detailRequest({browser:"Chrome/123.45 raw"}),env,{now,verificationKey})).status,400);
+ assert.equal((await handleVisitors(await detailRequest({source:"Facebook"}),env,{now,verificationKey})).status,204);
+ const detailed=await handleVisitors(new Request("https://example.workers.dev/api/visitors",{headers:{Origin:"https://yojohan.net",Authorization:"Bearer a.b.c"}}),env,{now,verificationKey});
+ const detailSummary=await detailed.json();
+ assert.equal(detailSummary.days[0].requests,3);
+ assert.equal(detailSummary.breakdowns.find(row=>row.kind==="referrer").label,"Facebook (l.facebook.com)");
+ assert.equal(detailSummary.breakdowns.find(row=>row.kind==="browser").requests,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,2);
+
  await purgeExpired(env,new Date("2026-12-18T03:15:00Z"));
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_slots").get().n,0);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_aggregate_nonces").get().n,0);
- assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,7);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,8);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,2);
  await purgeExpired(env,new Date("2027-01-15T03:15:00Z"));
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,0);
  sql.close();
 });
 

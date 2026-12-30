@@ -33,3 +33,23 @@ test("UTC−3 day changes at 03:00 UTC and local sketch matches compatible old U
  assert.equal(local.day,"2026-12-20");assert.equal(legacy.day,"2026-12-21");assert.equal(local.slot,legacy.slot);
  assert.equal(sketchDay(local.day),"2026-12-21");assert.equal(sketchDay(dayOf(after)),"2026-12-22");
 });
+
+test("Meta redirect and browser families are distinguished without raw URLs or UA",async()=>{
+ const samples=[
+  ["https://l.facebook.com/l.php?u=secret","Mozilla Chrome/123.45 [FBAN/FB4A;FBAV/99.1]","Facebook","Facebook (l.facebook.com)","Facebook in-app"],
+  ["https://lm.facebook.com/path","Mozilla Chrome/123.45","Facebook","Facebook (lm.facebook.com)","Chrome"],
+  ["https://messenger.com/t/private","Mozilla FBAN/Orca","Facebook","Messenger (messenger.com)","Messenger in-app"],
+  ["https://l.instagram.com/?u=secret","Instagram 123.45","Instagram","Instagram (l.instagram.com)","Instagram in-app"],
+  ["https://facebook.com.evil.invalid/private","Firefox/123.45","Other site","Other site","Firefox"],
+  ["https://example.org/private","Chrome/123.45 Edg/456.78","Other site","Other site","Edge"],
+  ["https://example.org/private","Version/17 Safari/123.45","Other site","Other site","Safari"]
+ ];
+ for(const [referer,ua,source,referrer,browser] of samples){
+  const event=await classifyVisit(req("/feed",{referer,"user-agent":ua}),trusted,key,now,{details:true});
+  assert.equal(event.source,source);assert.equal(event.referrer,referrer);assert.equal(event.browser,browser);
+  for(const value of ["private","secret","123.45","example.org","evil.invalid","FBAV/"])assert.ok(!JSON.stringify(event).includes(value));
+ }
+ for(const ua of ["facebookexternalhit/1.1","meta-externalagent/1.1","meta-externalfetcher/1.1","Facebot","Googlebot"]){
+  assert.equal(await classifyVisit(req("/feed",{"user-agent":ua,referer:"https://facebook.com"}),trusted,key,now,{details:true}),null);
+ }
+});
