@@ -63,3 +63,44 @@ test("one verified restoration connection uses live tokens only for the verified
  owner="other";await assert.rejects(options.getAccessToken(),/Session changed/);await assert.rejects(verifiedSessionOptions(currentAuth,"owner",fetcher),/Google/);assert.equal(calls,1);
  owner="owner";await assert.rejects(verifiedSessionOptions(currentAuth,"owner",async()=>new Response(null,{status:403})),/403/);
 });
+
+test("parallel verification shares only in-flight checks for the same token and still requires both",async()=>{
+ let userCalls=0,workerCalls=0,token="first",releaseUser,releaseWorker;
+ const currentAuth={getSession:async()=>({data:{session:{user:{id:"owner"},access_token:token}}}),getUser:async(jwt)=>{userCalls++;assert.equal(jwt,token);return new Promise(resolve=>{releaseUser=resolve;});}};
+ const fetcher=async(url,init)=>{workerCalls++;assert.equal(init.headers.Authorization,"Bearer "+token);return new Promise(resolve=>{releaseWorker=resolve;});};
+ const first=checkDestination(currentAuth,fetcher),second=checkDestination(currentAuth,fetcher,{capabilities:true,expectedOwner:"owner"});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(userCalls,1);assert.equal(workerCalls,1);
+ releaseWorker(Response.json({userId:"owner",destination,draftEditsEnabled:true}));
+ let settled=false;void first.then(()=>{settled=true;},()=>{settled=true;});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(settled,false);
+ releaseUser({data:{user:{id:"owner"}}});
+ assert.equal(await first,true);assert.deepEqual(await second,{draftEditsEnabled:true});
+ const rejected=checkDestination(currentAuth,fetcher);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(userCalls,2);assert.equal(workerCalls,2);
+ releaseWorker(Response.json({userId:"owner",destination}));
+ releaseUser({data:{user:{id:"foreign"}}});
+ await assert.rejects(rejected,/Google/);
+});
+
+test("new access tokens and failed verification never reuse an older in-flight result",async()=>{
+ let token="first",users=new Map(),workers=new Map();
+ const currentAuth={getSession:async()=>({data:{session:{user:{id:"owner"},access_token:token}}}),getUser:jwt=>new Promise(resolve=>users.set(jwt,resolve))};
+ const fetcher=async(url,init)=>new Promise(resolve=>workers.set(init.headers.Authorization.slice(7),resolve));
+ const first=checkDestination(currentAuth,fetcher);
+ await new Promise(resolve=>setImmediate(resolve));
+ token="second";const second=checkDestination(currentAuth,fetcher);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(users.size,2);assert.equal(workers.size,2);
+ workers.get("first")(Response.json({userId:"owner",destination}));users.get("first")({data:{user:{id:"owner"}}});
+ assert.equal(await first,true);
+ workers.get("second")(new Response(null,{status:403}));users.get("second")({data:{user:{id:"owner"}}});
+ await assert.rejects(second,/403/);
+ users.clear();workers.clear();
+ const retry=checkDestination(currentAuth,fetcher);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(users.has("second"));assert.ok(workers.has("second"));
+ workers.get("second")(Response.json({userId:"owner",destination}));users.get("second")({data:{user:{id:"owner"}}});
+ assert.equal(await retry,true);
+});
