@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import type {CSSProperties} from "react";
 import {CalendarRange,Download,Upload,LayoutGrid,List,Heart,Play} from "lucide-react";
 import "./seasonal-planner.css";
@@ -40,7 +40,8 @@ function readState(key:string):LocalState{
  return {selections:decode(value.selections),baseline:decode(value.baseline),version:value.version};
 }
 function readChoices(key:string){try{return readState(key).selections}catch{return {}}}
-function edgeDate(v:unknown){if(typeof v!=="string"||!/^\d{8}$/.test(v))return "";const y=v.slice(0,4),m=v.slice(4,6),d=v.slice(6,8);if(m==="00")return y;if(Number(m)<1||Number(m)>12)return "";if(d==="00")return y+"-"+m;const iso=y+"-"+m+"-"+d;const date=new Date(iso+"T00:00:00Z");return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===iso?iso:""}
+// The catalog can return either compact dates or ISO dates, including partial dates.
+function edgeDate(v:unknown){if(typeof v!=="string")return "";let value=v;if(/^\d{8}$/.test(v)){const y=v.slice(0,4),m=v.slice(4,6),d=v.slice(6,8);value=m==="00"?y:d==="00"?y+"-"+m:y+"-"+m+"-"+d}return Number.isFinite(releaseKey(value))?value:""}
 function mapAnime(a:any):Anime{return {id:a.malId,title:str(a.title)||"Anime "+a.malId,cover:safeCover(a.imageUrl),type:str(a.type),episodes:Number.isInteger(a.episodes)&&a.episodes>0?a.episodes:null,studios:"",source:"",synopsis:"",date:edgeDate(a.startDate),genres:"",...(Number.isSafeInteger(a.members)&&a.members>0?{members:a.members}:{}),...(a.continuing===true?{continuing:true}:{})}}
 const EDGE="https://jikan.lucashdo.com/v1";
 const GROUPS=["TV","ONA","Movie","Special","Leftovers","Other"] as const;
@@ -67,6 +68,8 @@ function releaseKey(value:string){
  if(match[3]){const date=new Date(value+"T00:00:00Z");if(Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==value)return Infinity}
  return year*10000+month*100+day;
 }
+// Keep the most precise valid date; ties favor the caller's freshest source.
+function bestPremiereDate(...values:(string|undefined)[]){let best="";for(const raw of values){const date=edgeDate(raw);if(date.length>best.length)best=date}return best}
 const statusOrder:Record<Choice,number>={planning:0,considering:1,skipping:2};
 function compareAnime(a:Anime,b:Anime,sort:SortOrder,choice:(anime:Anime)=>Choice|undefined){
  const title=()=>a.title.localeCompare(b.title,"en",{sensitivity:"base",numeric:true})||a.id-b.id;
@@ -81,15 +84,16 @@ function compareAnime(a:Anime,b:Anime,sort:SortOrder,choice:(anime:Anime)=>Choic
 function initialLayout(){try{return localStorage.getItem(VIEW_KEY)==="list"?"list":"grid"}catch{return "grid"}}
 
 function displayDate(value:string){if(!/^\d{4}(?:-\d{2})?(?:-\d{2})?$/.test(value))return "TBA";if(value.length===4)return value;const d=new Date(value+(value.length===7?"-01":"")+"T00:00:00Z");if(Number.isNaN(d.getTime()))return "TBA";return new Intl.DateTimeFormat("en-US",{month:"long",...(value.length===10?{day:"numeric"} as const:{}),year:"numeric",timeZone:"UTC"}).format(d)}
-function SeasonalCard({anime:a,layout,choice,rank,disabled,saving,saveFailed,syncBusy,onRefresh,onChange}:{anime:Anime;layout:"list"|"grid";choice:string;rank?:number;disabled:boolean;saving:boolean;saveFailed:boolean;syncBusy:boolean;onRefresh:()=>void;onChange:(value:string)=>void}){
- const {ref,data,failed,retry}=useSeasonalDetails(a.id);
+function SeasonalCard({anime:a,layout,choice,rank,disabled,saving,saveFailed,syncBusy,onRefresh,onChange,onDate,fetchDate}:{anime:Anime;layout:"list"|"grid";choice:string;rank?:number;disabled:boolean;saving:boolean;saveFailed:boolean;syncBusy:boolean;onRefresh:()=>void;onChange:(value:string)=>void;onDate:(id:number,date:string)=>void;fetchDate:boolean}){
+ const {ref,data,failed,retry}=useSeasonalDetails(a.id,fetchDate);
+ useEffect(()=>{if(data?.date)onDate(a.id,data.date)},[a.id,data?.date,onDate]);
  const modal=useRef<HTMLDialogElement>(null),trailerModal=useRef<HTMLDialogElement>(null);
  const [playingTrailer,setPlayingTrailer]=useState(false);
  const trailerId=data?.trailerId;
  function showTrailer(){if(!trailerId||!trailerModal.current)return;trailerModal.current.showModal();setPlayingTrailer(true)}
  const studio=data?.studios.join(", ")||a.studios;
  const genres=data?.genres.length?data.genres:a.genres.split(",").map(g=>g.trim()).filter(Boolean);
- const synopsis=data?.synopsis||a.synopsis,source=data?.source||a.source,date=a.date||data?.date||"",episodes=data?.episodes??a.episodes;
+ const synopsis=data?.synopsis||a.synopsis,source=data?.source||a.source,date=bestPremiereDate(a.date,data?.date),episodes=data?.episodes??a.episodes;
  const url="https://myanimelist.net/anime/"+a.id;
  const title=<a className="seasonal-title" title={a.title} href={url} target="_blank" rel="noopener noreferrer">{a.title}</a>;
  const detailsButton=<button type="button" className="seasonal-more" onClick={()=>modal.current?.showModal()}>Details</button>;
@@ -143,6 +147,8 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
   window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn)
  },[hasPending]);
  const [catalog,setCatalog]=useState<Anime[]>([]),[stale,setStale]=useState(false);
+ const [detailDates,setDetailDates]=useState<Record<number,string>>({});
+ const onDate=useCallback((id:number,value:string)=>{const date=edgeDate(value);if(date)setDetailDates(prev=>prev[id]===date?prev:{...prev,[id]:date})},[]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [retry,setRetry]=useState(0),[view,setView]=useState<"all"|"selected">("selected"),[filter,setFilter]=useState<"all"|Choice>("all");
  const [query,setQuery]=useState("");
@@ -255,12 +261,12 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  async function restore(file?:File){if(!file||publicMode||syncing.current)return;try{if(file.size>5_000_000)throw Error();const data=JSON.parse(await file.text());if(data.version!==1)throw Error();const incoming=decode(data.selections);if(accountMode){await importAccountChoices(incoming);return;}if(persist({...readState(key).selections,...incoming}))setNotice("Selections imported. Other saved selections were preserved.")}catch{setNotice("Invalid planner backup. No selections changed.")}}
  const selected=Object.entries(displayedSaved).filter(([k])=>k.startsWith(prefix)).map(([,v])=>v);
  const interested=selected.filter(v=>v.choice==="planning"||v.choice==="considering");
- const filtered=(view==="selected"?interested.map(v=>{const current=catalog.find(a=>a.id===v.anime.id);return current?{...current,date:current.date||v.anime.date,episodes:current.episodes??v.anime.episodes}:v.anime}):catalog).filter(a=>(!query||[a.title,a.studios,a.genres].join(" ").toLowerCase().includes(query.toLowerCase()))&&(filter==="all"||displayedSaved[prefix+a.id]?.choice===filter));
+ const filtered=(view==="selected"?interested.map(v=>{const current=catalog.find(a=>a.id===v.anime.id);return {...(current??v.anime),date:bestPremiereDate(current?.date,detailDates[v.anime.id],v.anime.date),episodes:current?.episodes??v.anime.episodes}}):catalog.map(a=>({...a,date:bestPremiereDate(a.date,detailDates[a.id])}))).filter(a=>(!query||[a.title,a.studios,a.genres].join(" ").toLowerCase().includes(query.toLowerCase()))&&(filter==="all"||displayedSaved[prefix+a.id]?.choice===filter));
  const groups=GROUPS.map(name=>({name,items:filtered.filter(a=>groupOf(a)===name)})).filter(g=>g.items.length>0);
  const visibleGroups=groups.filter(g=>format==="All"||g.name===format);
  const sortedItems=sort==="format"?[]:filtered.filter(a=>format==="All"||groupOf(a)===format).sort((a,b)=>compareAnime(a,b,sort,item=>displayedSaved[prefix+item.id]?.choice));
  const rank=new Map<number,number>();for(const group of GROUPS){catalog.filter(a=>groupOf(a)===group&&a.members!==undefined).sort((a,b)=>b.members!-a.members!).forEach((a,i)=>rank.set(a.id,i+1))}
- function renderCard(a:Anime){const id=prefix+a.id,pending=Object.hasOwn(pendingChoices,id);return <SeasonalCard key={a.id} anime={a} layout={layout} choice={displayedSaved[id]?.choice||""} rank={rank.get(a.id)} disabled={publicMode||(!accountMode&&syncBusy)||accountMode&&!accountChoices} saving={pending&&!accountBlocked} saveFailed={pending&&accountBlocked} syncBusy={syncBusy} onRefresh={()=>void refreshAccount()} onChange={value=>change(a,value)}/>}
+ function renderCard(a:Anime){const id=prefix+a.id,pending=Object.hasOwn(pendingChoices,id);return <SeasonalCard key={a.id} anime={a} layout={layout} choice={displayedSaved[id]?.choice||""} rank={rank.get(a.id)} onDate={onDate} fetchDate={view==="selected"&&sort==="release"&&a.date.length<10} disabled={publicMode||(!accountMode&&syncBusy)||accountMode&&!accountChoices} saving={pending&&!accountBlocked} saveFailed={pending&&accountBlocked} syncBusy={syncBusy} onRefresh={()=>void refreshAccount()} onChange={value=>change(a,value)}/>}
 
 
  return <section className="seasonal-planner">
