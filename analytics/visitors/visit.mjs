@@ -5,6 +5,9 @@ import {isIP} from "node:net";
 export const slots=4096;
 export const sections=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
 export const sources=new Set(["Direct / unknown","X","Google","YouTube","Reddit","MyAnimeList","Discord","Instagram","Facebook","Other site"]);
+// Fixed labels only: no original referrer URLs, arbitrary domains, UA strings or versions leave the proxy.
+export const referrers=new Set([...sources,"Facebook (l.facebook.com)","Facebook (lm.facebook.com)","Facebook (m.facebook.com)","Facebook (fb.me)","Messenger (messenger.com)","Instagram (l.instagram.com)"]);
+export const browsers=new Set(["Facebook in-app","Instagram in-app","Messenger in-app","Edge","Opera","Samsung Internet","Firefox","Chrome","Safari","Other / unknown"]);
 export const devices=new Set(["mobile","desktop","unknown"]);
 export const offsetMs=3*60*60*1000;
 export function utcDayOf(now){return now.toISOString().slice(0,10);}
@@ -17,11 +20,34 @@ function sourceOf(value,origin){
  try{
   const ref=new URL(value||"");if(!["https:","http:"].includes(ref.protocol)||ref.origin===origin)return "Direct / unknown";
   const host=ref.hostname.toLowerCase();
-  for(const [name,domains] of [["X",["x.com","twitter.com","t.co"]],["Google",["google.com","google.com.ar"]],["YouTube",["youtube.com","youtu.be"]],["Reddit",["reddit.com","redd.it"]],["MyAnimeList",["myanimelist.net"]],["Discord",["discord.com","discord.gg"]],["Instagram",["instagram.com"]],["Facebook",["facebook.com","fb.com"]]]){
+  for(const [name,domains] of [["X",["x.com","twitter.com","t.co"]],["Google",["google.com","google.com.ar"]],["YouTube",["youtube.com","youtu.be"]],["Reddit",["reddit.com","redd.it"]],["MyAnimeList",["myanimelist.net"]],["Discord",["discord.com","discord.gg"]],["Instagram",["instagram.com"]],["Facebook",["facebook.com","fb.com","fb.me","messenger.com"]]]){
    if(domains.some(d=>host===d||host.endsWith("."+d)))return name;
   }
   return "Other site";
  }catch{return "Direct / unknown";}
+}
+function referrerDetail(value,source){
+ try{
+  const host=new URL(value).hostname.toLowerCase();
+  if(source==="Facebook"){
+   if(["l.facebook.com","lm.facebook.com","m.facebook.com","fb.me"].includes(host))return "Facebook ("+host+")";
+   if(host==="messenger.com"||host.endsWith(".messenger.com"))return "Messenger (messenger.com)";
+  }
+  if(source==="Instagram"&&host==="l.instagram.com")return "Instagram (l.instagram.com)";
+ }catch{}
+ return source;
+}
+function browserOf(ua){
+ if(/\bMessenger\b|FBAN\/Messenger|FBAN\/Orca/i.test(ua))return "Messenger in-app";
+ if(/\bInstagram\b/i.test(ua))return "Instagram in-app";
+ if(/FBAN\/|FBAV\/|FB_IAB\//i.test(ua))return "Facebook in-app";
+ if(/\bEdg(?:e|A|iOS)?\//i.test(ua))return "Edge";
+ if(/\b(?:OPR|Opera|OPT)\//i.test(ua))return "Opera";
+ if(/SamsungBrowser\//i.test(ua))return "Samsung Internet";
+ if(/\b(?:Firefox|FxiOS)\//i.test(ua))return "Firefox";
+ if(/\b(?:Chrome|CriOS)\//i.test(ua))return "Chrome";
+ if(/\bSafari\//i.test(ua))return "Safari";
+ return "Other / unknown";
 }
 export async function dailySlot(ip,key,day){
  if(typeof ip!=="string"||!isIP(ip)||typeof key!=="string"||!(/^[0-9a-f]{64}$/i.test(key)))return null;
@@ -33,7 +59,7 @@ export async function dailySlot(ip,key,day){
  // 12 bits only. Collisions are intentional. No full hash leaves this function.
  return ((digest[0]<<8)|digest[1])&(slots-1);
 }
-export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=false}={}){
+export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=false,details=false}={}){
  const url=new URL(request.url),h=request.headers;
  if(url.origin!=="https://yojohan.net"||request.method!=="GET")return null;
  if(h.get("sec-gpc")==="1"||h.get("dnt")==="1")return null;
@@ -42,11 +68,13 @@ export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=f
  const dest=h.get("sec-fetch-dest");if(dest&&dest!=="document")return null;
  if(!/(?:^|,)\s*text\/html(?:[;,]|$)/i.test(h.get("accept")||""))return null;
  const path=url.pathname.replace(/^\/|\/$/g,"");if(path&&!sections.has(path)||trusted?.owner===true)return null;
- const ua=h.get("user-agent")||"";if(/bot|crawler|spider|slurp/i.test(ua))return null;
+ const ua=h.get("user-agent")||"";if(/bot|crawler|spider|slurp|facebookexternalhit|meta-externalagent|meta-externalfetcher|facebookcatalog/i.test(ua))return null;
  const device=/mobile|android|iphone/i.test(ua)?"mobile":ua?"desktop":"unknown";
  const country=/^[A-Z]{2}$/.test(trusted?.country??"")?trusted.country:"Unknown";
  const day=legacy?utcDayOf(now):dayOf(now);
- return {day,page:path||"feed",country,source:sourceOf(h.get("referer"),url.origin),device,slot:await dailySlot(trusted?.ip,key,legacy?day:sketchDay(day))};
+ const source=sourceOf(h.get("referer"),url.origin);
+ const event={day,page:path||"feed",country,source,device,slot:await dailySlot(trusted?.ip,key,legacy?day:sketchDay(day))};
+ return details&&!legacy?{...event,referrer:referrerDetail(h.get("referer"),source),browser:browserOf(ua)}:event;
 }
 export function estimateConnections(occupied,measured){
  if(!occupied||!measured)return 0;

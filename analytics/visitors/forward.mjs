@@ -10,11 +10,15 @@ export async function forwardVisit(request,trusted,env,fetcher=(url,options)=>fe
    const authorization=await signVisitorRequest(env.VISITORS_SIGNING_KEY_V1,"POST",path,body);
    return fetcher(origin+path,{method:"POST",headers:{"Content-Type":"application/json",Authorization:authorization},body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(2500)});
   }
-  const event=await classifyVisit(request,trusted,key,now);
+  const event=await classifyVisit(request,trusted,key,now,{details:true});
   if(!event)return false;
-  let response=await send("/internal/aggregate-local",event);
-  // Only fallback for an old Worker that explicitly does not have the new endpoint.
+  let response=await send("/internal/aggregate-detail",event);
+  // Only fallback for old Workers that explicitly do not have the new endpoint.
   // Never retry a request that may already have been counted.
+  if(response.status===404){
+   const {referrer,browser,...local}=event;
+   response=await send("/internal/aggregate-local",local);
+  }
   if(response.status===404){
    const legacy=await classifyVisit(request,trusted,key,now,{legacy:true});
    if(!legacy)return false;
