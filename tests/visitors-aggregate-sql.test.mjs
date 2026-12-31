@@ -7,7 +7,7 @@ import {handleVisitors,purgeExpired} from "../analytics/visitors/worker.mjs";
 import {signVisitorRequest} from "../analytics/visitors/signing.mjs";
 test("aggregate SQL is atomic, rejects replay, separates sketch and facets, and purges",async()=>{
  const sql=new DatabaseSync(":memory:");
- for(const name of ["schema.sql","aggregate-schema.sql","local-schema.sql","local-migration-trigger.sql","detail-schema.sql"])sql.exec(readFileSync(new URL("../analytics/visitors/"+name,import.meta.url),"utf8"));
+ for(const name of ["schema.sql","aggregate-schema.sql","local-schema.sql","local-migration-trigger.sql","detail-schema.sql","region-schema.sql"])sql.exec(readFileSync(new URL("../analytics/visitors/"+name,import.meta.url),"utf8"));
  const db={prepare(query){return {query,args:[],bind(...args){this.args=args;return this;},async first(){return sql.prepare(query).get(...this.args);},async all(){return {results:sql.prepare(query).all(...this.args)};}};},async batch(stmts){sql.exec("BEGIN");try{for(const {query,args} of stmts)sql.prepare(query).run(...args);sql.exec("COMMIT");}catch(e){sql.exec("ROLLBACK");throw e;}}};
  const key=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
  const privateKey=key.privateKey.export({type:"pkcs8",format:"der"}).toString("base64"),verificationKey=key.publicKey.export({type:"spki",format:"der"}).toString("base64");
@@ -40,15 +40,30 @@ test("aggregate SQL is atomic, rejects replay, separates sketch and facets, and 
  assert.equal(detailSummary.breakdowns.find(row=>row.kind==="referrer").label,"Facebook (l.facebook.com)");
  assert.equal(detailSummary.breakdowns.find(row=>row.kind==="browser").requests,1);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,2);
+ const extendedPath="/internal/aggregate-v2";
+ const extendedRequest=async extra=>{
+  const text=JSON.stringify({...JSON.parse(body),source:"Other site",referrer:"example.org",browser:"Chrome",region:"AR-B",...extra});
+  const signed=await signVisitorRequest(privateKey,"POST",extendedPath,text,now);
+  return new Request("https://example.workers.dev"+extendedPath,{method:"POST",headers:{Authorization:signed,"Content-Type":"application/json"},body:text});
+ };
+ for(const extra of [{referrer:"person.example.org"},{referrer:"https://example.org"},{referrer:"192.0.2.15"},{region:"US-NY"},{region:"Buenos Aires"},{city:"CABA"}])assert.equal((await handleVisitors(await extendedRequest(extra),env,{now,verificationKey})).status,400);
+ assert.equal((await handleVisitors(await extendedRequest({}),env,{now,verificationKey})).status,204);
+ const extended=await (await handleVisitors(new Request("https://example.workers.dev/api/visitors",{headers:{Origin:"https://yojohan.net",Authorization:"Bearer a.b.c"}}),env,{now,verificationKey})).json();
+ assert.equal(extended.days[0].requests,4);
+ assert.equal(extended.breakdowns.find(row=>row.kind==="region").label,"AR-B");
+ assert.ok(extended.breakdowns.some(row=>row.kind==="referrer"&&row.label==="example.org"&&row.requests===1));
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_region_counts").get().n,1);
 
  await purgeExpired(env,new Date("2026-12-18T03:15:00Z"));
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_slots").get().n,0);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_aggregate_nonces").get().n,0);
- assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,8);
- assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,2);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,9);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,3);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_region_counts").get().n,1);
  await purgeExpired(env,new Date("2027-01-15T03:15:00Z"));
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_local_counts").get().n,0);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_detail_counts").get().n,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_region_counts").get().n,0);
  sql.close();
 });
 
