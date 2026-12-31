@@ -34,7 +34,8 @@ export default async function proxy(request:Request){
  }
  if(process.env.VERCEL_ENV==="production"&&process.env.VISITORS_AGGREGATE_ENABLED==="true"&&process.env.VISITORS_PRIVACY_NOTICE_READY==="true"){
   try{
-   const trusted={ip:ipAddress(request),country:geolocation(request).country};
+   const geo=geolocation(request);
+   const trusted={ip:ipAddress(request),country:geo.country,countryRegion:geo.countryRegion};
    waitUntil(forwardVisit(request,trusted,process.env));
   }catch{/* Analytics must never prevent a page from loading. */}
  }

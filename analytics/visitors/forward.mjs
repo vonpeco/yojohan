@@ -10,13 +10,19 @@ export async function forwardVisit(request,trusted,env,fetcher=(url,options)=>fe
    const authorization=await signVisitorRequest(env.VISITORS_SIGNING_KEY_V1,"POST",path,body);
    return fetcher(origin+path,{method:"POST",headers:{"Content-Type":"application/json",Authorization:authorization},body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(2500)});
   }
-  const event=await classifyVisit(request,trusted,key,now,{details:true});
+  const event=await classifyVisit(request,trusted,key,now,{extended:true});
   if(!event)return false;
-  let response=await send("/internal/aggregate-detail",event);
+  let response=await send("/internal/aggregate-v2",event);
+  if(response.status===404){
+   // The older detail endpoint only accepts fixed labels; classify without extended metadata.
+   const detail=await classifyVisit(request,trusted,key,now,{details:true});
+   if(!detail)return false;
+   response=await send("/internal/aggregate-detail",detail);
+  }
   // Only fallback for old Workers that explicitly do not have the new endpoint.
   // Never retry a request that may already have been counted.
   if(response.status===404){
-   const {referrer,browser,...local}=event;
+   const {referrer,browser,region,...local}=event;
    response=await send("/internal/aggregate-local",local);
   }
   if(response.status===404){

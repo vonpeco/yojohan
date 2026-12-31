@@ -2,10 +2,11 @@
 // A keyed daily sketch counts approximate distinct connections without retaining
 // an IP, a full hash, a visit sequence, or a cross-day identifier.
 import {isIP} from "node:net";
+import {publicDomain} from "./referrer-domain.mjs";
 export const slots=4096;
 export const sections=new Set(["feed","challenges","schedule","seasonal-planner","stacks","ask-peco","statistics","history","favorites-by-year"]);
 export const sources=new Set(["Direct / unknown","X","Google","YouTube","Reddit","MyAnimeList","Discord","Instagram","Facebook","Other site"]);
-// Fixed labels only: no original referrer URLs, arbitrary domains, UA strings or versions leave the proxy.
+// Legacy detailed labels. Extended events may also include a minimized public domain.
 export const referrers=new Set([...sources,"Facebook (l.facebook.com)","Facebook (lm.facebook.com)","Facebook (m.facebook.com)","Facebook (fb.me)","Messenger (messenger.com)","Instagram (l.instagram.com)"]);
 export const browsers=new Set(["Facebook in-app","Instagram in-app","Messenger in-app","Edge","Opera","Samsung Internet","Firefox","Chrome","Safari","Other / unknown"]);
 export const devices=new Set(["mobile","desktop","unknown"]);
@@ -26,7 +27,19 @@ function sourceOf(value,origin){
   return "Other site";
  }catch{return "Direct / unknown";}
 }
-function referrerDetail(value,source){
+export function validExtendedReferrer(value,source){
+ return referrers.has(value)||(source==="Other site"&&typeof value==="string"&&publicDomain(value)===value);
+}
+export function validRegion(value,country){
+ return value==="Unknown"||(typeof value==="string"&&country!=="Unknown"&&value.startsWith(country+"-")&&/^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(value));
+}
+function regionOf(trusted,country){
+ const code=trusted?.countryRegion;
+ if(typeof code!=="string")return "Unknown";
+ const region=country+"-"+code.toUpperCase();
+ return validRegion(region,country)?region:"Unknown";
+}
+function referrerDetail(value,source,extended=false){
  try{
   const host=new URL(value).hostname.toLowerCase();
   if(source==="Facebook"){
@@ -34,6 +47,7 @@ function referrerDetail(value,source){
    if(host==="messenger.com"||host.endsWith(".messenger.com"))return "Messenger (messenger.com)";
   }
   if(source==="Instagram"&&host==="l.instagram.com")return "Instagram (l.instagram.com)";
+  if(extended&&source==="Other site")return publicDomain(host)??source;
  }catch{}
  return source;
 }
@@ -59,7 +73,7 @@ export async function dailySlot(ip,key,day){
  // 12 bits only. Collisions are intentional. No full hash leaves this function.
  return ((digest[0]<<8)|digest[1])&(slots-1);
 }
-export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=false,details=false}={}){
+export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=false,details=false,extended=false}={}){
  const url=new URL(request.url),h=request.headers;
  if(url.origin!=="https://yojohan.net"||request.method!=="GET")return null;
  if(h.get("sec-gpc")==="1"||h.get("dnt")==="1")return null;
@@ -74,6 +88,7 @@ export async function classifyVisit(request,trusted,key,now=new Date(),{legacy=f
  const day=legacy?utcDayOf(now):dayOf(now);
  const source=sourceOf(h.get("referer"),url.origin);
  const event={day,page:path||"feed",country,source,device,slot:await dailySlot(trusted?.ip,key,legacy?day:sketchDay(day))};
+ if(extended&&!legacy)return {...event,referrer:referrerDetail(h.get("referer"),source,true),browser:browserOf(ua),region:regionOf(trusted,country)};
  return details&&!legacy?{...event,referrer:referrerDetail(h.get("referer"),source),browser:browserOf(ua)}:event;
 }
 export function estimateConnections(occupied,measured){
