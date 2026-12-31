@@ -19,6 +19,14 @@ function Dashboard({close}:{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [summary,setSummary]=useState<Summary|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(true);
  const [version,setVersion]=useState(0);
+ const cookieName="yojohan-analytics-opt-out";
+ const optedOut=()=>document.cookie.split(";").some(c=>c.trim()===cookieName+"=1");
+ const [excluded,setExcluded]=useState(optedOut),[exclusionMessage,setExclusionMessage]=useState("");
+ function toggleExclusion(){
+  const desired=!optedOut();
+  document.cookie=cookieName+"="+(desired?"1":"")+"; Path=/; Max-Age="+(desired?"31536000":"0")+"; SameSite=Lax; Secure";
+  const actual=optedOut();setExcluded(actual);setExclusionMessage(actual!==desired?"No se pudo guardar la preferencia.":actual?"Tus próximas visitas desde este navegador quedan excluidas.":"Registro de visitas permitido en este navegador.");
+ }
  useEffect(()=>{const element=dialog.current;element?.showModal();return()=>{element?.close();};},[]);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
@@ -45,7 +53,8 @@ function Dashboard({close}:{close:()=>void}){
  return <dialog ref={dialog} className="visitors-dialog" aria-labelledby="visitors-title" onCancel={e=>{e.preventDefault();close();}}>
   <header className="visitors-header"><div><h2 id="visitors-title">Visitors</h2><small><LockKeyhole size={13}/> Private analytics</small></div><button type="button" onClick={close} aria-label="Close Visitors" autoFocus><X size={20}/></button></header>
   <p className="visitors-note">Estadísticas agregadas del servidor · conexiones estimadas, no personas · {summary&&!local?"días y horarios UTC":"días y horarios UTC−3 (Argentina)"}.</p>
-  <div className="visitors-actions"><button type="button" onClick={()=>{setSummary(null);setVersion(v=>v+1);}} disabled={busy}>Actualizar</button></div>
+  <div className="visitors-actions"><button type="button" onClick={()=>{setSummary(null);setVersion(v=>v+1);}} disabled={busy}>Actualizar</button><button type="button" aria-pressed={excluded} onClick={toggleExclusion}>{excluded?"Include my visits":"Exclude my visits"}</button></div>
+  <p className="visitors-note" role="status">{exclusionMessage|| (excluded?"Este navegador está excluido del registro.":"Este navegador permite el registro de visitas.")} La preferencia es local y no modifica estadísticas anteriores.</p>
   {busy&&<p role="status">Cargando visitas…</p>}{error&&<p role="alert">{error}</p>}
   {summary&&!active&&<p role="status">El registro agregado todavía no está disponible.</p>}
   {summary&&active&&<>
