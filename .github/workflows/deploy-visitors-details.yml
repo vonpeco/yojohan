@@ -96,6 +96,10 @@ jobs:
           if(!/^CREATE TABLE IF NOT EXISTS visitor_detail_counts \(/.test(sql)||sql.trim().split(";").length!==2)throw Error("Unexpected detail schema.");
           await query(sql);
           await query("SELECT kind,label,requests FROM visitor_detail_counts LIMIT 0");
+          const regionSql=await readFile("analytics/visitors/region-schema.sql","utf8");
+          if(!/^CREATE TABLE IF NOT EXISTS visitor_region_counts \(/.test(regionSql)||regionSql.trim().split(";").length!==2)throw Error("Unexpected region schema.");
+          await query(regionSql);
+          await query("SELECT label,requests FROM visitor_region_counts LIMIT 0");
           const schedule=(await api(script+"/schedules")).result;
           const scheduled=Array.isArray(schedule)?schedule:schedule?.schedules;
           if(!Array.isArray(scheduled)||!scheduled.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule missing.");
@@ -103,7 +107,7 @@ jobs:
           if(domain?.subdomain!=="madcapsoru"||(await api(script+"/subdomain")).result?.enabled!==true)throw Error("Unexpected dedicated Worker route.");
           const form=new FormData();
           form.append("metadata",new Blob([JSON.stringify({main_module:"worker.mjs",compatibility_date:"2026-12-01",compatibility_flags:["nodejs_compat"],bindings:enabledBindings})],{type:"application/json"}));
-          for(const file of ["worker.mjs","visit.mjs","signing.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
+          for(const file of ["worker.mjs","visit.mjs","signing.mjs","referrer-domain.mjs"])form.append(file,new Blob([await readFile("analytics/visitors/"+file)],{type:"application/javascript+module"}),file);
           await api(script,"PUT",form);
           if(!matchesBindings(byName((await api(script+"/settings")).result),enabledBindings))throw Error("Aggregate configuration verification failed.");
           const host="https://yojohan-visitors.madcapsoru.workers.dev";
@@ -118,6 +122,7 @@ jobs:
             throw Error("Unexpected HTTP response for "+path+" (expected "+status+").");
           }
           await check("/internal/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},410);
+          await check("/internal/aggregate-v2",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},403);
           await check("/internal/aggregate-detail",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},403);
           await check("/internal/aggregate-local",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},403);
           await check("/internal/aggregate",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},403);
@@ -129,5 +134,5 @@ jobs:
           const finalSchedule=(await api(script+"/schedules")).result;
           const entries=Array.isArray(finalSchedule)?finalSchedule:finalSchedule?.schedules;
           if(!Array.isArray(entries)||!entries.some(s=>s.cron==="15 * * * *"))throw Error("Retention schedule verification failed.");
-          console.log("Detailed endpoint deployed; owner authorization and retention verified. Existing counters untouched.");
+          console.log("Extended details deployed; owner authorization and retention verified. Existing counters untouched.");
           JS

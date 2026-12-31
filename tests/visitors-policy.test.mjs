@@ -53,3 +53,26 @@ test("Meta redirect and browser families are distinguished without raw URLs or U
   assert.equal(await classifyVisit(req("/feed",{"user-agent":ua,referer:"https://facebook.com"}),trusted,key,now,{details:true}),null);
  }
 });
+
+test("extended details record only public base domains and coarse region codes",async()=>{
+ for(const [referer,expected] of [
+  ["https://www.example.org/private?token=secret","example.org"],
+  ["https://private.name.example.co.uk/path","example.co.uk"],
+  ["https://personal-name.github.io/path","github.io"],
+  ["https://foo.example.com.ar/path","example.com.ar"],
+  ["https://a.b.example.com/path","example.com"],
+  ["https://a.b.example.invalid/secret","Other site"],
+  ["https://127.0.0.1/path","Other site"],
+  ["https://[2001:db8::1]/path","Other site"],
+  ["https://co.uk/path","Other site"],
+  ["https://l.facebook.com/path","Facebook (l.facebook.com)"]
+ ]){
+  const event=await classifyVisit(req("/feed",{referer}),{...trusted,countryRegion:"B",city:"Private City",postalCode:"1234"},key,now,{extended:true});
+  assert.equal(event.referrer,expected);assert.equal(event.region,"AR-B");
+  for(const value of ["token","secret","private.name","personal-name","1234","Private City","192.0.2.15"])assert.ok(!JSON.stringify(event).includes(value));
+ }
+ const direct=await classifyVisit(req(),{...trusted,countryRegion:"not a code"},key,now,{extended:true});
+ assert.equal(direct.referrer,"Direct / unknown");assert.equal(direct.region,"Unknown");
+ assert.equal((await classifyVisit(req(),{countryRegion:"B"},key,now,{extended:true})).region,"Unknown");
+ assert.equal(await classifyVisit(req("/feed",{"sec-gpc":"1"}),trusted,key,now,{extended:true}),null);
+});
