@@ -9,13 +9,30 @@ import {readFeedImage, uploadFeedImage, type CloudImage} from "./feedMedia";
 import type {AccountMedia} from "./accountFeedBridge";
 import {youtubeVideo,youtubeTextParts,youtubeEmbed,type YouTubeVideo} from "./feedYouTube.mjs";
 export type FeedPost = {id:string;text:string;createdAt:string;visibility:"private"|"public";spoiler:boolean;pinned?:boolean;draft?:boolean;customDate?:boolean;tags?:string[];gallery?:string[];cloudGallery?:CloudImage[];animeId?:number;animeTitle?:string;episode?:number;media?:{kind:"image"|"video";url:string}|CloudImage};
+// Only coordinate players in the feed. Do not change any provider URL, playback
+// transport, poster, or fallback. Native players retain their playback position.
+let activeFeedPlayback:{owner:symbol;stop:()=>void}|null=null;
+function useFeedPlayback(stop:()=>void){
+ const owner=useRef(Symbol("feed-player"));
+ function claim(){
+  const previous=activeFeedPlayback;
+  if(previous?.owner===owner.current)return;
+  activeFeedPlayback={owner:owner.current,stop};
+  previous?.stop();
+ }
+ function release(){if(activeFeedPlayback?.owner===owner.current)activeFeedPlayback=null;}
+ useEffect(()=>{const id=owner.current;return()=>{if(activeFeedPlayback?.owner===id)activeFeedPlayback=null;};},[]);
+ return {claim,release};
+}
 function YouTubePreview({video}:{video:YouTubeVideo}) {
  const [playing,setPlaying]=useState(false);
+ // Close the cross-origin iframe rather than modifying the YouTube embed/API.
+ const playback=useFeedPlayback(()=>setPlaying(false));
  const [thumbnail,setThumbnail]=useState("maxresdefault");
  const [imageFailed,setImageFailed]=useState(false);
  const id=video.id;
  const fallback=()=>{if(thumbnail==="maxresdefault")setThumbnail("mqdefault");else if(thumbnail==="mqdefault")setThumbnail("hqdefault");else setImageFailed(true);};
- return <div className="feed-youtube">{playing?<iframe title="Video de YouTube" src={youtubeEmbed(video,window.location.origin)} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen/>:<button type="button" className="feed-youtube-preview" aria-label="Reproducir video de YouTube" onClick={()=>setPlaying(true)}>{!imageFailed&&<img src={"https://i.ytimg.com/vi/"+id+"/"+thumbnail+".jpg"} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={e=>{if(thumbnail!=="hqdefault"&&e.currentTarget.naturalWidth<320)fallback();}} onError={fallback}/>}<span className="feed-youtube-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button>}<div className="feed-youtube-actions"><a className="feed-youtube-source" href={video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">Ver en YouTube ↗</a>{playing&&<button type="button" className="feed-chip" onClick={()=>setPlaying(false)}>Cerrar reproductor</button>}</div>{playing&&<small className="feed-youtube-help">Si el video no se reproduce aquí, podés abrirlo directamente en YouTube.</small>}</div>;
+ return <div className="feed-youtube">{playing?<iframe title="Video de YouTube" src={youtubeEmbed(video,window.location.origin)} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen/>:<button type="button" className="feed-youtube-preview" aria-label="Reproducir video de YouTube" onClick={()=>{playback.claim();setPlaying(true);}}>{!imageFailed&&<img src={"https://i.ytimg.com/vi/"+id+"/"+thumbnail+".jpg"} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={e=>{if(thumbnail!=="hqdefault"&&e.currentTarget.naturalWidth<320)fallback();}} onError={fallback}/>}<span className="feed-youtube-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button>}<div className="feed-youtube-actions"><a className="feed-youtube-source" href={video.watch} target="_blank" rel="noopener" referrerPolicy="strict-origin-when-cross-origin">Ver en YouTube ↗</a>{playing&&<button type="button" className="feed-chip" onClick={()=>{playback.release();setPlaying(false);}}>Cerrar reproductor</button>}</div>{playing&&<small className="feed-youtube-help">Si el video no se reproduce aquí, podés abrirlo directamente en YouTube.</small>}</div>;
 }
 function PhotoCarousel({slides,own=false}:{slides:ReactNode[];own?:boolean}) {
  const rail=useRef<HTMLDivElement>(null);
@@ -76,6 +93,11 @@ function CloudAttachment({image,api,syncCode,slug,postId,preview=false,accountMe
   alt={preview?"Vista previa del adjunto":"Imagen adjunta"} loading="lazy" referrerPolicy="no-referrer"
   onError={()=>setError(true)}/>;
 }
+function AttachedVideo({url}:{url:string}){
+ const video=useRef<HTMLVideoElement>(null);
+ const playback=useFeedPlayback(()=>video.current?.pause());
+ return <video ref={video} className="feed-media" src={url} controls preload="none" playsInline onPlay={e=>{if(!e.currentTarget.paused)playback.claim();}}/>;
+}
 function Media({post,api,syncCode,slug}:{post:FeedPost;api?:string;syncCode?:string;slug?:string}) {
  if(post.gallery&&post.gallery.length>1)return <PhotoCarousel own slides={post.gallery.map((url,i)=><ImageSlide key={i} url={url} alt={"Imagen adjunta "+(i+1)} index={i}/>)} />;
  if(post.gallery?.length)return <div className={"feed-gallery gallery-"+post.gallery.length}>{post.gallery.map((url,i)=><a key={i} href={url} target="_blank" rel="noopener noreferrer" aria-label={"Abrir imagen "+(i+1)}><img src={url} alt={"Imagen adjunta "+(i+1)} loading="lazy" referrerPolicy="no-referrer"/></a>)}</div>;
@@ -90,7 +112,7 @@ function Media({post,api,syncCode,slug}:{post:FeedPost;api?:string;syncCode?:str
  if(!/^https:\/\//i.test(m.url))return null;
  const video=youtubeVideo(m.url);
  if(video)return <YouTubePreview key={video.id+":"+video.start} video={video}/>;
- return m.kind==="video"?<><video className="feed-media" src={m.url} controls preload="none" playsInline/><a className="feed-anime" href={m.url} target="_blank" rel="noopener noreferrer">Abrir video ↗</a></>:<img className="feed-media" src={m.url} alt="Imagen adjunta" loading="lazy" referrerPolicy="no-referrer"/>;
+ return m.kind==="video"?<><AttachedVideo url={m.url}/><a className="feed-anime" href={m.url} target="_blank" rel="noopener noreferrer">Abrir video ↗</a></>:<img className="feed-media" src={m.url} alt="Imagen adjunta" loading="lazy" referrerPolicy="no-referrer"/>;
 }
 function splitXPost(text: string) {
  const links = /https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/(?:[a-z0-9_]{1,15}|i\/web)\/status\/(\d{1,20})(?:\/(?:photo|video)\/\d+)?(?:\?[^\s<>"'()[\]]*)?(?=$|[\s.,!?;:)\]}>])/gi;
@@ -118,19 +140,27 @@ class XPreviewBoundary extends Component<{children:ReactNode;id:string},{failed:
 function YojohanVideo({urls,poster,id,gif}:{urls:string[];poster:string;id:string;gif:boolean}){
  const [source,setSource]=useState(0);
  const url=urls[source];
- const nextSource=()=>{if(source+1<urls.length)setSource(source+1);else setStatus("error");};
  const [status,setStatus]=useState<"idle"|"playing"|"error">("idle");
  const video=useRef<HTMLVideoElement>(null);
+ const autoStart=useRef(true);
+ const playback=useFeedPlayback(()=>{
+  // A paused player's later source fallback must not restart it over a newer video.
+  autoStart.current=false;
+  if(video.current)video.current.pause();
+  else setStatus("idle");
+ });
+ const nextSource=()=>{if(source+1<urls.length)setSource(source+1);else{playback.release();setStatus("error");}};
+ function start(){autoStart.current=true;playback.claim();setStatus("playing");}
  useEffect(()=>{
   if(status!=="playing")return;
   const timer=window.setTimeout(()=>{if(!video.current||video.current.readyState<2)nextSource();},8000);
   return()=>clearTimeout(timer);
  },[status,source]);
- if(status==="playing")return <video key={url} ref={video} src={url} crossOrigin={url.startsWith("https://yojohan-video.madcapsoru.workers.dev/")?"anonymous":undefined} poster={poster} controls autoPlay playsInline muted={gif} loop={gif} preload="metadata" onError={nextSource} style={{width:"100%",display:"block",borderRadius:12}}/>;
+ if(status==="playing")return <video key={url} ref={video} src={url} crossOrigin={url.startsWith("https://yojohan-video.madcapsoru.workers.dev/")?"anonymous":undefined} poster={poster} controls autoPlay={autoStart.current} playsInline muted={gif} loop={gif} preload="metadata" onPlay={e=>{if(!e.currentTarget.paused){autoStart.current=true;playback.claim();}}} onError={nextSource} style={{width:"100%",display:"block",borderRadius:12}}/>;
  return <div style={{position:"relative",overflow:"hidden",borderRadius:12}}>
   <img src={poster} alt="Miniatura del video" referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",display:"block"}}/>
   <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:status==="error"?"rgba(15,11,26,.55)":"transparent"}}>
-   {status==="idle"?<button type="button" className="feed-native-play" aria-label="Reproducir video" title="Reproducir video" onClick={()=>setStatus("playing")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button>:<><a className="feed-chip" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver en X ↗</a></>}
+   {status==="idle"?<button type="button" className="feed-native-play" aria-label="Reproducir video" title="Reproducir video" onClick={start}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button>:<><a className="feed-chip" href={"https://x.com/i/web/status/"+id} target="_blank" rel="noopener noreferrer">Ver en X ↗</a></>}
   </div>
  </div>;
 }
