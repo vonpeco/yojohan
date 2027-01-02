@@ -38,6 +38,31 @@ test("Seasonal planner uses public catalog and independent browser selections",a
  await expect(choice).toHaveValue("");
 });
 
+for(const {date,current,next,nextYear} of [
+ {date:"2027-01-02",current:"winter",next:"spring",nextYear:2027},
+ {date:"2027-04-02",current:"spring",next:"summer",nextYear:2027},
+ {date:"2027-07-02",current:"summer",next:"fall",nextYear:2027},
+ {date:"2027-10-02",current:"fall",next:"winter",nextYear:2028}
+]){
+ test("Planner defaults to "+current+" and Next season navigates forward",async({page})=>{
+  await page.clock.setFixedTime(new Date(date+"T12:00:00Z"));
+  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
+  await page.goto("/seasonal-planner/");
+  const season=page.getByLabel("Season",{exact:true}),year=page.getByLabel("Year",{exact:true});
+  await expect(season).toHaveValue(current);
+  await expect(year).toHaveValue("2027");
+  await expect(page.getByRole("button",{name:"My selection (0)",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Next season",exact:true}).click();
+  await expect(season).toHaveValue(next);
+  await expect(year).toHaveValue(String(nextYear));
+  await season.selectOption(current);
+  await expect(season).toHaveValue(current);
+  await page.reload();
+  await expect(season).toHaveValue(current);
+  await expect(year).toHaveValue("2027");
+ });
+}
+
 test("compact season catalog is grouped and searched without extra requests",async({page})=>{
  let requests=0;
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[]}}}));
@@ -104,7 +129,8 @@ test("rich cards keep fixed height with long text and expose full detail",async(
 });
 
 test("published seasonal choices are visible without login and cannot be changed by visitors",async({page})=>{
- const d=new Date(),n=Math.floor(d.getMonth()/3)+1,year=d.getFullYear()+Math.floor(n/4),season=["winter","spring","summer","fall"][n%4];
+ await page.clock.setFixedTime(new Date("2027-01-02T12:00:00Z"));
+ const year=2027,season="winter";
  const selections={[`${year}-${season}-11`]:{year,season,choice:"planning",anime:{id:11,title:"Owner anime",cover:"",type:"TV",episodes:12,date:""}},[`${year}-${season}-12`]:{year,season,choice:"skipping",anime:{id:12,title:"Other anime",cover:"",type:"TV",episodes:12,date:""}}};
  await page.route("**/api/publication?*",r=>r.fulfill({json:{publication:{challenges:[],feedPosts:[],seasonalPlanner:selections}}}));
  await page.route("https://jikan.lucashdo.com/v1/seasons/**",r=>r.fulfill({json:{data:[{malId:11,title:"Owner anime",type:"TV",episodes:12},{malId:12,title:"Other anime",type:"TV",episodes:12}],meta:{}}}));
@@ -299,7 +325,8 @@ test("sort selected anime across formats without modifying choices, keep filters
 });
 
 test("confirmed detail dates replace saved month estimates and sort My selection without browsing",async({page})=>{
- const d=new Date(),n=Math.floor(d.getMonth()/3)+1,year=d.getFullYear()+Math.floor(n/4),season=["winter","spring","summer","fall"][n%4];
+ await page.clock.setFixedTime(new Date("2027-01-02T12:00:00Z"));
+ const year=2027,season="winter";
  const selections=Object.fromEntries([
   {id:62100,title:"Hirayasumi",date:"2027-01"},
   {id:65066,title:"Sekiro: No Defeat (TV)",date:"2027-01"},
