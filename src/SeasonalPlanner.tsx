@@ -16,7 +16,7 @@ const KEY="yojohan:seasonal-planner:v1";
 const choices:Record<Choice,string>={planning:"Plan to Watch",considering:"Considering",skipping:"Not Interested"};
 const validChoice=(v:unknown):v is Choice=>v==="planning"||v==="considering"||v==="skipping";
 const label=(v:string)=>v.charAt(0).toUpperCase()+v.slice(1);
-function nextSeason(){const d=new Date(),n=Math.floor(d.getMonth()/3)+1;return {year:d.getFullYear()+Math.floor(n/4),season:SEASONS[n%4]}}
+function seasonAt(offset=0){const d=new Date(),n=Math.floor(d.getMonth()/3)+offset;return {year:d.getFullYear()+Math.floor(n/4),season:SEASONS[n%4]}}
 function safeCover(v:unknown){if(typeof v!=="string")return "";try{const u=new URL(v);return u.protocol==="https:"&&u.hostname==="cdn.myanimelist.net"&&!u.username&&!u.password?u.href:""}catch{return ""}}
 const str=(v:unknown,max=500)=>typeof v==="string"?v.slice(0,max):"";
 function decode(raw:unknown):SavedMap{
@@ -126,7 +126,7 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  const ready=!accountMode&&privateMode&&!!parseSyncCode(syncCode)&&!!api;
  const [syncBusy,setSyncBusy]=useState(false),[syncStatus,setSyncStatus]=useState(""),[conflict,setConflict]=useState(false);
  const syncing=useRef(false),lastAttempt=useRef<string|null>(null);
- const [initialSeason]=useState(nextSeason);
+ const [initialSeason]=useState(()=>seasonAt());
  const [year,setYear]=useState(initialSeason.year),[season,setSeason]=useState<Season>(initialSeason.season);
  const [localSaved,setSaved]=useState<SavedMap>(()=>accountMode||publicMode?{}:readChoices(key));
  const saved=accountMode?(accountChoices??{}):publicMode?(publicSaved??{}):localSaved;
@@ -275,7 +275,7 @@ export default function SeasonalPlanner({privateMode=false,syncCode="",api="",ac
  <div className="seasonal-controls">
   <label>Season<select aria-label="Season" value={season} onChange={e=>selectSeason(year,e.target.value as Season)}>{SEASONS.map(s=><option key={s} value={s}>{label(s)}</option>)}</select></label>
   <label>Year<input aria-label="Year" type="number" min="1960" max="2100" value={year} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1960&&n<=2100)selectSeason(n,season)}}/></label>
-  <button onClick={()=>{const s=nextSeason();selectSeason(s.year,s.season)}} type="button">Next season</button>
+  <button onClick={()=>{const s=seasonAt(1);selectSeason(s.year,s.season)}} type="button">Next season</button>
  </div>
  <div className="seasonal-summary">{Object.entries(choices).map(([key,name])=><div key={key}><strong>{selected.filter(e=>e.choice===key).length}</strong><span>{name}</span></div>)}</div>
  <div className="seasonal-controls"><button type="button" aria-pressed={view==="all"} onClick={()=>{setView("all");setFilter("all");setFormat("All")}}>Browse</button><button type="button" aria-pressed={view==="selected"} onClick={()=>{setView("selected");setFilter("all");setFormat("All")}}>{publicMode?"VonPeco’s selection":"My selection"} ({interested.length})</button>
